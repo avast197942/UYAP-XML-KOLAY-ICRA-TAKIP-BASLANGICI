@@ -51,7 +51,7 @@ logging.basicConfig(
 log = logging.getLogger("uyap_web")
 
 IZINLI_UZANTI = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
-SENET_ALANLARI = ["tur", "tutar", "para", "vade", "tanzim", "tanzim_yeri"]
+SENET_ALANLARI = ["tur", "tutar", "para", "vade", "tanzim", "tanzim_yeri", "cek_no", "banka_adi", "banka_sube_adi", "banka_sube_kod", "hesap_no", "ibraz_tarihi", "odeme_yeri"]
 TARAF_ALANLARI = ["tip", "ad", "kimlik", "adres", "vergi_dairesi", "mersis", "il", "ilce", "iban"]
 
 
@@ -232,7 +232,7 @@ def dogrula_alan(ad, a, taraf_tip=None):
             return dusur("Tutar sayı olarak okunamadı")
         return _alan(f, durum, neden)
 
-    if ad in ("vade", "tanzim"):
+    if ad in ("vade", "tanzim", "ibraz_tarihi"):
         t = tarih_normalize(s)
         if not t:
             return dusur("Tarih GG/AA/YYYY biçiminde değil veya geçersiz")
@@ -423,7 +423,14 @@ JSON ŞEMASI (başka metin yazma, sadece JSON). Her alan {"deger": ..., "durum":
     "para":       {"deger": "TL" | "EUR" | "USD" | "GBP" | null, "durum": "...", "neden": "..."},
     "vade":       {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
     "tanzim":     {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
-    "tanzim_yeri":{"deger": null, "durum": "...", "neden": "..."}
+    "tanzim_yeri":{"deger": null, "durum": "...", "neden": "..."},
+    "cek_no":     {"deger": "Sadece çek ise çek/seri no" | null, "durum": "...", "neden": "..."},
+    "banka_adi":  {"deger": "Sadece çek ise muhatap banka adı" | null, "durum": "...", "neden": "..."},
+    "banka_sube_adi": {"deger": "Sadece çek ise şube adı" | null, "durum": "...", "neden": "..."},
+    "banka_sube_kod": {"deger": "Sadece çek ise şube kodu" | null, "durum": "...", "neden": "..."},
+    "hesap_no":   {"deger": "Sadece çek ise hesap/koçan no" | null, "durum": "...", "neden": "..."},
+    "ibraz_tarihi": {"deger": "Sadece çek ise karşılıksız/ibraz tarihi GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
+    "odeme_yeri": {"deger": "Sadece çek ise ödeme yeri" | null, "durum": "...", "neden": "..."}
   },
   "alacakli": {
     "tip": {"deger": "kisi" | "kurum" | null, "durum": "...", "neden": "..."}, "ad": {"deger": null, "durum": "...", "neden": "..."},
@@ -681,6 +688,7 @@ def _taraf_yap(d, etiket):
         tip=tip, ad=ad, kimlik=re.sub(r"\s", "", _metin(d.get("kimlik"))), adres=_metin(d.get("adres")),
         il=il, ilce=ilce, il_kodu=str(kod) if kod else "", ilce_kodu=ilce_kodu,
         vergi_dairesi=_buyuk(d.get("vergi_dairesi")), mersis=re.sub(r"\s", "", _metin(d.get("mersis"))),
+        borclu_rolu=_metin(d.get("rol")).lower(),
     )
 
 
@@ -779,34 +787,82 @@ def xml_uret(form):
         raise ValueError("Ek bono listesi geçersiz")
     girdiler = [s] + [x for x in ek_senetler if isinstance(x, dict)]
     senetler = []
+    belge_etiket = "çek" if tur == "cek" else "bono"
     for i, g in enumerate(girdiler):
-        etk = "" if len(girdiler) == 1 else f"{i+1}. bono: "
+        etk = "" if len(girdiler) == 1 else f"{i+1}. {belge_etiket}: "
         g_para = (g.get("para") or para).upper()
         if g_para != para:
-            raise ValueError(f"{etk}para birimi ({g_para}) takipteki para biriminden ({para}) farklı. Aynı takipteki bonoların para birimi aynı olmalıdır.")
+            raise ValueError(f"{etk}para birimi ({g_para}) takipteki para biriminden ({para}) farklı. Aynı takipteki evrakların para birimi aynı olmalıdır.")
         tutar_i = _sayi(g.get("tutar"), etk + "Tutar")
-        vade_i = tarih_normalize(_metin(g.get("vade")))
-        tanzim_i = tarih_normalize(_metin(g.get("tanzim")))
-        if not vade_i:
-            raise ValueError(etk + "Vade tarihi geçersiz (GG/AA/YYYY)")
-        if not tanzim_i:
-            raise ValueError(etk + "Tanzim tarihi geçersiz (GG/AA/YYYY)")
+        odeme_i = _sayi(g.get("odeme_tutari"), etk + "Kısmi ödeme", zorunlu=False, sifir_olur=True)
+        if odeme_i > tutar_i:
+            raise ValueError(etk + "Kısmi ödeme tutardan büyük olamaz")
+        karsiliksiz_i = round(max(0.0, tutar_i - odeme_i), 2)
+
+        if tur == "cek":
+            ibraz_i = tarih_normalize(_metin(g.get("ibraz_tarihi") or g.get("vade")))
+            tanzim_i = tarih_normalize(_metin(g.get("tanzim")))
+            if not ibraz_i:
+                raise ValueError(etk + "İbraz (karşılıksız) tarihi geçersiz (GG/AA/YYYY)")
+            if not tanzim_i:
+                raise ValueError(etk + "Düzenleme (keşide) tarihi geçersiz (GG/AA/YYYY)")
+            vade_i = ibraz_i
+            # 5941 Geçici m. 3/5 uyarısı (31.12.2028'e kadar ileri tarihli çekte erken ibraz geçersiz)
+            try:
+                if datetime.strptime(ibraz_i, "%d/%m/%Y") < datetime.strptime(tanzim_i, "%d/%m/%Y"):
+                    uyarilar.append(f"{etk}İbraz tarihi ({ibraz_i}), düzenleme tarihinden ({tanzim_i}) önce! 5941 s. Çek K. Geçici m. 3/5 uyarınca 31/12/2028'e kadar düzenleme tarihinden önce ibraz geçersizdir.")
+            except ValueError:
+                pass
+        else:
+            vade_i = tarih_normalize(_metin(g.get("vade")))
+            tanzim_i = tarih_normalize(_metin(g.get("tanzim")))
+            ibraz_i = ""
+            if not vade_i:
+                raise ValueError(etk + "Vade tarihi geçersiz (GG/AA/YYYY)")
+            if not tanzim_i:
+                raise ValueError(etk + "Tanzim tarihi geçersiz (GG/AA/YYYY)")
+
         if g.get("faiz_orani") not in (None, ""):
             faiz_i, faiz_kaynak = _sayi(g.get("faiz_orani"), etk + "Faiz oranı", sifir_olur=True), "Formdan"
         else:
             faiz_i, faiz_kaynak = U.FaizSecici.sec(tur, para)
+
         if g.get("komisyon_tutari") not in (None, ""):
             komisyon_i = _sayi(g.get("komisyon_tutari"), etk + "Komisyon", zorunlu=False, sifir_olur=True)
         elif g.get("komisyon_var") is False:
             komisyon_i = 0.0
+        elif tur == "cek":
+            komisyon_i = U.KomisyonHesaplayici.hesapla(karsiliksiz_i)
+        elif tur == "bono":
+            komisyon_i = U.KomisyonHesaplayici.hesapla(tutar_i)
         else:
-            komisyon_i = U.KomisyonHesaplayici.hesapla(tutar_i) if tur == "bono" else 0.0
-        odeme_i = _sayi(g.get("odeme_tutari"), etk + "Kısmi ödeme", zorunlu=False, sifir_olur=True)
-        if odeme_i > tutar_i:
-            raise ValueError(etk + "Kısmi ödeme senet tutarından büyük olamaz")
-        senetler.append(U.Senet(tur=tur, tutar=tutar_i, para=para, vade=vade_i, tanzim=tanzim_i,
-                                tanzim_yeri=_buyuk(g.get("tanzim_yeri") or s.get("tanzim_yeri")), faiz_orani=faiz_i,
-                                faiz_kaynagi=faiz_kaynak, komisyon_tutari=komisyon_i, odeme_tutari=odeme_i))
+            komisyon_i = 0.0
+
+        cek_taz_i = 0.0
+        if tur == "cek":
+            if g.get("cek_tazminati_tutari") not in (None, ""):
+                cek_taz_i = _sayi(g.get("cek_tazminati_tutari"), etk + "Çek tazminatı", zorunlu=False, sifir_olur=True)
+            elif g.get("cek_tazminati_var") is False:
+                cek_taz_i = 0.0
+            else:
+                cek_taz_i = U.CekTazminatHesaplayici.hesapla(karsiliksiz_i)
+
+        senetler.append(U.Senet(
+            tur=tur, tutar=tutar_i, para=para, vade=vade_i, tanzim=tanzim_i,
+            tanzim_yeri=_buyuk(g.get("tanzim_yeri") or s.get("tanzim_yeri")),
+            faiz_orani=faiz_i, faiz_kaynagi=faiz_kaynak,
+            komisyon_tutari=komisyon_i, odeme_tutari=odeme_i,
+            cek_no=_metin(g.get("cek_no")),
+            banka_adi=_buyuk(g.get("banka_adi")),
+            banka_sube_adi=_buyuk(g.get("banka_sube_adi")),
+            banka_sube_kod=_metin(g.get("banka_sube_kod")),
+            hesap_no=_metin(g.get("hesap_no")),
+            ibraz_tarihi=ibraz_i,
+            odeme_yeri=_buyuk(g.get("odeme_yeri") or g.get("tanzim_yeri") or s.get("tanzim_yeri")),
+            cek_tazminati_orani=U.VARSAYILAN_CEK_TAZMINATI_ORANI if cek_taz_i > 0 else 0.0,
+            cek_tazminati_tutari=cek_taz_i,
+            cek_tazminati_ciranta_haric=bool(g.get("cek_tazminati_ciranta_haric", True)),
+        ))
     senet = senetler[0]
     tutar, vade, faiz, komisyon, odeme = senet.tutar, senet.vade, senet.faiz_orani, senet.komisyon_tutari, senet.odeme_tutari
 
@@ -873,16 +929,29 @@ def xml_uret(form):
     if kurum_hatalari and not form.get("kimlik_uyusmazligina_ragmen"):
         raise ValueError("Kurum bilgileri tutarsız, UYAP 'Kurum bulunamadı' hatası verebilir: " + "; ".join(kurum_hatalari) + ". Lütfen düzeltin.")
 
+    if tur == "cek":
+        ciranta_var = any(b.borclu_rolu == "ciranta" for b in borclular)
+        taz_var = any(sn.cek_tazminati_tutari > 0 for sn in senetler)
+        if ciranta_var and taz_var:
+            uyarilar.append("Yargıtay 12. HD (E. 2022/8302, K. 2023/1095) gereği %10 çek tazminatından yalnızca çeki düzenleyen (keşideci) sorumludur; XML'de çek tazminatı kalemi cirantalara bağlanmadı (yalnızca keşideciye bağlandı).")
+
     doviz = None
     if para != "TL":
         kur = _sayi(s.get("kur"), "Döviz kuru")
         doviz = U.DovizBilgisi(kur=kur, harca_esas_deger_tl=0)
         toplam_doviz = 0.0
         for sn in senetler:
-            faiz_bas = (datetime.strptime(sn.vade, "%d/%m/%Y") + timedelta(days=1)) if tur in ("bono", "cek") else datetime.strptime(takip, "%d/%m/%Y")
-            gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
-            islemis = round(sn.tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
-            toplam_doviz += sn.tutar - sn.odeme_tutari + sn.komisyon_tutari + islemis
+            if sn.tur == "cek":
+                faiz_bas = datetime.strptime(sn.ibraz_tarihi or sn.vade, "%d/%m/%Y")
+                gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
+                asil_i = round(max(0.0, sn.tutar - sn.odeme_tutari), 2)
+                islemis = round(asil_i * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                toplam_doviz += asil_i + sn.cek_tazminati_tutari + sn.komisyon_tutari + islemis
+            else:
+                faiz_bas = (datetime.strptime(sn.vade, "%d/%m/%Y") + timedelta(days=1)) if tur == "bono" else datetime.strptime(takip, "%d/%m/%Y")
+                gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
+                islemis = round(sn.tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                toplam_doviz += sn.tutar - sn.odeme_tutari + sn.komisyon_tutari + islemis
         doviz.harca_esas_deger_tl = round(toplam_doviz * kur, 2)
 
     xml = U.UyapXmlOlusturucu().olustur(vekil, alacakli, borclular, senetler, doviz, takip)
@@ -901,6 +970,7 @@ def xml_uret(form):
 # =====================================================================
 #  HTTP SUNUCU
 # =====================================================================
+
 # =====================================================================
 #  VEKALETNAME OKUMA (alacaklının vekaletnamesi)
 # =====================================================================
@@ -1185,20 +1255,6 @@ class Istek(BaseHTTPRequestHandler):
                 else:
                     liste = kayitli_iban_ekle(veri.get("ad"), veri.get("iban"))
                 return self._gonder(200, {"ok": True, "liste": liste})
-            if u.path == "/api/vekil":
-                veri = json.loads(self._govde().decode("utf-8") or "{}")
-                adsoyad = _metin(veri.get("adsoyad"))
-                if not adsoyad:
-                    raise ValueError("Vekil ad soyad girin")
-                p = adsoyad.split()
-                il = _buyuk(veri.get("il") or "ANTALYA")
-                ilce = _buyuk(veri.get("ilce") or "ALANYA")
-                kod = "7" if il == "ANTALYA" else (str(il_kodu_bul(il)) if il_kodu_bul(il) else "")
-                no = U.vekil_kaydet({"ad": _buyuk(p[0]), "soyad": _buyuk(" ".join(p[1:])), "tc": re.sub(r"\D", "", _metin(veri.get("tc"))),
-                                      "buro": _buyuk(veri.get("buro") or adsoyad), "adres": _metin(veri.get("adres")),
-                                      "il": il, "ilce": ilce, "il_kodu": kod, "ilce_kodu": "3" if (il == "ANTALYA" and ilce == "ALANYA") else ""})
-                liste = [{"secim": k, "ad": f"Av. {v['ad'].capitalize()} {v['soyad']}"} for k, v in U.VEKILLER.items()]
-                return self._gonder(200, {"ok": True, "secim": no, "vekiller": liste})
             if u.path == "/api/klasor":
                 hedef = CIKTI if CIKTI.exists() else BASE
                 try:
@@ -1321,6 +1377,13 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .toplamOzet{margin-top:10px;padding:8px 10px;border:1px solid #d8ccb8;border-radius:8px;background:#fbf8f2;font-size:13px}
 .bonoKart{border:1px solid var(--cizgi);border-radius:10px;padding:10px 12px;margin-top:10px;background:#fff}
 .bonoKart .bas{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}
+.evrakSekme{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.evrakSekme button{flex:1;min-width:160px;padding:10px 14px;font-weight:600;border:2px solid var(--cizgi);background:#fff;border-radius:10px;transition:.12s}
+.evrakSekme button.aktif{border-color:var(--ana);background:#fdf3e7;color:var(--ana)}
+.cekAlan{display:none}
+.cekBilgiKutu{display:none;background:#fff8eb;border:1px solid #e6c27a;border-radius:9px;padding:10px 12px;margin:10px 0;font-size:12.5px;color:#5a3e00;line-height:1.45}
+.cekBilgiKutu b{color:#3d2800}
+.cekCirantaUyari{display:none;background:#fdecea;border:1px solid #d98276;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:12.5px;color:#7a1a12}
 .sifatKutu{margin:4px 0 10px;padding:8px 10px;border:1px solid #d8ccb8;border-radius:8px;background:#fbf8f2;font-size:13px}
 .sifatKutu label{margin-left:12px;cursor:pointer}
 .hamilBanner{margin-top:8px;padding:7px 9px;border:1px solid #7a9cc6;background:#f5f9ff;border-radius:6px;font-weight:600}
@@ -1344,7 +1407,8 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
     <h2>📄 Bono / Çek / Senet PDF veya fotoğrafını buraya sürükleyin</h2>
     <p>veya tıklayıp dosya seçin (PDF, JPG, PNG, WEBP). Birden fazla bono için birden çok dosya seçebilirsiniz.</p>
     <p>Okunabilen alanlar otomatik dolar. En ufak tereddütte sistem tahmin yapmaz, sizi uyarır.</p>
-    <p style="margin-top:12px"><button type="button" onclick="event.stopPropagation();belgesizBasla()">Belge yoksa elle doldurmak için tıklayın</button></p>
+    <p style="margin-top:12px"><button type="button" onclick="event.stopPropagation();belgesizBasla('bono')">Belge yoksa elle Bono doldur</button>
+    <button type="button" onclick="event.stopPropagation();belgesizBasla('cek')">Belge yoksa elle Çek doldur</button></p>
     <input type="file" id="dosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
   </div>
 
@@ -1361,6 +1425,12 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
     <div id="sag">
       <div id="uyariKutu"></div>
 
+      <div class="evrakSekme" id="evrakSekme">
+        <button type="button" data-evrak="bono" class="aktif" onclick="evrakTuruSec('bono')">📄 Bono (Emre Muharrer Senet)</button>
+        <button type="button" data-evrak="cek" onclick="evrakTuruSec('cek')">🏦 Çek (Kambiyo)</button>
+        <button type="button" data-evrak="adi" onclick="evrakTuruSec('adi')">📝 Adi Senet</button>
+      </div>
+
       <div class="kart">
         <h3>1. Vekil</h3>
         <div class="vekiller" id="vekiller"></div>
@@ -1371,23 +1441,37 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
           <div class="alan genis"><label>Adres</label><input id="dv_adres"></div>
           <div class="alan"><label>İl</label><input id="dv_il" value="ANTALYA"></div>
           <div class="alan"><label>İlçe</label><input id="dv_ilce" value="ALANYA"></div>
-          <div class="alan genis"><button type="button" onclick="vekilKaydet()">Bu vekili kaydet (sonraki kullanımlarda listeden seçilir)</button> <span class="ipucu" id="vekilKayitNot"></span></div>
         </div>
       </div>
 
       <div class="kart">
-        <h3>2. Senetler (Bonolar) <span class="bosluk"></span><button type="button" onclick="bonoEkle()">+ Yeni Bono Ekle</button> <button type="button" onclick="pdfBonoSec()">+ PDF'ten Bono Ekle</button></h3>
+        <h3><span id="sec2Baslik">2. Senetler (Bonolar)</span> <span class="bosluk"></span><button type="button" id="btnYeniEvrak" onclick="bonoEkle()">+ Yeni Bono Ekle</button> <button type="button" id="btnPdfEvrak" onclick="pdfBonoSec()">+ PDF'ten Bono Ekle</button></h3>
+        <div class="cekBilgiKutu" id="cekBilgiKutu">
+          <b>Çek İcra Takibi Mevzuat Hatırlatması (TTK & 5941 s.K.):</b><br>
+          • <b>%10 Çek Tazminatı (TTK m. 783/3):</b> Karşılıksız kalan kısım üzerinden hesaplanır ve <b>yalnızca çeki düzenleyenden (keşideciden)</b> istenebilir; cirantalar sorumlu değildir (Yargıtay 12. HD, E. 2022/8302, K. 2023/1095). Tazminata ve komisyona faiz yürütülemez.<br>
+          • <b>%0,3 Komisyon & Faiz (TTK m. 818/1-k, m. 725):</b> Bankanın ödediği kısmi tutar (2026 TCMB sorumluluk sınırı: <b>16.350 TL</b>) düşüldükten sonra kalan karşılıksız kısım üzerinden hesaplanır; faiz <b>ibraz tarihinden</b> başlar.<br>
+          • <b>İleri Tarihli Çek (5941 Geçici m. 3/5):</b> 31/12/2028'e kadar düzenleme tarihinden önce bankaya ibraz geçersizdir.
+          <div class="cekCirantaUyari" id="cekCirantaUyari">⚠️ Borçlular arasında <b>ciranta</b> bulunuyor. Yargıtay 12. HD içtihadı gereği %10 çek tazminatı XML'de yalnızca keşideciye bağlanacak, cirantalara yansıtılmayacaktır.</div>
+        </div>
         <div class="kucuk" id="bono1Bas" style="font-weight:600;margin-bottom:6px;display:none">Bono 1</div>
         <div class="izgara">
-          <div class="alan" id="a_senet_tur"><label>Senet Türü <span></span></label><select data-alan="senet.tur"><option value="">— seçin —</option><option value="bono">Bono</option><option value="cek">Çek</option><option value="adi">Adi Senet</option></select><div class="neden"></div></div>
-          <div class="alan" id="a_senet_tutar"><label>Tutar <span></span></label><input data-alan="senet.tutar" inputmode="decimal"><div class="neden"></div></div>
+          <div class="alan" id="a_senet_tur"><label>Evrak Türü <span></span></label><select data-alan="senet.tur"><option value="">— seçin —</option><option value="bono">Bono</option><option value="cek">Çek</option><option value="adi">Adi Senet</option></select><div class="neden"></div></div>
+          <div class="alan" id="a_senet_tutar"><label id="lblTutar">Tutar <span></span></label><input data-alan="senet.tutar" inputmode="decimal"><div class="neden"></div></div>
           <div class="alan" id="a_senet_para"><label>Para Birimi <span></span></label><select data-alan="senet.para"><option value="">— seçin —</option><option>TL</option><option>EUR</option><option>USD</option><option>GBP</option></select><div class="neden"></div></div>
-          <div class="alan" id="a_senet_vade"><label>Vade (GG/AA/YYYY) <span></span></label><input data-alan="senet.vade" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
-          <div class="alan" id="a_senet_tanzim"><label>Tanzim (GG/AA/YYYY) <span></span></label><input data-alan="senet.tanzim" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
-          <div class="alan" id="a_senet_tanzim_yeri"><label>Tanzim Yeri <span></span></label><input data-alan="senet.tanzim_yeri"><div class="neden"></div></div>
+          <div class="alan" id="a_senet_vade"><label id="lblVade">Vade (GG/AA/YYYY) <span></span></label><input data-alan="senet.vade" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
+          <div class="alan" id="a_senet_tanzim"><label id="lblTanzim">Tanzim (GG/AA/YYYY) <span></span></label><input data-alan="senet.tanzim" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
+          <div class="alan" id="a_senet_tanzim_yeri"><label id="lblTanzimYeri">Tanzim Yeri <span></span></label><input data-alan="senet.tanzim_yeri"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_cek_no"><label>Çek No (Seri No) <span></span></label><input data-alan="senet.cek_no" placeholder="Örn. 1234567"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_banka_adi"><label>Muhatap Banka Adı <span></span></label><input data-alan="senet.banka_adi" placeholder="Örn. T.C. ZİRAAT BANKASI A.Ş."><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_banka_sube_adi"><label>Şube Adı <span></span></label><input data-alan="senet.banka_sube_adi" placeholder="Örn. ALANYA ŞUBESİ"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_banka_sube_kod"><label>Şube Kodu <span></span></label><input data-alan="senet.banka_sube_kod" placeholder="Örn. 0123"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_hesap_no"><label>Hesap / Koçan No <span></span></label><input data-alan="senet.hesap_no" placeholder="İsteğe bağlı"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_odeme_yeri"><label>Ödeme Yeri <span></span></label><input data-alan="senet.odeme_yeri" placeholder="Örn. ALANYA"><div class="neden"></div></div>
           <div class="alan"><label>Faiz Oranı (%)</label><input id="faiz" inputmode="decimal"><div class="ipucu" id="faizKaynak">TCMB'den otomatik; değiştirebilirsiniz.</div></div>
-          <div class="alan"><label>Komisyon <span class="kucuk">bonoda %0,3</span></label><input id="komisyon" inputmode="decimal"></div>
-          <div class="alan"><label>Kısmi Ödeme</label><input id="odeme" inputmode="decimal" value="0"></div>
+          <div class="alan"><label id="lblOdeme">Kısmi Ödeme</label><input id="odeme" inputmode="decimal" value="0"></div>
+          <div class="alan cekAlan"><label>Karşılıksız Kalan Tutar</label><input id="karsiliksizKalan" readonly><div class="ipucu">Çek tutarı − bankanın ödediği kısmi tutar</div></div>
+          <div class="alan cekAlan"><label><input type="checkbox" id="cekTazminatVar" checked style="width:auto;margin-right:4px"> %10 Çek Tazminatı (TTK 783/3)</label><input id="cekTazminat" inputmode="decimal"></div>
+          <div class="alan"><label><input type="checkbox" id="komisyonVar" checked style="width:auto;margin-right:4px"> <span id="lblKomisyon">Komisyon (%0,3)</span></label><input id="komisyon" inputmode="decimal"></div>
           <div class="alan"><label>Takip Tarihi (GG/AA/YYYY)</label><input id="takip" placeholder="GG/AA/YYYY"></div>
           <div class="alan doviz" style="display:none"><label>TCMB Döviz Kuru (1 birim = TL)</label><input id="kur" inputmode="decimal"><div class="ipucu" id="kurBilgi"></div></div>
           <div class="alan doviz" style="display:none"><label>Harca Esas Değer (TL, yaklaşık)</label><input id="harca" readonly></div>
@@ -1482,12 +1566,12 @@ async function baslangic(){
     if(!j.gemini){ const g=$("#geminiRozet"); g.style.display=""; g.textContent="Görsel okuma kapalı (Gemini anahtarı yok)"; }
     $("#takip").value = j.bugun;
     const v=$("#vekiller"); v.innerHTML="";
-    const liste = (j.vekiller||[]).concat([{secim:"4",ad:"Diğer"}]);
-    liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===liste[0].secim){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
+    const liste = [{secim:"2",ad:"Av. Mehmet ÜNVER"}].concat(j.vekiller.filter(x=>x.secim!=="2")).concat([{secim:"4",ad:"Diğer"}]);
+    liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim==="2"){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
     v.querySelectorAll("input").forEach(i=>i.onchange=()=>{ v.querySelectorAll("label").forEach(l=>l.classList.toggle("secili", l.querySelector("input").checked)); $("#digerVekil").style.display = (vekilSecim()==="4")?"grid":"none"; });
   }catch(e){ $("#faizRozet").textContent="Sunucuya ulaşılamadı"; }
 }
-function vekilSecim(){ const s=document.querySelector("input[name=vekil]:checked"); return s?s.value:"4"; }
+function vekilSecim(){ const s=document.querySelector("input[name=vekil]:checked"); return s?s.value:"2"; }
 
 const birak=$("#birak"), dosya=$("#dosya");
 birak.onclick=()=>dosya.click();
@@ -1507,10 +1591,14 @@ async function yukle(f){
   finally{ $("#yukleniyor").style.display="none"; }
 }
 
-function belgesizBasla(){
+function belgesizBasla(baslangicTur){
+  const tur = baslangicTur || "bono";
   const bos = () => ({deger:null,durum:"okunamadi",neden:"Elle girin"});
-  const t = () => ({tip:{deger:"kisi",durum:"elle",neden:""},ad:bos(),kimlik:bos(),adres:bos(),il:bos(),ilce:bos(),vergi_dairesi:{deger:null,durum:"gerekmez"},mersis:{deger:null,durum:"gerekmez"},rol:"borclu"});
-  formuDoldur({senet:{tur:bos(),tutar:bos(),para:bos(),vade:bos(),tanzim:bos(),tanzim_yeri:bos()}, alacakli:t(), borclular:[t()], onizleme:[], kaynak:"elle", mesaj:"Belgesiz giriş: tüm alanları elle doldurun."});
+  const istege = () => ({deger:null,durum:"elle",neden:""});
+  const t = (rol) => ({tip:{deger:"kisi",durum:"elle",neden:""},ad:bos(),kimlik:bos(),adres:bos(),il:bos(),ilce:bos(),vergi_dairesi:{deger:null,durum:"gerekmez"},mersis:{deger:null,durum:"gerekmez"},rol:rol||"borclu"});
+  formuDoldur({senet:{tur:{deger:tur,durum:"elle",neden:""},tutar:bos(),para:{deger:"TL",durum:"elle",neden:""},vade:bos(),tanzim:bos(),tanzim_yeri:bos(),
+    cek_no:istege(), banka_adi:istege(), banka_sube_adi:istege(), banka_sube_kod:istege(), hesap_no:istege(), odeme_yeri:istege()},
+    alacakli:t("alacakli"), borclular:[t(tur==="cek"?"kesideci":"borclu")], onizleme:[], kaynak:"elle", mesaj:"Belgesiz giriş: tüm alanları elle doldurun."});
 }
 function yeniBelge(){ location.reload(); }
 
@@ -1558,7 +1646,7 @@ document.addEventListener("input", ev=>{
       else { kap.dataset.durum="okunamadi"; durumGoster(kap,"okunamadi","Boş bırakıldı; elle girin"); }
     }
     if(yol.endsWith(".tip")) tipDegisti(yol);
-    if(yol==="senet.tur"||yol==="senet.para"){ faizGuncelle(); kurGuncelle(); komisyonGuncelle(); }
+    if(yol==="senet.tur"||yol==="senet.para"){ evrakTuruUygula(); faizGuncelle(); kurGuncelle(); komisyonGuncelle(); ekBonolariCiz(); }
     if(yol==="senet.tutar") komisyonGuncelle();
     ozetGuncelle();
   }
@@ -1601,7 +1689,10 @@ function formuDoldur(j){
   onizlemeGoster();
   if(j.toplam_sayfa>2) alert("Belge "+j.toplam_sayfa+" sayfa; ilk 2 sayfa okundu.");
   const s=j.senet||{};
-  [["tur","Senet türü"],["tutar","Tutar"],["para","Para birimi"],["vade","Vade tarihi"],["tanzim","Tanzim tarihi"],["tanzim_yeri","Tanzim yeri"]].forEach(x=>alanAyarla("senet."+x[0], s[x[0]], "Senet: "+x[1]));
+  if(s.tur && s.tur.deger==="cek" && s.ibraz_tarihi && s.ibraz_tarihi.deger && (!s.vade || !s.vade.deger)){ s.vade = s.ibraz_tarihi; }
+  [["tur","Evrak türü"],["tutar","Tutar"],["para","Para birimi"],["vade","Vade / İbraz tarihi"],["tanzim","Tanzim / Düzenleme tarihi"],["tanzim_yeri","Tanzim / Düzenleme yeri"],
+   ["cek_no","Çek No"],["banka_adi","Banka Adı"],["banka_sube_adi","Şube Adı"],["banka_sube_kod","Şube Kodu"],["hesap_no","Hesap No"],["odeme_yeri","Ödeme Yeri"]
+  ].forEach(x=>{ if(girdiBul("senet."+x[0])) alanAyarla("senet."+x[0], s[x[0]]||{deger:null,durum:"elle",neden:""}, "Evrak: "+x[1]); });
   $("#alacakliAlan").innerHTML = tarafHtml("alacakli");
   TARAF_ALAN.forEach(x=>alanAyarla("alacakli."+x[0], (j.alacakli||{})[x[0]], "Alacaklı "+x[1]));
   borcluVeri = (j.borclular && j.borclular.length) ? j.borclular : []; borclulariCiz();
@@ -1609,7 +1700,9 @@ function formuDoldur(j){
   ciroSifirla();
   mersisUnvanGoster();
   $("#komisyon").value=""; $("#odeme").value="0";
+  durum.tazminatElle=false;
   durum.mesaj = j.mesaj||""; durum.kaynak = j.kaynak;
+  evrakTuruUygula();
   faizGuncelle(); komisyonGuncelle(); kurGuncelle();
   ozetGuncelle();
   window.scrollTo(0,0);
@@ -1633,11 +1726,59 @@ async function faizGuncelle(){
   try{ const r=await fetch("/api/faiz?tur="+tur+"&para="+para); const j=await r.json(); $("#faiz").value=trSayi(j.oran); $("#faizKaynak").textContent = j.kaynak || "TCMB'den otomatik"; $("#faizKaynak").title=j.kaynak||""; }catch(e){}
   harcaHesapla();
 }
+function evrakTuruSec(tur){
+  const el = girdiBul("senet.tur");
+  if(el){ el.value = tur; }
+  durum.komisyonElle = false;
+  durum.tazminatElle = false;
+  evrakTuruUygula();
+  faizGuncelle(); kurGuncelle(); komisyonGuncelle(); ekBonolariCiz(); ozetGuncelle();
+}
+function evrakTuruUygula(){
+  const turEl = girdiBul("senet.tur");
+  const tur = turEl ? (turEl.value || "bono") : "bono";
+  const cekMi = tur === "cek";
+  document.querySelectorAll("#evrakSekme button").forEach(b=>b.classList.toggle("aktif", b.dataset.evrak===tur));
+  document.querySelectorAll(".cekAlan").forEach(e=>{ e.style.display = cekMi ? "" : "none"; });
+  const cbk = $("#cekBilgiKutu"); if(cbk) cbk.style.display = cekMi ? "block" : "none";
+  const bas = $("#sec2Baslik"); if(bas) bas.textContent = cekMi ? "2. Çekler" : (tur==="adi" ? "2. Adi Senet" : "2. Senetler (Bonolar)");
+  const b1 = $("#btnYeniEvrak"); if(b1) b1.textContent = cekMi ? "+ Yeni Çek Ekle" : "+ Yeni Bono Ekle";
+  const b2 = $("#btnPdfEvrak"); if(b2) b2.textContent = cekMi ? "+ PDF'ten Çek Ekle" : "+ PDF'ten Bono Ekle";
+  const lv = $("#lblVade"); if(lv) lv.innerHTML = (cekMi ? "İbraz (Karşılıksız) Tarihi (GG/AA/YYYY)" : "Vade (GG/AA/YYYY)") + " <span></span>";
+  const lt = $("#lblTanzim"); if(lt) lt.innerHTML = (cekMi ? "Düzenleme (Keşide) Tarihi (GG/AA/YYYY)" : "Tanzim (GG/AA/YYYY)") + " <span></span>";
+  const ly = $("#lblTanzimYeri"); if(ly) ly.innerHTML = (cekMi ? "Düzenleme (Keşide) Yeri" : "Tanzim Yeri") + " <span></span>";
+  const lo = $("#lblOdeme"); if(lo) lo.textContent = cekMi ? "Bankanın Ödediği Kısmi Tutar (2026: 16.350 TL)" : "Kısmi Ödeme";
+  const lk = $("#lblKomisyon"); if(lk) lk.textContent = cekMi ? "Çek Komisyonu (%0,3)" : "Komisyon (bonoda %0,3)";
+  const ltu = $("#lblTutar"); if(ltu) ltu.innerHTML = (cekMi ? "Çek Tutarı" : "Tutar") + " <span></span>";
+  const b1b = $("#bono1Bas"); if(b1b) b1b.textContent = cekMi ? "Çek 1" : "Bono 1";
+  const ccu = $("#cekCirantaUyari");
+  if(ccu){
+    const cirantaVar = borcluVeri.some(b=>b && b.rol==="ciranta");
+    const tazAcik = $("#cekTazminatVar") ? $("#cekTazminatVar").checked : false;
+    ccu.style.display = (cekMi && cirantaVar && tazAcik) ? "block" : "none";
+  }
+  if(typeof ciroGorunurluk==="function") ciroGorunurluk();
+}
 function komisyonGuncelle(){
-  if(durum.komisyonElle) { harcaHesapla(); return; }
-  const tur=girdiBul("senet.tur").value, t=sayiOku(girdiBul("senet.tutar").value);
-  $("#komisyon").value = (tur==="bono" && t) ? trSayi(Math.round(t*0.003*100)/100) : "0";
-  harcaHesapla();
+  const turEl = girdiBul("senet.tur");
+  const tur = turEl ? turEl.value : "bono";
+  const t = sayiOku(girdiBul("senet.tutar").value) || 0;
+  const od = sayiOku($("#odeme").value) || 0;
+  const kalan = Math.max(0, t - od);
+  const kkEl = $("#karsiliksizKalan");
+  if(kkEl) kkEl.value = t ? trSayi(kalan) : "";
+  const komVar = $("#komisyonVar") ? $("#komisyonVar").checked : true;
+  if(!durum.komisyonElle){
+    if(!komVar){ $("#komisyon").value = "0,00"; }
+    else if(tur==="cek"){ $("#komisyon").value = kalan ? trSayi(Math.round(kalan*0.003*100)/100) : "0,00"; }
+    else if(tur==="bono"){ $("#komisyon").value = t ? trSayi(Math.round(t*0.003*100)/100) : "0,00"; }
+    else { $("#komisyon").value = "0,00"; }
+  }
+  const tazEl = $("#cekTazminat");
+  const tazVar = $("#cekTazminatVar") ? $("#cekTazminatVar").checked : true;
+  if(tazEl && !durum.tazminatElle){
+    tazEl.value = (tur==="cek" && tazVar && kalan) ? trSayi(Math.round(kalan*0.10*100)/100) : "0,00";
+  }
 }
 async function kurGuncelle(){
   const para=girdiBul("senet.para").value;
@@ -1653,9 +1794,21 @@ async function kurGuncelle(){
 }
 function harcaHesapla(){
   const pe=girdiBul("senet.para"); const para= pe ? pe.value : "TL"; if(!para || para==="TL") return;
+  const turEl=girdiBul("senet.tur"); const cekMi = turEl && turEl.value==="cek";
   const t=sayiOku(girdiBul("senet.tutar").value)||0, k=sayiOku($("#kur").value)||0, kom=sayiOku($("#komisyon").value)||0, od=sayiOku($("#odeme").value)||0;
-  $("#harca").value = (t&&k) ? trSayi((t-od+kom)*k) : "";
+  const taz = cekMi ? (sayiOku($("#cekTazminat")?$("#cekTazminat").value:"0")||0) : 0;
+  $("#harca").value = (t&&k) ? trSayi((t-od+kom+taz)*k) : "";
 }
+document.addEventListener("input", ev=>{
+  if(!ev.target) return;
+  if(ev.target.id==="cekTazminat"){ durum.tazminatElle=true; harcaHesapla(); toplamOzetGuncelle(); }
+  else if(ev.target.id==="odeme"){ komisyonGuncelle(); harcaHesapla(); toplamOzetGuncelle(); }
+});
+document.addEventListener("change", ev=>{
+  if(!ev.target) return;
+  if(ev.target.id==="cekTazminatVar"){ durum.tazminatElle=false; komisyonGuncelle(); evrakTuruUygula(); harcaHesapla(); toplamOzetGuncelle(); }
+  else if(ev.target.id==="komisyonVar"){ durum.komisyonElle=false; komisyonGuncelle(); harcaHesapla(); toplamOzetGuncelle(); }
+});
 
 function sorunluAlanlar(){
   const liste=[];
@@ -1725,12 +1878,17 @@ async function xmlOlustur(){
     vekil_secim: vekilSecim(),
     vekil_diger: {adsoyad:$("#dv_adsoyad").value, tc:$("#dv_tc").value, buro:$("#dv_buro").value, adres:$("#dv_adres").value, il:$("#dv_il").value, ilce:$("#dv_ilce").value},
     senet: {tur:girdiBul("senet.tur").value, tutar:girdiBul("senet.tutar").value, para:girdiBul("senet.para").value,
-            vade:girdiBul("senet.vade").value, tanzim:girdiBul("senet.tanzim").value, tanzim_yeri:girdiBul("senet.tanzim_yeri").value,
-            faiz_orani:$("#faiz").value, komisyon_tutari:$("#komisyon").value, odeme_tutari:$("#odeme").value, kur:$("#kur").value},
+            vade:girdiBul("senet.vade").value, ibraz_tarihi:girdiBul("senet.vade").value, tanzim:girdiBul("senet.tanzim").value, tanzim_yeri:girdiBul("senet.tanzim_yeri").value,
+            cek_no:(girdiBul("senet.cek_no")||{value:""}).value, banka_adi:(girdiBul("senet.banka_adi")||{value:""}).value,
+            banka_sube_adi:(girdiBul("senet.banka_sube_adi")||{value:""}).value, banka_sube_kod:(girdiBul("senet.banka_sube_kod")||{value:""}).value,
+            hesap_no:(girdiBul("senet.hesap_no")||{value:""}).value, odeme_yeri:(girdiBul("senet.odeme_yeri")||{value:""}).value,
+            faiz_orani:$("#faiz").value, komisyon_tutari:$("#komisyon").value, komisyon_var:$("#komisyonVar")?$("#komisyonVar").checked:true,
+            cek_tazminati_tutari:$("#cekTazminat")?$("#cekTazminat").value:"0", cek_tazminati_var:$("#cekTazminatVar")?$("#cekTazminatVar").checked:false,
+            odeme_tutari:$("#odeme").value, kur:$("#kur").value},
     senetler: ekBonoTopla(),
     takip_tarihi: $("#takip").value,
     alacakli: tarafTopla("alacakli"),
-    borclular: borcluVeri.map((_,i)=>tarafTopla("borclu"+i))
+    borclular: borcluVeri.map((b,i)=>Object.assign(tarafTopla("borclu"+i), {rol:(b&&b.rol)||"borclu"}))
   };
   const btn=$("#xmlBtn"); btn.disabled=true;
   const s=$("#sonuc");
@@ -1832,65 +1990,107 @@ function kurumTutarlilik(){
 // ---------- Çoklu bono ----------
 let ekBonolar = [];
 function bonoTarih(v){ const m=String(v||"").trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if(!m) return null; return new Date(+m[3], +m[2]-1, +m[1]); }
-function islemisFaizHesap(tutar, oran, vade, takip, tur){
+function islemisFaizHesap(tutar, oran, vade, takip, tur, odeme){
   const t2 = bonoTarih(takip) || new Date();
-  let bas;
-  if(tur==="bono" || tur==="cek"){ const v=bonoTarih(vade); if(!v) return 0; bas = new Date(v.getTime()+86400000); }
-  else bas = t2;
+  let bas, matrah = tutar;
+  if(tur==="cek"){
+    const v=bonoTarih(vade); if(!v) return 0;
+    bas = v; // TTK m. 818/1-k yollamasıyla m. 725: ibraz gününden itibaren
+    matrah = Math.max(0, tutar - (odeme||0));
+  } else if(tur==="bono"){
+    const v=bonoTarih(vade); if(!v) return 0;
+    bas = new Date(v.getTime()+86400000); // Sinerji uyumu: vade+1
+  } else {
+    bas = t2;
+  }
   const gun = Math.max(0, Math.round((t2 - bas)/86400000));
-  return Math.round(tutar * (oran/100) * gun / 365 * 100) / 100;
+  return Math.round(matrah * (oran/100) * gun / 365 * 100) / 100;
 }
 function ekBonolariCiz(){
   const kap = $("#ekBonolar"); if(!kap) return;
-  kap.innerHTML = ekBonolar.map((b,i)=>'<div class="bonoKart" data-ek="'+i+'"><div class="bas"><span>Bono '+(i+2)+(b.kaynak?' <span class="kucuk">('+esc(b.kaynak)+')</span>':"")+'</span><button type="button" onclick="bonoSil('+i+')">Sil</button></div><div class="izgara">'
-    + '<div class="alan"><label>Tutar</label><input data-ekalan="tutar" data-i="'+i+'" inputmode="decimal" value="'+esc(b.tutar||"")+'"></div>'
-    + '<div class="alan"><label>Tanzim (GG/AA/YYYY)</label><input data-ekalan="tanzim" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.tanzim||"")+'"></div>'
-    + '<div class="alan"><label>Vade (GG/AA/YYYY)</label><input data-ekalan="vade" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.vade||"")+'"></div>'
+  const turEl = girdiBul("senet.tur");
+  const cekMi = turEl && turEl.value==="cek";
+  const ad = cekMi ? "Çek" : "Bono";
+  kap.innerHTML = ekBonolar.map((b,i)=>'<div class="bonoKart" data-ek="'+i+'"><div class="bas"><span>'+ad+' '+(i+2)+(b.kaynak?' <span class="kucuk">('+esc(b.kaynak)+')</span>':"")+'</span><button type="button" onclick="bonoSil('+i+')">Sil</button></div><div class="izgara">'
+    + '<div class="alan"><label>'+(cekMi?'Çek Tutarı':'Tutar')+'</label><input data-ekalan="tutar" data-i="'+i+'" inputmode="decimal" value="'+esc(b.tutar||"")+'"></div>'
+    + '<div class="alan"><label>'+(cekMi?'Düzenleme Tarihi':'Tanzim')+' (GG/AA/YYYY)</label><input data-ekalan="tanzim" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.tanzim||"")+'"></div>'
+    + '<div class="alan"><label>'+(cekMi?'İbraz Tarihi':'Vade')+' (GG/AA/YYYY)</label><input data-ekalan="vade" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.vade||"")+'"></div>'
+    + (cekMi ? ('<div class="alan"><label>Çek No</label><input data-ekalan="cek_no" data-i="'+i+'" value="'+esc(b.cek_no||"")+'"></div>'
+      + '<div class="alan"><label>Banka Adı</label><input data-ekalan="banka_adi" data-i="'+i+'" value="'+esc(b.banka_adi||"")+'"></div>'
+      + '<div class="alan"><label>Şube Adı</label><input data-ekalan="banka_sube_adi" data-i="'+i+'" value="'+esc(b.banka_sube_adi||"")+'"></div>') : "")
     + '<div class="alan"><label>Faiz Oranı (%)</label><input data-ekalan="faiz" data-i="'+i+'" inputmode="decimal" value="'+esc(b.faiz||"")+'"></div>'
+    + '<div class="alan"><label>'+(cekMi?'Bankanın Ödediği Kısmi Tutar':'Kısmi Ödeme')+'</label><input data-ekalan="odeme" data-i="'+i+'" inputmode="decimal" value="'+esc(b.odeme||"0")+'"></div>'
+    + (cekMi ? ('<div class="alan"><label>%10 Çek Tazminatı</label><label style="justify-content:flex-start"><input type="checkbox" data-ekalan="tazminat" data-i="'+i+'" '+(b.tazminat!==false?"checked":"")+' style="width:auto"> %10 tazminat eklensin</label><div class="ipucu" id="ekTaz'+i+'"></div></div>') : "")
     + '<div class="alan"><label>Binde 3 Komisyon</label><label style="justify-content:flex-start"><input type="checkbox" data-ekalan="komisyon" data-i="'+i+'" '+(b.komisyon?"checked":"")+' style="width:auto"> %0,3 komisyon eklensin</label><div class="ipucu" id="ekKom'+i+'"></div></div>'
-    + '<div class="alan"><label>Kısmi Ödeme</label><input data-ekalan="odeme" data-i="'+i+'" inputmode="decimal" value="'+esc(b.odeme||"0")+'"></div>'
     + (b.not ? '<div class="alan genis"><div class="neden" style="display:block;color:var(--sari)">⚠️ '+esc(b.not)+'</div></div>' : "")
     + '</div></div>').join("");
-  const bas=$("#bono1Bas"); if(bas) bas.style.display = ekBonolar.length ? "" : "none";
+  const bas=$("#bono1Bas"); if(bas){ bas.style.display = ekBonolar.length ? "" : "none"; bas.textContent = cekMi ? "Çek 1" : "Bono 1"; }
   toplamOzetGuncelle();
 }
 function bonoEkle(veri){
   const turEl=girdiBul("senet.tur");
-  ekBonolar.push(Object.assign({tutar:"", tanzim:"", vade:"", faiz:$("#faiz").value, komisyon: !turEl || (turEl.value!=="cek" && turEl.value!=="adi"), odeme:"0", kaynak:"", not:""}, veri||{}));
+  const tur = turEl ? turEl.value : "bono";
+  ekBonolar.push(Object.assign({tutar:"", tanzim:"", vade:"", cek_no:"", banka_adi:"", banka_sube_adi:"", faiz:$("#faiz").value, komisyon: tur!=="adi", tazminat: tur==="cek", odeme:"0", kaynak:"", not:""}, veri||{}));
   ekBonolariCiz();
 }
 function bonoSil(i){ ekBonolar.splice(i,1); ekBonolariCiz(); ozetGuncelle(); }
 document.addEventListener("input", ev=>{
   const el=ev.target; if(!el.dataset || el.dataset.ekalan===undefined) return;
   const i=+el.dataset.i, k=el.dataset.ekalan; if(!ekBonolar[i]) return;
-  ekBonolar[i][k] = (k==="komisyon") ? el.checked : el.value;
+  ekBonolar[i][k] = (k==="komisyon"||k==="tazminat") ? el.checked : el.value;
   toplamOzetGuncelle();
 });
 document.addEventListener("change", ev=>{
-  const el=ev.target; if(!el.dataset || el.dataset.ekalan!=="komisyon") return;
-  const i=+el.dataset.i; if(ekBonolar[i]) ekBonolar[i].komisyon = el.checked;
+  const el=ev.target; if(!el.dataset || (el.dataset.ekalan!=="komisyon" && el.dataset.ekalan!=="tazminat")) return;
+  const i=+el.dataset.i; if(ekBonolar[i]) ekBonolar[i][el.dataset.ekalan] = el.checked;
   toplamOzetGuncelle();
 });
 function ekBonoTopla(){
+  const turEl=girdiBul("senet.tur"); const cekMi = turEl && turEl.value==="cek";
   return ekBonolar.map(b=>{
-    const t=sayiOku(b.tutar)||0;
-    const kom = b.komisyon ? Math.round(t*0.003*100)/100 : 0;
-    return {tutar:b.tutar, tanzim:b.tanzim, vade:b.vade, faiz_orani:b.faiz, komisyon_tutari:String(kom).replace(".",","), odeme_tutari:b.odeme||"0", para:girdiBul("senet.para").value};
+    const t=sayiOku(b.tutar)||0, od=sayiOku(b.odeme)||0;
+    const matrah = cekMi ? Math.max(0, t - od) : t;
+    const kom = b.komisyon ? Math.round(matrah*0.003*100)/100 : 0;
+    const taz = (cekMi && b.tazminat!==false) ? Math.round(matrah*0.10*100)/100 : 0;
+    const obj = {tutar:b.tutar, tanzim:b.tanzim, vade:b.vade, faiz_orani:b.faiz, komisyon_tutari:String(kom).replace(".",","), odeme_tutari:b.odeme||"0", para:girdiBul("senet.para").value};
+    if(cekMi){
+      obj.ibraz_tarihi = b.vade;
+      obj.cek_no = b.cek_no||""; obj.banka_adi = b.banka_adi||""; obj.banka_sube_adi = b.banka_sube_adi||"";
+      obj.cek_tazminati_tutari = String(taz).replace(".",",");
+      obj.cek_tazminati_var = b.tazminat!==false;
+    }
+    return obj;
   });
 }
 function toplamOzetGuncelle(){
   const k=$("#toplamOzet"); if(!k) return;
   const turEl=girdiBul("senet.tur"); if(!turEl){ k.innerHTML=""; return; }
   const tur=turEl.value||"bono", para=girdiBul("senet.para").value||"TL", takip=$("#takip").value;
-  const liste=[{tutar:sayiOku(girdiBul("senet.tutar").value)||0, vade:girdiBul("senet.vade").value, faiz:sayiOku($("#faiz").value)||0, kom:sayiOku($("#komisyon").value)||0, od:sayiOku($("#odeme").value)||0}];
-  ekBonolar.forEach(b=>{ const t=sayiOku(b.tutar)||0; liste.push({tutar:t, vade:b.vade, faiz:sayiOku(b.faiz)||0, kom:b.komisyon?Math.round(t*0.003*100)/100:0, od:sayiOku(b.odeme)||0}); });
-  let asil=0, faiz=0, kom=0, od=0;
-  liste.forEach(x=>{ asil+=x.tutar; od+=x.od; kom+=x.kom; faiz+=islemisFaizHesap(x.tutar, x.faiz, x.vade, takip, tur); });
-  const genel = asil - od + faiz + kom;
-  let html = "<b>Toplam Özet:</b> "+liste.length+" senet · Asıl alacak: <b>"+trSayi(asil)+" "+para+"</b> · İşlemiş faiz: <b>"+trSayi(faiz)+" "+para+"</b> · Komisyon: <b>"+trSayi(kom)+" "+para+"</b>"+(od?" · Kısmi ödeme: <b>"+trSayi(od)+" "+para+"</b>":"")+" · Genel toplam: <b>"+trSayi(genel)+" "+para+"</b>";
+  const cekMi = tur==="cek";
+  const liste=[{tutar:sayiOku(girdiBul("senet.tutar").value)||0, vade:girdiBul("senet.vade").value, faiz:sayiOku($("#faiz").value)||0,
+    kom:sayiOku($("#komisyon").value)||0, taz:cekMi?(sayiOku($("#cekTazminat").value)||0):0, od:sayiOku($("#odeme").value)||0}];
+  ekBonolar.forEach(b=>{
+    const t=sayiOku(b.tutar)||0, od=sayiOku(b.odeme)||0, m=cekMi?Math.max(0,t-od):t;
+    liste.push({tutar:t, vade:b.vade, faiz:sayiOku(b.faiz)||0, kom:b.komisyon?Math.round(m*0.003*100)/100:0,
+      taz:(cekMi && b.tazminat!==false)?Math.round(m*0.10*100)/100:0, od:od});
+  });
+  let asil=0, faiz=0, kom=0, taz=0, od=0;
+  liste.forEach(x=>{ asil+=x.tutar; od+=x.od; kom+=x.kom; taz+=x.taz; faiz+=islemisFaizHesap(x.tutar, x.faiz, x.vade, takip, tur, x.od); });
+  const genel = (asil - od) + faiz + taz + kom;
+  let html = "<b>Toplam Özet:</b> "+liste.length+(cekMi?" çek":" senet")
+    +" · "+(cekMi?"Karşılıksız asıl alacak":"Asıl alacak")+": <b>"+trSayi(cekMi?(asil-od):asil)+" "+para+"</b>"
+    +" · İşlemiş faiz: <b>"+trSayi(faiz)+" "+para+"</b>"
+    +(cekMi ? (" · %10 Çek tazminatı: <b>"+trSayi(taz)+" "+para+"</b>") : "")
+    +" · Komisyon: <b>"+trSayi(kom)+" "+para+"</b>"
+    +(od?" · Kısmi ödeme: <b>"+trSayi(od)+" "+para+"</b>":"")
+    +" · Genel toplam: <b>"+trSayi(genel)+" "+para+"</b>";
   if(para!=="TL"){ const kur=sayiOku($("#kur").value)||0; if(kur) html += " · TL karşılığı (harca esas): <b>"+trSayi(genel*kur)+" TL</b>"; }
   k.innerHTML = html;
-  ekBonolar.forEach((b,i)=>{ const e=$("#ekKom"+i); if(e){ const t=sayiOku(b.tutar)||0; e.textContent = b.komisyon ? ("Komisyon: "+trSayi(Math.round(t*0.003*100)/100)) : "Komisyon yok"; } });
+  ekBonolar.forEach((b,i)=>{
+    const t=sayiOku(b.tutar)||0, od=sayiOku(b.odeme)||0, m=cekMi?Math.max(0,t-od):t;
+    const e=$("#ekKom"+i); if(e){ e.textContent = b.komisyon ? ("Komisyon: "+trSayi(Math.round(m*0.003*100)/100)) : "Komisyon yok"; }
+    const et=$("#ekTaz"+i); if(et){ et.textContent = (b.tazminat!==false) ? ("Tazminat: "+trSayi(Math.round(m*0.10*100)/100)) : "Tazminat yok"; }
+  });
 }
 function pdfBonoSec(){ $("#ekDosya").click(); }
 document.addEventListener("change", ev=>{ if(ev.target.id==="ekDosya"){ const fs=Array.from(ev.target.files||[]); ev.target.value=""; if(fs.length) ekDosyalariOku(fs); } });
@@ -1991,7 +2191,7 @@ function lehdariCirantaEkle(otomatik){
   const kopya={rol:"ciranta", cirantaEtiket:"Ciranta (Lehdar)"};
   TARAF_ALAN.forEach(x=>{ const k=x[0]; if(k==="iban") return; const a=L[k]; kopya[k] = a ? {deger:a.deger, durum:(a.deger?"elle":(a.durum||"okunamadi")), neden:a.neden||""} : {deger:null,durum:"okunamadi",neden:"Elle girin"}; });
   borcluVeri.push(kopya);
-  borclulariCiz(); mersisUnvanGoster(); ozetGuncelle();
+  borclulariCiz(); mersisUnvanGoster(); evrakTuruUygula(); ozetGuncelle();
   if(not) not.textContent = otomatik ? "Lehdar otomatik olarak borçlulara (ciranta) eklendi; istemiyorsanız silebilirsiniz." : "Lehdar, ciranta olarak borçlulara eklendi; istemiyorsanız silebilirsiniz.";
 }
 function bosKartMi(b){ return !["ad","kimlik","adres"].some(k=>b[k] && String(b[k].deger||"").trim()); }
@@ -1999,7 +2199,7 @@ function cirantaEkle(){
   borcluVeri = borcluDegerleriTopla();
   const bos={deger:null,durum:"okunamadi",neden:"Ciranta bilgisini elle giriniz"};
   borcluVeri.push({rol:"ciranta", cirantaEtiket:"Ciranta", tip:{deger:"kisi",durum:"elle"},ad:bos,kimlik:bos,adres:bos,il:bos,ilce:bos,vergi_dairesi:{durum:"gerekmez"},mersis:{durum:"gerekmez"}});
-  borclulariCiz(); ozetGuncelle();
+  borclulariCiz(); evrakTuruUygula(); ozetGuncelle();
 }
 function cirantaSorusu(v){
   const u=$("#cirantaUyari");
@@ -2008,24 +2208,6 @@ function cirantaSorusu(v){
     borcluVeri = borcluDegerleriTopla();
     if(!borcluVeri.some(bosKartMi)) cirantaEkle();
   } else u.style.display="none";
-}
-
-async function vekilKaydet(){
-  const v={adsoyad:$("#dv_adsoyad").value, tc:$("#dv_tc").value, buro:$("#dv_buro").value, adres:$("#dv_adres").value, il:$("#dv_il").value, ilce:$("#dv_ilce").value};
-  const not=$("#vekilKayitNot");
-  if(!v.adsoyad.trim()){ not.textContent="Önce ad soyad girin."; return; }
-  try{
-    const r=await fetch("/api/vekil",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(v)});
-    const j=await r.json();
-    if(!r.ok || !j.ok) throw new Error(j.hata||"Kaydedilemedi");
-    const kap=$("#vekiller");
-    const liste=(j.vekiller||[]).concat([{secim:"4",ad:"Diğer"}]);
-    kap.innerHTML="";
-    liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===j.secim){ l.classList.add("secili"); l.querySelector("input").checked=true; } kap.appendChild(l); });
-    kap.querySelectorAll("input").forEach(i=>i.onchange=()=>{ kap.querySelectorAll("label").forEach(l=>l.classList.toggle("secili", l.querySelector("input").checked)); $("#digerVekil").style.display = (vekilSecim()==="4")?"grid":"none"; });
-    $("#digerVekil").style.display="none";
-    not.textContent="Kaydedildi ve seçildi.";
-  }catch(e){ not.textContent="Hata: "+e.message; }
 }
 
 // ---------- Vekaletname (alacaklı TC/adres) ----------

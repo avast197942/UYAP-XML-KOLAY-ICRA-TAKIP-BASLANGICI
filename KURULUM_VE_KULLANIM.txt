@@ -89,3 +89,10 @@ NOT
 ------------------------------------------------------------
 Oluşturulan XML'deki bilgilerin doğruluğunu UYAP'a yüklemeden önce kontrol
 ediniz. Faiz, kur ve taraf bilgileri kullanıcının kontrolüne tabidir.
+
+
+ÇEK İCRA TAKİBİ ÖZELLİKLERİ:
+- Üst sekmeden "Çek (Kambiyo)" seçilerek veya çek PDF/fotoğrafı yüklenerek tekli veya çoklu çek takibi oluşturulabilir.
+- Çek No, Muhatap Banka, Şube, Hesap/Koçan No, Düzenleme (Keşide) Tarihi ve İbraz (Karşılıksız) Tarihi UYAP'ın resmi <cek> şemasına uygun olarak XML'e yazılır.
+- Bankanın ödediği kısmi tutar (2026 yılı TCMB sorumluluk tutarı: 16.350 TL) girildiğinde karşılıksız kalan tutar otomatik hesaplanır; %10 Çek Tazminatı (TTK m. 783/3), %0,3 Komisyon (TTK m. 818/1-k) ve ibraz tarihinden itibaren işlemiş faiz bu tutar üzerinden hesaplanır.
+- Lehdar / Hamil seçimi ve "Başka ciranta var mı?" sekmesi çeklerde de çalışır; ciranta eklendiğinde Yargıtay 12. HD içtihatları gereği %10 çek tazminatı XML'de yalnızca keşideciye bağlanır.

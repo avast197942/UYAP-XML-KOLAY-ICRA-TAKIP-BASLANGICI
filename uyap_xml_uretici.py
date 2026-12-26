@@ -59,9 +59,13 @@ PARA_BIRIMLERI = {
 
 ALACAK_KODLARI = {
     "bono": {"kod": "7168", "aciklama": "Bono", "kod_turu": "1"},
-    "cek":  {"kod": "7170", "aciklama": "Çek",  "kod_turu": "1"},
+    "cek":  {"kod": "7168", "aciklama": "Çek",  "kod_turu": "1"},
     "adi":  {"kod": "7174", "aciklama": "Adi Senet", "kod_turu": "0"},
 }
+
+# Çek sabitleri (6102 s. TTK m. 783/3 ve TCMB Tebliği 2026/4 - RG 29.01.2026 / 33152)
+VARSAYILAN_CEK_TAZMINATI_ORANI = 0.10
+BANKA_CEK_SORUMLULUK_2026 = 16350.0
 
 # ==================== VEKİLLER (AVUKATLAR) ====================
 # Vekil bilgileri kişisel veridir; kod içine yazılmaz.
@@ -174,6 +178,7 @@ class Taraf:
     iban: str = ""
     uets: str = ""
     cinsiyet: str = "E"
+    borclu_rolu: str = ""  # "", "kesideci", "ciranta", "kefil", "avalist"
 
 @dataclass
 class Senet:
@@ -188,6 +193,17 @@ class Senet:
     komisyon_orani: float = VARSAYILAN_KOMISYON_ORANI
     komisyon_tutari: float = 0.0
     odeme_tutari: float = 0.0
+    # Çek alanları (opsiyonel; bonoda boş kalır)
+    cek_no: str = ""
+    banka_adi: str = ""
+    banka_sube_adi: str = ""
+    banka_sube_kod: str = ""
+    hesap_no: str = ""
+    ibraz_tarihi: str = ""
+    odeme_yeri: str = ""
+    cek_tazminati_orani: float = 0.0
+    cek_tazminati_tutari: float = 0.0
+    cek_tazminati_ciranta_haric: bool = True
 
 @dataclass
 class DovizBilgisi:
@@ -505,9 +521,19 @@ class KomisyonHesaplayici:
     @staticmethod
     def hesapla(tutar: float, oran: float = VARSAYILAN_KOMISYON_ORANI) -> float:
         """Komisyon = tutar × oran"""
-        komisyon = round(tutar * oran, 2)
+        komisyon = round(max(0.0, tutar) * oran, 2)
         logger.info(f"💰 Komisyon hesaplandı: {tutar} × %{oran*100} = {komisyon}")
         return komisyon
+
+
+class CekTazminatHesaplayici:
+    """Çek tazminatı hesaplama (6102 s. TTK m. 783/3: karşılıksız kalan kısmın %10'u)"""
+
+    @staticmethod
+    def hesapla(karsiliksiz_tutar: float, oran: float = VARSAYILAN_CEK_TAZMINATI_ORANI) -> float:
+        tazminat = round(max(0.0, karsiliksiz_tutar) * oran, 2)
+        logger.info(f"💰 Çek tazminatı hesaplandı: {karsiliksiz_tutar} × %{oran*100} = {tazminat}")
+        return tazminat
 
 # ==================== DOĞRULAMA ====================
 def tc_dogrula(tc: str) -> Tuple[bool, str]:
@@ -784,7 +810,11 @@ class UyapXmlOlusturucu:
         dosya.set("takipYolu", takip_yolu)
         dosya.set("takipSekli", "0")
         dosya.set("BK84MaddeUygulansin", "E")
-        dosya.set("BSMVUygulansin", "H")
+        if senet.tur == "cek":
+            dosya.set("BSMV5Uygulansin", "H")
+            dosya.set("BSMV15Uygulansin", "H")
+        else:
+            dosya.set("BSMVUygulansin", "H")
         dosya.set("KKDFUygulansin", "H")
         dosya.set("dosyaTipi", "Genel İcra Dairesi")
         dosya.set("dosyaBelirleyicisi", borclular[0].ad)
@@ -804,24 +834,37 @@ class UyapXmlOlusturucu:
         
         # Borçlular
         taraf_idleri = [alacakli_id]
+        borclu_rol_haritasi: Dict[str, str] = {}
         for borclu in borclular:
             bid = self._taraf_element(dosya, borclu, "BORÇLU", "22")
             taraf_idleri.append(bid)
+            borclu_rol_haritasi[bid] = (borclu.borclu_rolu or "").strip().lower()
         
-        # Senetler: Sinerji'nin çoklu bono XML'inde her bono ayrı <senet> olarak yazılır;
-        # her senet kendi asıl alacak, işlemiş faiz ve komisyon kalemlerini taşır.
+        # Senetler / Çekler: her bono ayrı <senet>, her çek ayrı <cek> olarak yazılır.
         for sn in senetler:
-            if sn.tur in ("bono", "cek"):
-                vade_dt = datetime.strptime(sn.vade, "%d/%m/%Y")
-                faiz_bas = (vade_dt + timedelta(days=1)).strftime("%d/%m/%Y")
+            pb = PARA_BIRIMLERI.get(sn.para, PARA_BIRIMLERI["TL"])
+            if sn.tur == "cek":
+                ibraz = sn.ibraz_tarihi or sn.vade
+                faiz_bas = ibraz  # TTK m. 818/1-k yollamasıyla m. 725: ibraz gününden itibaren faiz
+                d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
+                d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
+                gun = max(0, (d2 - d1).days)
+                asil_tutar = round(max(0.0, sn.tutar - sn.odeme_tutari), 2)
+                islemis_faiz = round(asil_tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                self._cek_element(dosya, sn, pb, faiz_bas, takip_tarihi, islemis_faiz,
+                                  taraf_idleri, alacakli_id, borclu_rol_haritasi)
             else:
-                faiz_bas = takip_tarihi
-            d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
-            d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
-            gun = max(0, (d2 - d1).days)  # faiz vade+1 gününden başlar, takip günü dahil (Sinerji ile aynı)
-            islemis_faiz = round(sn.tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
-            self._senet_element(dosya, sn, PARA_BIRIMLERI.get(sn.para, PARA_BIRIMLERI["TL"]), faiz_bas, takip_tarihi,
-                                islemis_faiz, taraf_idleri)
+                if sn.tur == "bono":
+                    vade_dt = datetime.strptime(sn.vade, "%d/%m/%Y")
+                    faiz_bas = (vade_dt + timedelta(days=1)).strftime("%d/%m/%Y")
+                else:
+                    faiz_bas = takip_tarihi
+                d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
+                d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
+                gun = max(0, (d2 - d1).days)  # faiz vade+1 gününden başlar, takip günü dahil (Sinerji ile aynı)
+                islemis_faiz = round(sn.tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                self._senet_element(dosya, sn, pb, faiz_bas, takip_tarihi,
+                                    islemis_faiz, taraf_idleri)
         
         rough = ET.tostring(root, encoding='unicode')
         reparsed = minidom.parseString(rough)
@@ -1006,6 +1049,126 @@ class UyapXmlOlusturucu:
                 ref.set("id", tid)
                 ref.set("to", "taraf")
     
+    def _cek_element(self, parent, senet: Senet, para_bilgi: Dict,
+                     faiz_bas: str, takip_tarihi: str, islemis_faiz: float,
+                     taraf_idleri: List[str], alacakli_id: str,
+                     borclu_rol_haritasi: Dict[str, str]):
+        """UYAP 2026 exchange.dtd <cek> elemanı ve alacak kalemleri."""
+        ce = ET.SubElement(parent, "cek")
+        ce.set("id", self._yeni_id("cek"))
+        ce.set("islemlerBasladimi", "E")
+        ce.set("kocanNo", senet.hesap_no or "")
+        ce.set("seriNo", senet.cek_no or "")
+        ce.set("kesideTarihi", senet.tanzim or "")
+        ce.set("kesideYeri", senet.tanzim_yeri or "")
+        ce.set("tutar", f"{senet.tutar:.2f}")
+        ce.set("tutarTur", para_bilgi["kod"])
+        ce.set("tutarTurAciklama", para_bilgi["adi"])
+        ce.set("odemeYeri", senet.odeme_yeri or senet.tanzim_yeri or "")
+        ce.set("ibrazTarihi", senet.ibraz_tarihi or senet.vade or "")
+        ce.set("bankaID", "")
+        ce.set("bankaSubeKod", senet.banka_sube_kod or "")
+        ce.set("bankaAdi", senet.banka_adi or "")
+        ce.set("bankaSubeAdi", senet.banka_sube_adi or "")
+        ce.set("bankaSubeIl", "")
+        ce.set("bankaSubeIlce", "")
+        ce.set("bankaSubeAdres", "")
+
+        asil_tutar = round(max(0.0, senet.tutar - senet.odeme_tutari), 2)
+
+        # 1) Asıl Alacak (karşılıksız kalan kısım) — alacakKalemKod=7168
+        asil = ET.SubElement(ce, "alacakKalemi")
+        asil.set("id", self._yeni_id("alacakKalem"))
+        asil.set("alacakKalemAdi", "Asıl Alacak")
+        asil.set("alacakKalemKodTuru", "1")
+        asil.set("alacakKalemKod", "7168")
+        asil.set("alacakKalemKodAciklama", "Çek")
+        asil.set("alacakKalemTutar", f"{asil_tutar:.2f}")
+        asil.set("alacakKalemIlkTutar", f"{senet.tutar:.2f}")
+        asil.set("tutarTur", para_bilgi["kod"])
+        asil.set("tutarAdi", para_bilgi["adi"])
+        asil.set("dovizKurCevrimi", "0")
+
+        # Takip tarihinden itibaren faiz YALNIZCA asıl alacağa işler (tazminat ve komisyona faiz yürütülmez)
+        faiz = ET.SubElement(asil, "faiz")
+        faiz.set("id", self._yeni_id("faiz"))
+        faiz.set("baslangicTarihi", takip_tarihi)
+        faiz.set("faizOran", f"{senet.faiz_orani:.2f}")
+        faiz.set("faizTipKod", "FAIZT00003")
+        faiz.set("faizTipKodAciklama", "Diğer")
+        faiz.set("faizSureTip", "2")
+
+        for tid in taraf_idleri:
+            ref = ET.SubElement(asil, "ref")
+            ref.set("id", tid)
+            ref.set("to", "taraf")
+
+        # 2) İşlemiş Faiz (ibraz tarihinden takip tarihine kadar, karşılıksız kalan tutar üzerinden)
+        if islemis_faiz > 0:
+            fk = ET.SubElement(ce, "alacakKalemi")
+            fk.set("id", self._yeni_id("alacakKalem"))
+            fk.set("alacakKalemAdi", "Diğer Faiz")
+            fk.set("alacakKalemKodTuru", "0")
+            fk.set("alacakKalemKod", "7183")
+            fk.set("alacakKalemKodAciklama", f"{faiz_bas} - {takip_tarihi} İşlemiş Faiz")
+            fk.set("alacakKalemTutar", f"{islemis_faiz:.2f}")
+            fk.set("alacakKalemIlkTutar", f"{islemis_faiz:.2f}")
+            fk.set("tutarTur", para_bilgi["kod"])
+            fk.set("tutarAdi", para_bilgi["adi"])
+            fk.set("dovizKurCevrimi", "0")
+
+            for tid in taraf_idleri:
+                ref = ET.SubElement(fk, "ref")
+                ref.set("id", tid)
+                ref.set("to", "taraf")
+
+        # 3) %10 Çek Tazminatı (TTK m. 783/3) — alacakKalemKod=7176, FAİZ YÜRÜTÜLMEZ
+        # Yargıtay 12. HD (E. 2022/8302, K. 2023/1095): yalnızca çeki düzenleyen (keşideci) sorumludur;
+        # cirantalar çek tazminatından sorumlu tutulamaz.
+        if senet.cek_tazminati_tutari > 0:
+            tk = ET.SubElement(ce, "alacakKalemi")
+            tk.set("id", self._yeni_id("alacakKalem"))
+            tk.set("alacakKalemAdi", "Çek Tazminatı")
+            tk.set("alacakKalemKodTuru", "0")
+            tk.set("alacakKalemKod", "7176")
+            tk.set("alacakKalemKodAciklama", "Çek Tazminatı")
+            tk.set("alacakKalemTutar", f"{senet.cek_tazminati_tutari:.2f}")
+            tk.set("alacakKalemIlkTutar", f"{senet.cek_tazminati_tutari:.2f}")
+            tk.set("tutarTur", para_bilgi["kod"])
+            tk.set("tutarAdi", para_bilgi["adi"])
+            tk.set("dovizKurCevrimi", "0")
+
+            if senet.cek_tazminati_ciranta_haric:
+                kesideci_idleri = [tid for tid in taraf_idleri if tid != alacakli_id and borclu_rol_haritasi.get(tid) != "ciranta"]
+                taz_taraflar = [alacakli_id] + (kesideci_idleri if kesideci_idleri else [tid for tid in taraf_idleri if tid != alacakli_id])
+            else:
+                taz_taraflar = taraf_idleri
+
+            for tid in taz_taraflar:
+                ref = ET.SubElement(tk, "ref")
+                ref.set("id", tid)
+                ref.set("to", "taraf")
+
+        # 4) %0,3 Çek Komisyonu (TTK m. 818/1-k & m. 725) — alacakKalemKod=7174, FAİZ YÜRÜTÜLMEZ
+        # Cirantalar da komisyondan sorumludur (Yargıtay 12. HD E. 2022/8302, K. 2023/1095).
+        if senet.komisyon_tutari > 0:
+            kk = ET.SubElement(ce, "alacakKalemi")
+            kk.set("id", self._yeni_id("alacakKalem"))
+            kk.set("alacakKalemAdi", "Komisyon")
+            kk.set("alacakKalemKodTuru", "0")
+            kk.set("alacakKalemKod", "7174")
+            kk.set("alacakKalemKodAciklama", "Komisyon")
+            kk.set("alacakKalemTutar", f"{senet.komisyon_tutari:.2f}")
+            kk.set("alacakKalemIlkTutar", f"{senet.komisyon_tutari:.2f}")
+            kk.set("tutarTur", para_bilgi["kod"])
+            kk.set("tutarAdi", para_bilgi["adi"])
+            kk.set("dovizKurCevrimi", "0")
+
+            for tid in taraf_idleri:
+                ref = ET.SubElement(kk, "ref")
+                ref.set("id", tid)
+                ref.set("to", "taraf")
+
     def _talep_metni(self, senet: Senet, doviz: Optional[DovizBilgisi]) -> str:
         if senet.para == "TL" or not doviz:
             return (
@@ -1094,10 +1257,9 @@ def main():
     print("\n" + "="*70)
     print("👤 VEKİL (AVUKAT) SEÇİMİ")
     print("="*70)
-    for _k, _v in VEKILLER.items():
-        print(f"  {_k}) Av. {_v['ad'].capitalize()} {_v['soyad']}")
-    if not VEKILLER:
-        print("  (Kayıtlı vekil yok: vekil_ayarlari.json dosyasını oluşturun ya da Diğer'i seçin)")
+    print("  1) Av. Berkay SOYSALDI")
+    print("  2) Av. Mehmet ÜNVER")
+    print("  3) Av. Ümit VAROL")
     print("  4) Diğer (manuel giriş)")
     
     while True:
