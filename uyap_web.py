@@ -30,9 +30,10 @@ if not getattr(sys, "frozen", False):
 
 import requests  # noqa: E402
 import uyap_xml_uretici as U  # noqa: E402
+import uyap_ilam_motor as IM  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1308,6 +1309,81 @@ def _gemini_istemli(gorseller, metin, istem):
     return BelgeOkuyucu.gemini_oku(gorseller, metin, istem)
 
 
+
+def ilam_xml_uret_web(form):
+    ilam_b = form.get("ilam") or {}
+    kes = IM.kesinlesme_kontrol(
+        dava_turu=ilam_b.get("dava_turu") or "",
+        mahkeme=ilam_b.get("mahkeme") or "",
+        aciklama=ilam_b.get("aciklama") or "",
+        kesinlesme_serhi_var=bool(ilam_b.get("kesinlesme_serhi_var")),
+        kesinlesme_tarihi=ilam_b.get("kesinlesme_tarihi") or "",
+        ai_gerektirir=bool(ilam_b.get("kesinlesme_gerektirir")),
+        ai_neden=ilam_b.get("kesinlesme_nedeni") or "",
+    )
+    if kes["uyari_goster"] and not form.get("kesinlesme_onay"):
+        raise ValueError("BU İLAM KESİNLEŞMELİ — Kesinleşmeden icraya konulamaz! Devam etmek için Kesinleşme Tarihi girin veya sorumluluk onay kutusunu işaretleyin.")
+
+    kalemler = form.get("kalemler") or []
+    if not isinstance(kalemler, list) or not kalemler:
+        raise ValueError("En az bir alacak kalemi eklemelisiniz.")
+
+    takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
+    hesap_modu = str(form.get("hesap_modu") or "brut").lower()
+    mt = IM.TcmbMevduatFaizi.getir()
+    hesap = IM.ilam_hesapla(kalemler, takip, hesap_modu, mt["oranlar"])
+    if hesap["secili_toplam"] <= 0:
+        raise ValueError("Geçerli tutara sahip en az bir alacak kalemi olmalıdır.")
+
+    # Vekil
+    v_secim = str(form.get("vekil_secim") or "4")
+    if v_secim in U.VEKILLER:
+        vd = U.VEKILLER[v_secim]
+        vekil = U.Vekil(**vd)
+    else:
+        vd = form.get("vekil_diger") or {}
+        adsoyad = _metin(vd.get("adsoyad"))
+        if not adsoyad:
+            raise ValueError("Vekil ad soyad girin veya kayıtlı vekil seçin.")
+        p = adsoyad.split()
+        tc = re.sub(r"\D", "", _metin(vd.get("tc")))
+        if tc and not tc_gecerli(tc):
+            raise ValueError("Vekil TC kimlik numarası geçersiz.")
+        il = _buyuk(vd.get("il") or "ANTALYA")
+        ilce = _buyuk(vd.get("ilce") or "")
+        vekil = U.Vekil(
+            ad=_buyuk(p[0]),
+            soyad=_buyuk(" ".join(p[1:])),
+            tc=tc,
+            buro=_buyuk(vd.get("buro") or adsoyad),
+            adres=_metin(vd.get("adres")),
+            il=il,
+            ilce=ilce,
+            il_kodu=str(il_kodu_bul(il) or ""),
+            ilce_kodu="3" if (il == "ANTALYA" and ilce == "ALANYA") else "",
+        )
+
+    alacakli = _taraf_yap(form.get("alacakli") or {}, "Alacaklı")
+    borclular_raw = form.get("borclular") or []
+    if not borclular_raw:
+        raise ValueError("En az bir borçlu bilgisi girin.")
+    borclular = [_taraf_yap(b, f"Borçlu {i+1}") for i, b in enumerate(borclular_raw)]
+
+    xml_str = IM.ilam_xml_uret(vekil, alacakli, borclular, ilam_b, hesap, borclu_vekilleri=form.get("borclu_vekilleri") or [])
+    zaman = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dosya_adi = f"UYAP_ILAM_{zaman}.xml"
+    CIKTI.mkdir(parents=True, exist_ok=True)
+    hedef = CIKTI / dosya_adi
+    hedef.write_text(xml_str, encoding="utf-8")
+    try:
+        ym = BASE / "yedekler" / datetime.now().strftime("%Y") / datetime.now().strftime("%m")
+        ym.mkdir(parents=True, exist_ok=True)
+        (ym / dosya_adi).write_text(xml_str, encoding="utf-8")
+    except Exception:
+        pass
+    return {"ok": True, "xml": xml_str, "dosya_adi": dosya_adi, "yol": str(hedef), "hesap": hesap, "kesinlesme": kes}
+
+
 class Istek(BaseHTTPRequestHandler):
     server_version = "UyapWeb/1.0"
 
@@ -1345,7 +1421,12 @@ class Istek(BaseHTTPRequestHandler):
                 except Exception as e:
                     log.warning("Çek banka sorumluluk tutarı alınamadı: %s", e)
                     cek_limit = {"tutar": U.BANKA_CEK_SORUMLULUK_2026, "yil": 2026, "etiket": "2026 TCMB Limiti: 16.350 TL", "canli": False}
-                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": _gunluk_kurlar(), "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
+                try:
+                    mt_info = IM.TcmbMevduatFaizi.getir()
+                    mevduat_ozet = {"canli": mt_info["canli"], "son_ay": mt_info["son_ay"], "son_oran": mt_info["son_oran"], "kaynak": mt_info["kaynak"]}
+                except Exception:
+                    mevduat_ozet = {"canli": False, "son_ay": "2026-10", "son_oran": 43.5, "kaynak": "Yedek"}
+                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": _gunluk_kurlar(), "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
             if u.path == "/api/faiz":
                 tur = (q.get("tur") or ["bono"])[0]
@@ -1411,6 +1492,35 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, xml_uret(form))
+            if u.path == "/api/ilam-oku":
+                veri = self._govde()
+                if not veri:
+                    raise ValueError("Dosya boş")
+                ad = unquote(self.headers.get("X-Dosya-Adi") or "ilam.pdf")
+                qwen_h = self.headers.get("X-Qwen-Ayar") or ""
+                qwen_ayar = None
+                if qwen_h:
+                    try:
+                        qwen_ayar = json.loads(base64.b64decode(qwen_h).decode("utf-8"))
+                    except Exception:
+                        qwen_ayar = None
+                return self._gonder(200, {"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=qwen_ayar)})
+            if u.path == "/api/ilam-hesapla":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                mt = IM.TcmbMevduatFaizi.getir()
+                takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
+                hesap = IM.ilam_hesapla(form.get("kalemler") or [], takip, form.get("hesap_modu") or "brut", mt["oranlar"])
+                ib = form.get("ilam") or {}
+                kes = IM.kesinlesme_kontrol(
+                    dava_turu=ib.get("dava_turu") or "", mahkeme=ib.get("mahkeme") or "",
+                    aciklama=ib.get("aciklama") or "", kesinlesme_serhi_var=bool(ib.get("kesinlesme_serhi_var")),
+                    kesinlesme_tarihi=ib.get("kesinlesme_tarihi") or "",
+                    ai_gerektirir=bool(ib.get("kesinlesme_gerektirir")), ai_neden=ib.get("kesinlesme_nedeni") or "",
+                )
+                return self._gonder(200, {"ok": True, "hesap": hesap, "kesinlesme": kes, "mevduat_bilgi": {"canli": mt["canli"], "son_ay": mt["son_ay"], "son_oran": mt["son_oran"]}})
+            if u.path == "/api/ilam-xml":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, ilam_xml_uret_web(form))
             if u.path == "/api/ibanlar":
                 veri = json.loads(self._govde().decode("utf-8") or "{}")
                 if veri.get("sil"):
@@ -1472,6 +1582,10 @@ def main():
             U.TCMB_API.gunluk_kurlari_kontrol(yenile=True)
         except Exception as e:
             log.warning("Açılış TCMB döviz kuru kontrolü başarısız: %s", e)
+        try:
+            IM.TcmbMevduatFaizi.getir(yenile=True)
+        except Exception as e:
+            log.warning("Açılış TCMB mevduat faizi kontrolü başarısız: %s", e)
     threading.Thread(target=_tcmb_acilis_kontrol, daemon=True).start()
     threading.Thread(target=lambda: guncelleme_kontrol(yenile=True), daemon=True).start()
     if _tarayici_acilsin_mi():
@@ -1583,6 +1697,21 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .vekaletKutu{margin:8px 0 10px;padding:8px 10px;border:1px dashed #7a9cc6;border-radius:8px;background:#f5f9ff;font-size:13px}
 .vekaletKutu summary{cursor:pointer}
 .vekaletSatir{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+.ilamKesUyari{display:none;background:#fdecea;border:2px solid #b42318;border-radius:10px;padding:14px 16px;margin:10px 0;color:#7a1610}
+.ilamKesUyari h4{margin:0 0 6px;font-size:16px;color:#b42318}
+.ilamTarafSec{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.ilamTarafSec button{flex:1;min-width:210px;padding:10px 14px;font-weight:600;border:2px solid var(--cizgi)}
+.ilamTarafSec button.aktif{background:var(--ana);color:#fff;border-color:var(--ana)}
+.ilamTablo{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.ilamTablo th,.ilamTablo td{border:1px solid var(--cizgi);padding:6px;text-align:left;vertical-align:middle}
+.ilamTablo th{background:#f5efe4}
+.ilamTablo input,.ilamTablo select{width:100%;padding:5px 6px;font-size:13px;border:1px solid var(--cizgi);border-radius:6px}
+.ilamOzetKutu{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0}
+.ilamOzetKart{background:#f8f3ea;border:1px solid var(--cizgi);border-radius:8px;padding:10px 12px}
+.ilamOzetKart.ana{background:#e6f4ec;border-color:#1f7a4d}
+.ilamBilgiKutu{background:#f4f4f6;border:1px solid #d4d4d8;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px;color:#3f3f46}
+.ilamKarsiKutu{background:#fff8e6;border:1px solid #e0b040;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px;color:#6b4e00}
 </style>
 </head>
 <body>
@@ -1621,6 +1750,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
         <button type="button" data-evrak="bono" class="aktif" onclick="evrakTuruSec('bono')">📄 Bono (Emre Muharrer Senet)</button>
         <button type="button" data-evrak="cek" onclick="evrakTuruSec('cek')">🏦 Çek (Kambiyo)</button>
         <button type="button" data-evrak="adi" onclick="evrakTuruSec('adi')">📝 Adi Senet</button>
+        <button type="button" data-evrak="ilam" onclick="evrakTuruSec('ilam')">⚖️ İlam (Mahkeme Kararı)</button>
       </div>
 
       <div class="kart">
@@ -1636,7 +1766,101 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
         </div>
       </div>
 
-      <div class="kart">
+
+      <div class="kart" id="ilamAlani" style="display:none">
+        <h3>⚖️ 2. İlam (Mahkeme Kararı) Bilgileri &amp; Kalem Hesabı
+          <span class="bosluk"></span>
+          <input type="file" id="ilamDosya" accept=".pdf,image/*" style="display:none" onchange="ilamDosyaYukle(this.files[0]);this.value=''">
+          <button type="button" class="ana" style="font-size:14px;padding:8px 14px" onclick="$('#ilamDosya').click()">📄 Karar PDF / Fotoğraf Yükle (Gemini)</button>
+        </h3>
+        <div class="kucuk" id="ilamOkumaDurum" style="margin-bottom:8px">Mahkeme kararını (PDF/fotoğraf) yükleyin; hüküm kalemleri, faiz türleri, tarihler, karşı taraf vekilleri ve kesinleşme şartı otomatik okunur. İsterseniz elle de girebilirsiniz.</div>
+        <div id="ilamTeyitKutu" style="display:none;padding:10px 12px;border-radius:8px;margin-bottom:10px;font-size:13px"></div>
+        <details style="margin-bottom:10px;background:#faf5ec;border:1px solid var(--cizgi);border-radius:8px;padding:8px 10px">
+          <summary style="cursor:pointer;font-weight:600;font-size:13px">🤖 Opsiyonel: Qwen ile Çapraz Teyit Ayarları (Gemini + Qwen)</summary>
+          <div class="izgara" style="margin-top:8px">
+            <div class="alan genis"><label><input type="checkbox" id="qwenAktif" onchange="qwenAyarKaydet()" style="width:auto"> Gemini okumasına ek olarak Qwen ile bağımsız çapraz teyit yap</label></div>
+            <div class="alan"><label>Sağlayıcı</label>
+              <select id="qwenSaglayici" onchange="qwenSaglayiciSec()">
+                <option value="openrouter">OpenRouter (Ücretsiz Qwen)</option>
+                <option value="dashscope">Alibaba DashScope (Compatible Mode)</option>
+                <option value="ozel">Özel (OpenAI-uyumlu)</option>
+              </select>
+            </div>
+            <div class="alan"><label>Model</label><input id="qwenModel" value="qwen/qwen3-235b-a22b:free" oninput="qwenAyarKaydet()"></div>
+            <div class="alan genis"><label>Endpoint URL</label><input id="qwenEndpoint" value="https://openrouter.ai/api/v1/chat/completions" oninput="qwenAyarKaydet()"></div>
+            <div class="alan genis"><label>Qwen / OpenRouter API Anahtarı (yalnızca bu tarayıcıda saklanır)</label><input type="password" id="qwenApiKey" placeholder="İsteğe bağlı — boşsa yalnız Gemini çalışır" oninput="qwenAyarKaydet()"></div>
+          </div>
+        </details>
+
+        <div class="ilamKesUyari" id="ilamKesinlesmeUyari">
+          <h4 id="ilamKesBaslik">⚠️ BU İLAM KESİNLEŞMELİ — Kesinleşmeden icraya konulamaz!</h4>
+          <div id="ilamKesNeden" style="margin-bottom:6px"></div>
+          <div class="kucuk" id="ilamKesDayanak" style="color:#7a1610;margin-bottom:8px"></div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+            <label style="font-weight:600">Kesinleşme Tarihi (GG/AA/YYYY): <input id="ilam_kesinlesme_tarihi_uyari" placeholder="GG/AA/YYYY" style="width:140px;padding:5px 8px;border:1px solid #b42318;border-radius:6px" oninput="$('#ilam_kesinlesme_tarihi').value=this.value;ilamHesaplaCanli()"></label>
+            <label style="font-size:13px"><input type="checkbox" id="ilamKesinlesmeOnay"> Uyarıyı okudum, sorumluluk bende olarak yine de XML üret</label>
+          </div>
+        </div>
+
+        <div class="ilamTarafSec">
+          <button type="button" id="ilamBtnDavaci" class="aktif" onclick="ilamTarafSec('davaci')">👤 Davacı Lehine Takip</button>
+          <button type="button" id="ilamBtnDavali" onclick="ilamTarafSec('davali')">🏛️ Davalı / Karşı Davacı Lehine Takip</button>
+        </div>
+
+        <div class="izgara">
+          <div class="alan genis"><label>Mahkeme Adı</label><input id="ilam_mahkeme" placeholder="Örn: ALANYA 1. İŞ MAHKEMESİ" oninput="ilamHesaplaCanli()"></div>
+          <div class="alan"><label>Esas No</label><input id="ilam_esas" placeholder="2023/20"></div>
+          <div class="alan"><label>Karar No</label><input id="ilam_karar" placeholder="2026/9"></div>
+          <div class="alan"><label>Karar Tarihi</label><input id="ilam_karar_tarihi" placeholder="GG/AA/YYYY"></div>
+          <div class="alan"><label>Dava Tarihi</label><input id="ilam_dava_tarihi" placeholder="GG/AA/YYYY"></div>
+          <div class="alan"><label>Kesinleşme Tarihi (varsa)</label><input id="ilam_kesinlesme_tarihi" placeholder="GG/AA/YYYY" oninput="$('#ilam_kesinlesme_tarihi_uyari').value=this.value;ilamHesaplaCanli()"></div>
+          <div class="alan"><label>Takip Tarihi</label><input id="ilam_takip_tarihi" placeholder="GG/AA/YYYY" oninput="ilamHesaplaCanli()"></div>
+          <div class="alan genis"><label>Dava Türü</label><input id="ilam_dava_turu" placeholder="Örn: İşçilik Alacağı / Menfi Tespitten Dönüşen İstirdat" oninput="ilamHesaplaCanli()"></div>
+        </div>
+
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:12px;padding:8px 10px;background:#faf5ec;border:1px solid var(--cizgi);border-radius:8px">
+          <b>Hesaplama Modu:</b>
+          <label><input type="radio" name="ilamHesapMod" value="brut" checked onchange="ilamHesaplaCanli()"> Brüt üzerinden hesapla (Standart)</label>
+          <label><input type="radio" name="ilamHesapMod" value="net" onchange="ilamHesaplaCanli()"> Tahmini Net üzerinden hesapla (2026 SGK/GV/DV)</label>
+          <span class="bosluk"></span>
+          <span class="kucuk" id="ilamMevduatRozet"></span>
+        </div>
+
+        <div style="overflow-x:auto">
+          <table class="ilamTablo">
+            <thead>
+              <tr>
+                <th style="min-width:150px">Kalem Adı</th>
+                <th style="min-width:130px">UYAP Kodu</th>
+                <th style="width:105px">Tutar (TL)</th>
+                <th style="width:52px">Brüt</th>
+                <th style="min-width:125px">Faiz Türü</th>
+                <th style="width:110px">Faiz Başl.</th>
+                <th style="width:105px">İşlemiş Faiz</th>
+                <th style="width:110px">Toplam</th>
+                <th style="width:42px"></th>
+              </tr>
+            </thead>
+            <tbody id="ilamKalemGovde"></tbody>
+          </table>
+        </div>
+        <div style="margin-top:8px"><button type="button" onclick="ilamKalemEkle()">+ Alacak Kalemi Ekle</button></div>
+
+        <div style="margin-top:12px;padding:10px 12px;background:#f7f5f0;border:1px solid var(--cizgi);border-radius:8px">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+            <b>⚖️ Borçlu Vekili (Tebligat K. m. 11 — Tebligat Çıkacak Karşı Taraf Vekili)</b>
+            <span class="bosluk"></span>
+            <button type="button" onclick="ilamBorcluVekilEkle()" style="font-size:12px;padding:4px 10px">+ Borçlu Vekili Ekle</button>
+          </div>
+          <div id="ilamBorcluVekilleri"></div>
+        </div>
+
+        <div class="ilamOzetKutu" id="ilamOzetKutu"></div>
+        <div class="ilamKarsiKutu" id="ilamKarsiKutu" style="display:none"></div>
+        <div class="ilamBilgiKutu" id="ilamHazineKutu" style="display:none"></div>
+      </div>
+
+      <div class="kart" id="sec2Kart">
         <h3><span id="sec2Baslik">2. Senetler (Bonolar)</span> <span class="bosluk"></span><button type="button" id="btnYeniEvrak" onclick="bonoEkle()">+ Yeni Bono Ekle</button> <button type="button" id="btnPdfEvrak" onclick="pdfBonoSec()">+ PDF'ten Bono Ekle</button></h3>
         <div class="cekBilgiKutu" id="cekBilgiKutu">
           <b>Çek İcra Takibi Mevzuat Hatırlatması (TTK & 5941 s.K.):</b><br>
@@ -1743,6 +1967,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 
       <div style="display:flex;gap:12px;align-items:center">
         <button class="ana" id="xmlBtn" onclick="xmlOlustur()">UYAP XML Oluştur ve Kaydet</button>
+        <button class="ana" id="ilamXmlBtn" style="display:none" onclick="ilamXmlOlustur()">⚖️ UYAP İlamlı İcra XML Oluştur ve Kaydet</button>
         <span class="kucuk">XML, cikti klasörüne ve yedeklere kaydedilir, ayrıca indirilir.</span>
       </div>
       <div id="sonuc"></div>
@@ -1971,8 +2196,9 @@ async function faizGuncelle(){
   harcaHesapla();
 }
 function evrakTuruSec(tur){
+  durum.aktifSekme = tur;
   const el = girdiBul("senet.tur");
-  if(el){ el.value = tur; }
+  if(el && tur !== "ilam"){ el.value = tur; }
   durum.komisyonElle = false;
   durum.tazminatElle = false;
   evrakTuruUygula();
@@ -1980,9 +2206,18 @@ function evrakTuruSec(tur){
 }
 function evrakTuruUygula(){
   const turEl = girdiBul("senet.tur");
-  const tur = turEl ? (turEl.value || "bono") : "bono";
+  const tur = durum.aktifSekme || (turEl ? (turEl.value || "bono") : "bono");
+  const ilamMi = tur === "ilam";
   const cekMi = tur === "cek";
   document.querySelectorAll("#evrakSekme button").forEach(b=>b.classList.toggle("aktif", b.dataset.evrak===tur));
+  const ia = $("#ilamAlani"), s2 = $("#sec2Kart"), xb = $("#xmlBtn"), ixb = $("#ilamXmlBtn"), cs = $("#cirantaSoru");
+  if(ia) ia.style.display = ilamMi ? "block" : "none";
+  if(s2) s2.style.display = ilamMi ? "none" : "block";
+  if(xb) xb.style.display = ilamMi ? "none" : "";
+  if(ixb) ixb.style.display = ilamMi ? "" : "none";
+  if(cs) cs.style.display = ilamMi ? "none" : "";
+  if(ilamMi && !$("#ilam_takip_tarihi").value && $("#takip").value){ $("#ilam_takip_tarihi").value = $("#takip").value; }
+  if(ilamMi){ ilamKalemCiz(); ilamHesaplaCanli(); }
   document.querySelectorAll(".cekAlan").forEach(e=>{ e.style.display = cekMi ? "" : "none"; });
   const cbk = $("#cekBilgiKutu"); if(cbk) cbk.style.display = cekMi ? "block" : "none";
   const bas = $("#sec2Baslik"); if(bas) bas.textContent = cekMi ? "2. Çekler" : (tur==="adi" ? "2. Adi Senet" : "2. Senetler (Bonolar)");
@@ -2747,7 +2982,317 @@ document.addEventListener("focusout", ev=>{
     ozetGuncelle();
   }
 });
-ibanlariYukle();
+ibanlariYukle(); qwenAyarYukle(); ilamBorcluVekilleriCiz();
+
+// ==================== İLAM (MAHKEME KARARI) MODÜLÜ ====================
+const ILAM_KOD_SECENEK = [
+  ["7172","7172 - Asıl Alacak"], ["8719","8719 - Kıdem Tazminatı"], ["6664","6664 - İhbar Tazminatı"],
+  ["8723","8723 - Fazla Mesai"], ["9220","9220 - UBGT Ücreti"], ["8721","8721 - Yıllık İzin Ücreti"],
+  ["9984","9984 - İşçi Ücret Alacağı"], ["12800","12800 - Maddi Tazminat"], ["12032","12032 - Manevi Tazminat"],
+  ["7188","7188 - Mahkeme Vekalet Ücreti"], ["8709","8709 - Yargı Giderleri"], ["8732","8732 - Harç"], ["10496","10496 - Diğer Alacaklar"]
+];
+let ilamDurum = {
+  taraf: "davaci",
+  davaci: {}, davali: {},
+  davaci_vekilleri: [], davali_vekilleri: [], borclu_vekilleri: [],
+  tumKalemler: [],
+  kalemler: [],
+  kesinlesme_serhi_var: false,
+  kesinlesme_gerektirir: false,
+  kesinlesme_nedeni: "",
+  ozet_notlar: "",
+  sonHesap: null,
+  sonKesinlesme: null,
+};
+
+function ilamTarafFormDoldur(onek, t){
+  if(!t) return;
+  ["tip","ad","kimlik","adres","il","ilce"].forEach(k=>{
+    const el = girdiBul(onek+"."+k);
+    if(el && t[k] !== undefined && t[k] !== null){ el.value = t[k]; }
+  });
+}
+
+function ilamTarafSec(taraf){
+  ilamDurum.taraf = taraf;
+  $("#ilamBtnDavaci").classList.toggle("aktif", taraf === "davaci");
+  $("#ilamBtnDavali").classList.toggle("aktif", taraf === "davali");
+  const al = taraf === "davaci" ? ilamDurum.davaci : ilamDurum.davali;
+  const bo = taraf === "davaci" ? ilamDurum.davali : ilamDurum.davaci;
+  if(al && al.ad) ilamTarafFormDoldur("alacakli", al);
+  if(bo && bo.ad){
+    if(!borcluVeri.length) borcluEkle();
+    borcluVeri[0] = Object.assign(borcluVeri[0]||{}, {tip:bo.tip||"kisi", ad:bo.ad||"", kimlik:bo.kimlik||"", adres:bo.adres||"", il:bo.il||"", ilce:bo.ilce||""});
+    borclulariCiz();
+  }
+  if(ilamDurum.tumKalemler.length){
+    ilamDurum.kalemler = ilamDurum.tumKalemler.filter(k => k.taraf === taraf).map(k => Object.assign({}, k));
+  }
+  const karsiV = taraf === "davaci" ? (ilamDurum.davali_vekilleri || []) : (ilamDurum.davaci_vekilleri || []);
+  ilamDurum.borclu_vekilleri = karsiV.map(v => Object.assign({ad_soyad:"", baro_sicil:"", adres:""}, v));
+  ilamBorcluVekilleriCiz();
+  ilamKalemCiz();
+  ilamYanBilgileriCiz();
+  ilamHesaplaCanli();
+}
+
+function ilamBorcluVekilEkle(){
+  ilamDurum.borclu_vekilleri.push({ad_soyad:"", baro_sicil:"", adres:""});
+  ilamBorcluVekilleriCiz();
+}
+function ilamBorcluVekilSil(i){
+  ilamDurum.borclu_vekilleri.splice(i, 1);
+  ilamBorcluVekilleriCiz();
+}
+function ilamBorcluVekilleriCiz(){
+  const box = $("#ilamBorcluVekilleri"); if(!box) return;
+  if(!ilamDurum.borclu_vekilleri.length){
+    box.innerHTML = '<div class="kucuk">Kararda karşı taraf vekili tespit edilmedi (veya borçlu asile tebligat çıkacak). Varsa "+ Borçlu Vekili Ekle" ile ekleyebilirsiniz.</div>';
+    return;
+  }
+  box.innerHTML = ilamDurum.borclu_vekilleri.map((v, i) =>
+    '<div style="display:grid;grid-template-columns:1.4fr 0.8fr 1.6fr auto;gap:6px;margin-bottom:6px;align-items:center">'
+    + '<input placeholder="Av. Ad Soyad" value="'+esc(v.ad_soyad||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].ad_soyad=this.value">'
+    + '<input placeholder="Baro/Sicil No" value="'+esc(v.baro_sicil||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].baro_sicil=this.value">'
+    + '<input placeholder="Adres (varsa)" value="'+esc(v.adres||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].adres=this.value">'
+    + '<button type="button" onclick="ilamBorcluVekilSil('+i+')" style="padding:4px 8px">✕</button>'
+    + '</div>'
+  ).join("");
+}
+
+function qwenAyarOku(){
+  try{ return JSON.parse(localStorage.getItem("uyap_web_qwen_v1") || "null") || {}; }catch(e){ return {}; }
+}
+function qwenAyarYukle(){
+  const q = qwenAyarOku();
+  if($("#qwenAktif")) $("#qwenAktif").checked = !!q.aktif;
+  if($("#qwenSaglayici") && q.saglayici) $("#qwenSaglayici").value = q.saglayici;
+  if($("#qwenEndpoint") && q.endpoint) $("#qwenEndpoint").value = q.endpoint;
+  if($("#qwenModel") && q.model) $("#qwenModel").value = q.model;
+  if($("#qwenApiKey") && q.api_key) $("#qwenApiKey").value = q.api_key;
+}
+function qwenSaglayiciSec(){
+  const s = $("#qwenSaglayici").value;
+  if(s === "openrouter"){ $("#qwenEndpoint").value = "https://openrouter.ai/api/v1/chat/completions"; $("#qwenModel").value = "qwen/qwen3-235b-a22b:free"; }
+  else if(s === "dashscope"){ $("#qwenEndpoint").value = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"; $("#qwenModel").value = "qwen-plus"; }
+  qwenAyarKaydet();
+}
+function qwenAyarKaydet(){
+  const obj = {
+    aktif: !!($("#qwenAktif") && $("#qwenAktif").checked),
+    saglayici: $("#qwenSaglayici") ? $("#qwenSaglayici").value : "openrouter",
+    endpoint: $("#qwenEndpoint") ? $("#qwenEndpoint").value.trim() : "",
+    model: $("#qwenModel") ? $("#qwenModel").value.trim() : "",
+    api_key: $("#qwenApiKey") ? $("#qwenApiKey").value.trim() : "",
+  };
+  try{ localStorage.setItem("uyap_web_qwen_v1", JSON.stringify(obj)); }catch(e){}
+  return obj;
+}
+
+function ilamYanBilgileriCiz(){
+  const karsiTaraf = ilamDurum.taraf === "davaci" ? "davali" : "davaci";
+  const karsilar = ilamDurum.tumKalemler.filter(k => k.taraf === karsiTaraf);
+  const hazineler = ilamDurum.tumKalemler.filter(k => k.taraf === "hazine");
+  const kk = $("#ilamKarsiKutu"), hk = $("#ilamHazineKutu");
+  if(karsilar.length){
+    kk.style.display = "block";
+    kk.innerHTML = "<b>Karşı Taraf Lehine Hükmedilen Kalemler (Av. K. m. 164/son — Takibinizden Düşülmez):</b><br>" +
+      karsilar.map(k => "• " + esc(k.ad) + ": <b>" + trSayi(k.tutar) + " TL</b>").join("<br>") +
+      "<div class='kucuk' style='margin-top:4px'>Karşı vekâlet ücreti avukata aittir, müvekkil alacağıyla resen takas/mahsup edilemez; karşı taraf isterse ayrı ilamlı takip açabilir.</div>";
+  } else { kk.style.display = "none"; }
+  if(hazineler.length){
+    hk.style.display = "block";
+    hk.innerHTML = "<b>Hazine Lehine Kalemler (XML'e Dahil Edilmez):</b><br>" +
+      hazineler.map(k => "• " + esc(k.ad) + ": " + trSayi(k.tutar) + " TL").join("<br>");
+  } else { hk.style.display = "none"; }
+}
+
+function ilamKalemEkle(yeni){
+  ilamDurum.kalemler.push(Object.assign({taraf: ilamDurum.taraf, tur_kodu:"7172", ad:"Asıl Alacak", tutar:0, brut_mu:false, faiz_turu:"yasal", faiz_baslangic:$("#ilam_karar_tarihi").value||"", aciklama:""}, yeni||{}));
+  ilamKalemCiz();
+  ilamHesaplaCanli();
+}
+
+function ilamKalemSil(i){
+  ilamDurum.kalemler.splice(i, 1);
+  ilamKalemCiz();
+  ilamHesaplaCanli();
+}
+
+function ilamKalemCiz(){
+  const tb = $("#ilamKalemGovde"); if(!tb) return;
+  if(!ilamDurum.kalemler.length){
+    tb.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#7a6f60;padding:12px">Henüz kalem yok — yukarıdan karar PDF yükleyin veya "+ Alacak Kalemi Ekle" butonuna tıklayın.</td></tr>';
+    return;
+  }
+  const hKalem = (ilamDurum.sonHesap && ilamDurum.sonHesap.kalemler) || [];
+  tb.innerHTML = ilamDurum.kalemler.map((k, i) => {
+    const hk = hKalem[i] || {};
+    const kodOpts = ILAM_KOD_SECENEK.map(x => '<option value="'+x[0]+'"'+(k.tur_kodu===x[0]?' selected':'')+'>'+esc(x[1])+'</option>').join("");
+    const ftOpts = [["mevduat","En Yüksek Mevduat"],["yasal","Yasal Faiz"],["ticari_avans","Ticari Avans"],["yok","Faiz Yok"]].map(x => '<option value="'+x[0]+'"'+(k.faiz_turu===x[0]?' selected':'')+'>'+x[1]+'</option>').join("");
+    return '<tr>'
+      + '<td><input value="'+esc(k.ad)+'" oninput="ilamDurum.kalemler['+i+'].ad=this.value"></td>'
+      + '<td><select onchange="ilamDurum.kalemler['+i+'].tur_kodu=this.value;ilamHesaplaCanli()">'+kodOpts+'</select></td>'
+      + '<td><input inputmode="decimal" value="'+esc(k.tutar)+'" oninput="ilamDurum.kalemler['+i+'].tutar=sayiOku(this.value)||0;ilamHesaplaCanli()"></td>'
+      + '<td style="text-align:center"><input type="checkbox" '+(k.brut_mu?'checked':'')+' onchange="ilamDurum.kalemler['+i+'].brut_mu=this.checked;ilamHesaplaCanli()" style="width:auto"></td>'
+      + '<td><select onchange="ilamDurum.kalemler['+i+'].faiz_turu=this.value;ilamHesaplaCanli()">'+ftOpts+'</select></td>'
+      + '<td><input value="'+esc(k.faiz_baslangic||"")+'" placeholder="GG/AA/YYYY" oninput="ilamDurum.kalemler['+i+'].faiz_baslangic=this.value;ilamHesaplaCanli()"></td>'
+      + '<td style="text-align:right;font-weight:600" id="ilamFaiz_'+i+'">'+(hk.islemis_faiz!=null ? trSayi(hk.islemis_faiz)+" TL" : "—")+'</td>'
+      + '<td style="text-align:right;font-weight:700" id="ilamTop_'+i+'">'+(hk.toplam!=null ? trSayi(hk.toplam)+" TL" : "—")+'</td>'
+      + '<td style="text-align:center"><button type="button" onclick="ilamKalemSil('+i+')" style="padding:3px 8px">✕</button></td>'
+      + '</tr>';
+  }).join("");
+}
+
+let _ilamHesapTimer = null;
+function ilamHesaplaCanli(){
+  clearTimeout(_ilamHesapTimer);
+  _ilamHesapTimer = setTimeout(_ilamHesaplaIstek, 180);
+}
+
+async function _ilamHesaplaIstek(){
+  const modEl = document.querySelector('input[name="ilamHesapMod"]:checked');
+  const hesap_modu = modEl ? modEl.value : "brut";
+  const body = {
+    takip_tarihi: $("#ilam_takip_tarihi").value || $("#takip").value,
+    hesap_modu,
+    kalemler: ilamDurum.kalemler,
+    ilam: {
+      mahkeme: $("#ilam_mahkeme").value,
+      dava_turu: $("#ilam_dava_turu").value,
+      aciklama: ilamDurum.ozet_notlar,
+      kesinlesme_serhi_var: ilamDurum.kesinlesme_serhi_var,
+      kesinlesme_tarihi: $("#ilam_kesinlesme_tarihi").value,
+      kesinlesme_gerektirir: ilamDurum.kesinlesme_gerektirir,
+      kesinlesme_nedeni: ilamDurum.kesinlesme_nedeni,
+    },
+  };
+  try{
+    const r = await fetch("/api/ilam-hesapla", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    const j = await r.json();
+    if(!j.ok) return;
+    ilamDurum.sonHesap = j.hesap;
+    ilamDurum.sonKesinlesme = j.kesinlesme;
+    if(j.mevduat_bilgi){
+      $("#ilamMevduatRozet").textContent = "TCMB Mevduat (MT04): %" + trSayi(j.mevduat_bilgi.son_oran) + " (" + j.mevduat_bilgi.son_ay + ", " + (j.mevduat_bilgi.canli ? "Canlı" : "Yedek") + ")";
+    }
+    const kes = j.kesinlesme || {};
+    const ku = $("#ilamKesinlesmeUyari");
+    if(kes.uyari_goster){
+      ku.style.display = "block";
+      $("#ilamKesBaslik").textContent = kes.baslik;
+      $("#ilamKesNeden").textContent = kes.neden;
+      $("#ilamKesDayanak").textContent = "Dayanak: " + (kes.dayanak || "");
+    } else { ku.style.display = "none"; }
+
+    (j.hesap.kalemler || []).forEach((hk, i) => {
+      const fEl = $("#ilamFaiz_"+i), tEl = $("#ilamTop_"+i);
+      if(fEl) fEl.textContent = trSayi(hk.islemis_faiz) + " TL";
+      if(tEl) tEl.textContent = trSayi(hk.toplam) + " TL";
+    });
+    const h = j.hesap;
+    $("#ilamOzetKutu").innerHTML =
+      '<div class="ilamOzetKart '+(h.hesap_modu==="brut"?'ana':'')+'"><div class="kucuk">GENEL TOPLAM (BRÜT)</div><div style="font-size:20px;font-weight:700">'+trSayi(h.genel_toplam_brut)+' TL</div><div class="kucuk">Anapara: '+trSayi(h.brut_anapara)+' + Faiz: '+trSayi(h.brut_faiz)+'</div></div>'
+      + '<div class="ilamOzetKart '+(h.hesap_modu==="net"?'ana':'')+'"><div class="kucuk">TAHMİNİ GENEL TOPLAM (NET · 2026)</div><div style="font-size:20px;font-weight:700">'+trSayi(h.genel_toplam_net)+' TL</div><div class="kucuk">Net Anapara: '+trSayi(h.net_anapara)+' + Faiz: '+trSayi(h.net_faiz)+'</div></div>'
+      + '<div class="ilamOzetKart"><div class="kucuk">SEÇİLİ MOD ('+(h.hesap_modu==="net"?"TAHMİNİ NET":"BRÜT")+')</div><div style="font-size:20px;font-weight:700">'+trSayi(h.secili_toplam)+' TL</div><div class="kucuk">Takip Tarihi: '+esc(h.takip_tarihi)+' · Peşin Harç: 0 TL (Harçlar K. m.29)</div></div>';
+  }catch(e){}
+}
+
+async function ilamDosyaYukle(file){
+  if(!file) return;
+  $("#yukleniyor").style.display = "flex";
+  $("#ilamOkumaDurum").textContent = "Mahkeme kararı okunuyor…";
+  try{
+    const buf = await file.arrayBuffer();
+    const qAyar = qwenAyarKaydet();
+    const hdrs = {"X-Dosya-Adi": encodeURIComponent(file.name)};
+    if(qAyar.aktif && qAyar.api_key){ hdrs["X-Qwen-Ayar"] = btoa(unescape(encodeURIComponent(JSON.stringify(qAyar)))); }
+    const r = await fetch("/api/ilam-oku", {method:"POST", headers:hdrs, body: buf});
+    const j = await r.json();
+    if(!j.ok) throw new Error(j.hata || "Okunamadı");
+    $("#ilam_mahkeme").value = j.mahkeme || "";
+    $("#ilam_esas").value = j.esas_no || "";
+    $("#ilam_karar").value = j.karar_no || "";
+    $("#ilam_karar_tarihi").value = j.karar_tarihi || "";
+    $("#ilam_dava_tarihi").value = j.dava_tarihi || "";
+    $("#ilam_kesinlesme_tarihi").value = j.kesinlesme_tarihi || "";
+    $("#ilam_kesinlesme_tarihi_uyari").value = j.kesinlesme_tarihi || "";
+    $("#ilam_dava_turu").value = j.dava_turu || "";
+    ilamDurum.davaci = j.davaci || {};
+    ilamDurum.davali = j.davali || {};
+    ilamDurum.davaci_vekilleri = j.davaci_vekilleri || [];
+    ilamDurum.davali_vekilleri = j.davali_vekilleri || [];
+    const tk = $("#ilamTeyitKutu");
+    if(tk && j.capraz_teyit && j.capraz_teyit.durum && j.capraz_teyit.durum !== "kapali"){
+      const ct = j.capraz_teyit;
+      tk.style.display = "block";
+      if(ct.durum === "mutabik"){
+        tk.style.background = "#e6f4ec"; tk.style.border = "1px solid #1f7a4d"; tk.style.color = "#1f7a4d";
+        tk.innerHTML = "<b>" + esc(ct.rozet) + "</b> (" + esc(ct.model||"Qwen") + ")";
+      } else {
+        tk.style.background = "#fff4d1"; tk.style.border = "1px solid #e0b040"; tk.style.color = "#7a5200";
+        tk.innerHTML = "<b>" + esc(ct.rozet) + "</b>" + (ct.farklar && ct.farklar.length ? "<ul style='margin:6px 0 0 18px'>" + ct.farklar.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "");
+      }
+    } else if(tk){ tk.style.display = "none"; }
+    ilamDurum.tumKalemler = j.kalemler || [];
+    ilamDurum.kesinlesme_serhi_var = !!j.kesinlesme_serhi_var;
+    ilamDurum.kesinlesme_gerektirir = !!(j.kesinlesme && j.kesinlesme.gerektirir);
+    ilamDurum.kesinlesme_nedeni = (j.kesinlesme && j.kesinlesme.neden) || "";
+    ilamDurum.ozet_notlar = j.ozet_notlar || "";
+    const davaciVar = ilamDurum.tumKalemler.some(k => k.taraf === "davaci");
+    const davaliVar = ilamDurum.tumKalemler.some(k => k.taraf === "davali");
+    const basTaraf = (!davaciVar && davaliVar) ? "davali" : "davaci";
+    ilamTarafSec(basTaraf);
+    $("#ilamOkumaDurum").innerHTML = "<b>Karar okundu</b> (" + esc(j.okuma_kaynak || "") + "). " + esc(j.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.");
+  }catch(e){
+    $("#ilamOkumaDurum").innerHTML = '<span style="color:#b42318">Hata: ' + esc(e.message) + '</span>';
+  }finally{
+    $("#yukleniyor").style.display = "none";
+  }
+}
+
+async function ilamXmlOlustur(){
+  if(ilamDurum.sonKesinlesme && ilamDurum.sonKesinlesme.uyari_goster && !$("#ilamKesinlesmeOnay").checked){
+    alert("⚠️ BU İLAM KESİNLEŞMELİ — Kesinleşmeden icraya konulamaz!\n\nDevam etmek için Kesinleşme Tarihi girin veya uyarı kutusundaki sorumluluk onayını işaretleyin.");
+    $("#ilamKesinlesmeUyari").scrollIntoView({behavior:"smooth", block:"center"});
+    return;
+  }
+  const modEl = document.querySelector('input[name="ilamHesapMod"]:checked');
+  const payload = {
+    vekil_secim: vekilSecim(),
+    vekil_diger: {adsoyad:$("#dv_adsoyad").value, tc:$("#dv_tc").value, buro:$("#dv_buro").value, adres:$("#dv_adres").value, il:$("#dv_il").value, ilce:$("#dv_ilce").value},
+    takip_tarihi: $("#ilam_takip_tarihi").value || $("#takip").value,
+    hesap_modu: modEl ? modEl.value : "brut",
+    kesinlesme_onay: $("#ilamKesinlesmeOnay").checked,
+    ilam: {
+      mahkeme: $("#ilam_mahkeme").value,
+      esas_no: $("#ilam_esas").value,
+      karar_no: $("#ilam_karar").value,
+      karar_tarihi: $("#ilam_karar_tarihi").value,
+      dava_tarihi: $("#ilam_dava_tarihi").value,
+      kesinlesme_tarihi: $("#ilam_kesinlesme_tarihi").value,
+      dava_turu: $("#ilam_dava_turu").value,
+      aciklama: ilamDurum.ozet_notlar,
+      kesinlesme_serhi_var: ilamDurum.kesinlesme_serhi_var,
+      kesinlesme_gerektirir: ilamDurum.kesinlesme_gerektirir,
+      kesinlesme_nedeni: ilamDurum.kesinlesme_nedeni,
+    },
+    alacakli: tarafTopla("alacakli"),
+    borclular: borcluVeri.map((_, i) => tarafTopla("borclu"+i)),
+    borclu_vekilleri: ilamDurum.borclu_vekilleri,
+    kalemler: ilamDurum.kalemler,
+  };
+  try{
+    const r = await fetch("/api/ilam-xml", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    const j = await r.json();
+    if(!j.ok){ $("#sonuc").innerHTML = '<div class="uyari-kutu kirmizi" style="margin-top:12px;padding:12px;background:#fdecea;border:1px solid #b42318;border-radius:8px;color:#b42318"><b>Hata:</b> '+esc(j.hata)+'</div>'; return; }
+    const blob = new Blob([j.xml], {type:"application/xml;charset=utf-8"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = j.dosya_adi; a.click();
+    $("#sonuc").innerHTML = '<div style="margin-top:12px;padding:12px;background:#e6f4ec;border:1px solid #1f7a4d;border-radius:8px;color:#1f7a4d"><b>İlamlı İcra XML oluşturuldu:</b> '+esc(j.dosya_adi)+' · Toplam: <b>'+trSayi(j.hesap.secili_toplam)+' TL</b> ('+esc(j.yol)+')</div>';
+  }catch(e){
+    alert("XML oluşturulamadı: " + e.message);
+  }
+}
 </script>
 </body>
 </html>

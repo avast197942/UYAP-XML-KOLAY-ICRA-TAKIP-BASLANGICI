@@ -8,6 +8,7 @@ on:
     paths:
       - "uyap_web.py"
       - "uyap_xml_uretici.py"
+      - "uyap_ilam_motor.py"
       - "requirements.txt"
     tags:
       - "v*"
@@ -38,7 +39,7 @@ jobs:
 
       - name: Build single-file Windows EXE
         run: |
-          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici uyap_web.py
+          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici --hidden-import uyap_ilam_motor uyap_web.py
 
       - name: Smoke-test EXE on Windows (port 8766, no browser)
         shell: pwsh
@@ -74,6 +75,22 @@ jobs:
               throw "POST /api/xml failed: $($xmlResp | ConvertTo-Json -Compress)"
             }
             Write-Host "POST /api/xml OK: file=$($xmlResp.dosya_adi), xml_len=$($xmlResp.xml.Length)"
+
+            $ilamPayload = @{
+              vekil_secim = "4"
+              vekil_diger = @{ adsoyad = "TEST AVUKAT"; tc = "10000000146"; buro = "AV. TEST"; adres = "ORNEK NO:1"; il = "ANTALYA"; ilce = "ALANYA" }
+              takip_tarihi = "26/12/2026"
+              hesap_modu = "brut"
+              ilam = @{ mahkeme = "ALANYA 1. IS MAHKEMESI"; esas_no = "2023/20"; karar_no = "2026/9"; karar_tarihi = "12/01/2026"; dava_tarihi = "16/01/2023"; dava_turu = "Iscilik Alacagi" }
+              alacakli = @{ tip = "kisi"; ad = "DAVACI DENEME"; kimlik = "10000000214"; adres = "ORNEK NO:2"; il = "ANTALYA"; ilce = "ALANYA" }
+              borclular = @(@{ tip = "kurum"; ad = "DAVALI SIRKET LTD STI"; kimlik = "1234567890"; adres = "ORNEK NO:3"; il = "ANTALYA"; ilce = "ALANYA" })
+              kalemler = @(@{ tur_kodu = "8719"; ad = "Kidem Tazminati"; tutar = 22709.00; brut_mu = $true; faiz_turu = "mevduat"; faiz_baslangic = "17/04/2022" })
+            } | ConvertTo-Json -Depth 6
+            $ilamResp = Invoke-RestMethod -Uri "http://127.0.0.1:8766/api/ilam-xml" -Method Post -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($ilamPayload))
+            if (-not $ilamResp.ok -or -not ($ilamResp.xml -match "<ilam ")) {
+              throw "POST /api/ilam-xml failed: $($ilamResp | ConvertTo-Json -Compress)"
+            }
+            Write-Host "POST /api/ilam-xml OK: file=$($ilamResp.dosya_adi), toplam=$($ilamResp.hesap.secili_toplam)"
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
             Remove-Item -Recurse -Force $testDir -ErrorAction SilentlyContinue

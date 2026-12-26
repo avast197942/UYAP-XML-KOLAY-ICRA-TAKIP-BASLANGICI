@@ -1,0 +1,900 @@
+# -*- coding: utf-8 -*-
+"""
+UYAP İlamlı İcra Takip Motoru (2026 exchange.dtd v1.2)
+======================================================
+- TCMB EVDS3 anahtarsız canlı en yüksek mevduat faizi (TP.TRY.MT04.S, 1 yıla kadar/1 yıl dahil TL)
+- Yargıtay yıllık devre mevduat faizi, kademeli yasal faiz (3095 s.K.) ve ticari avans faizi hesabı
+- 2026 brüt -> net işçilik alacağı tahmini kesinti hesabı (SGK %14, İşsizlik %1, GV dilimleri, DV %0,759)
+- Kesinleşme zorunluluğu deterministik kural denetimi (HMK m. 350/2, 367/2, İİK m. 31/a, 72/5, MÖHUK m. 57/2, 5275 m. 4)
+- 2026 UYAP <ilam> XML üretici (takipTuru="0", takipYolu="1", takipSekli="0", mahiyetKodu="4045")
+- Gemini + PyMuPDF tabanlı mahkeme kararı (ilam) yapılandırılmış okuma
+"""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from xml.dom import minidom
+
+log = logging.getLogger(__name__)
+
+EVDS3_FE = "https://evds3.tcmb.gov.tr/igmevdsms-dis/fe"
+TCMB_MEVDUAT_SAYFA = (
+    "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB%2BTR/Main%2BMenu/Istatistikler/"
+    "Faiz%2BIstatistikleri/Mevzuat/Banka%2BMevduat%2BAzami%2BFaiz/"
+)
+MT04_SERI = "TP.TRY.MT04.S"  # 1 yıla kadar vadeli (1 yıl dahil) TL azami mevduat faizi
+
+# 26.12.2026 tarihinde EVDS3'ten canlı çekilmiş doğrulanmış yedek tablo (TP.TRY.MT04.S)
+GOMULU_MT04: Dict[str, float] = {
+    "2021-01": 19.00, "2021-02": 18.20, "2021-03": 20.22, "2021-04": 20.50,
+    "2021-05": 20.75, "2021-06": 20.50, "2021-07": 20.92, "2021-08": 20.10,
+    "2021-09": 20.10, "2021-10": 20.00, "2021-11": 19.76, "2021-12": 25.50,
+    "2022-01": 27.17, "2022-02": 25.50, "2022-03": 27.24, "2022-04": 26.05,
+    "2022-05": 22.00, "2022-06": 30.00, "2022-07": 32.50, "2022-08": 31.00,
+    "2022-09": 31.00, "2022-10": 28.00, "2022-11": 32.50, "2022-12": 32.50,
+    "2023-01": 34.50, "2023-02": 34.50, "2023-03": 39.00, "2023-04": 39.00,
+    "2023-05": 45.00, "2023-06": 48.00, "2023-07": 45.00, "2023-08": 49.00,
+    "2023-09": 60.00, "2023-10": 60.00, "2023-11": 61.00, "2023-12": 66.00,
+    "2024-01": 62.00, "2024-02": 62.00, "2024-03": 80.00, "2024-04": 75.00,
+    "2024-05": 75.00, "2024-06": 58.00, "2024-07": 60.00, "2024-08": 58.00,
+    "2024-09": 55.00, "2024-10": 54.00, "2024-11": 54.00, "2024-12": 55.00,
+    "2025-01": 50.00, "2025-02": 45.00, "2025-03": 46.00, "2025-04": 52.00,
+    "2025-05": 50.50, "2025-06": 49.22, "2025-07": 47.06, "2025-08": 50.00,
+    "2025-09": 44.00, "2025-10": 44.25, "2025-11": 44.50, "2025-12": 42.00,
+    "2026-01": 40.50, "2026-02": 40.50, "2026-03": 43.00, "2026-04": 44.50,
+    "2026-05": 45.50, "2026-06": 45.25, "2026-07": 45.17, "2026-08": 43.00,
+    "2026-09": 42.00, "2026-10": 43.50,
+}
+
+# 3095 s.K. Kanuni (Yasal) Faiz Kademeleri
+YASAL_FAIZ_TABLOSU: List[Tuple[date, float]] = [
+    (date(2006, 1, 1), 9.0),
+    (date(2024, 6, 1), 24.0),
+    (date(2026, 7, 31), 31.0),
+]
+
+# 2026 Ücret Gelirleri Kesinti Sabitleri (332 Seri No.lu GVGT, RG 31.12.2025)
+SGK_ISCI = 0.14
+ISSIZLIK_ISCI = 0.01
+DAMGA_VERGISI = 0.00759
+GV_UCRET_2026: List[Tuple[float, float]] = [
+    (190_000.0, 0.15),
+    (400_000.0, 0.20),
+    (1_500_000.0, 0.27),
+    (5_300_000.0, 0.35),
+    (float("inf"), 0.40),
+]
+
+# 2026 UYAP İlamlı Takip Alacak Kalemi Kodları (KodluBilgilerData.xml)
+ILAM_KALEM_KODLARI: Dict[str, Tuple[str, str]] = {
+    "7172": ("Asıl Alacak", "1"),
+    "8719": ("Kıdem Tazminatı", "1"),
+    "9216": ("Kıdem Tazminatı (Net)", "1"),
+    "6664": ("İhbar Tazminatı", "1"),
+    "9217": ("İhbar Tazminatı (Net)", "1"),
+    "8723": ("Fazla Mesai", "1"),
+    "9220": ("UBGT UCRETİ", "1"),
+    "8721": ("Yıllık İzin Ücreti", "1"),
+    "9984": ("işçi ücret alacağı", "1"),
+    "6659": ("Haftasonu Tazminatı", "1"),
+    "12800": ("Maddi Tazminat", "1"),
+    "12032": ("Manevi Tazminat", "1"),
+    "9472": ("İnkar Tazminatı", "1"),
+    "7188": ("Mahkeme vekalet Ücreti", "1"),
+    "8709": ("Yargı giderleri", "1"),
+    "8732": ("Harç", "0"),
+    "8960": ("Peşin Harç", "1"),
+    "8962": ("Karar Harcı", "0"),
+    "7182": ("Geçmiş Gün Faizi", "2"),
+    "10496": ("Diğer Alacaklar", "0"),
+}
+
+FAIZ_UYAP_KODLARI: Dict[str, Tuple[str, str]] = {
+    "yasal": ("FAIZT00002", "Adi Kanuni Faiz"),
+    "mevduat": ("FAIZT00011", "Bankalarca 1 Yıla Kadar Vadeli Mevduatlara Fiilen Uygulanan Azami Faiz (TL)"),
+    "ticari_avans": ("FAIZT00005", "Ticari Avans Faizi"),
+}
+
+
+def _yuvarla(x: float) -> float:
+    return float(Decimal(str(x)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def tarih_coz(s: Optional[str]) -> Optional[date]:
+    if not s:
+        return None
+    s = str(s).strip()
+    for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    m = re.search(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})", s)
+    if m:
+        try:
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            return None
+    return None
+
+
+def tarih_tr(d: Optional[date]) -> str:
+    return d.strftime("%d/%m/%Y") if d else ""
+
+
+def _tr_sayi(x: float, basamak: int = 2) -> str:
+    s = f"{x:,.{basamak}f}"
+    return s.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+# ==================== TCMB EN YÜKSEK MEVDUAT FAİZİ (EVDS3 CANLI) ====================
+class TcmbMevduatFaizi:
+    _bellek: Optional[Dict[str, Any]] = None
+    _zaman: float = 0.0
+    _ttl: int = 60
+
+    @classmethod
+    def _cache_dosyasi(cls) -> Path:
+        base = Path(__file__).resolve().parent
+        return base / "logs" / "tcmb_mevduat_cache.json"
+
+    @classmethod
+    def canli_cek(cls, baslangic: date = date(2021, 1, 1), timeout: int = 12) -> Dict[str, float]:
+        bitis = date.today()
+        body = {
+            "type": "json",
+            "series": MT04_SERI,
+            "aggregationTypes": "avg",
+            "formulas": "0",
+            "startDate": baslangic.strftime("%d-%m-%Y"),
+            "endDate": bitis.strftime("%d-%m-%Y"),
+            "frequency": "5",
+            "decimalSeperator": ".",
+            "decimal": "2",
+            "dateFormat": "0",
+            "lang": "TR",
+            "yon": "asc",
+            "sira": "tarih",
+            "ozelFormuller": [],
+            "groupSeperator": True,
+            "isRaporSayfasi": False,
+        }
+        req = urllib.request.Request(
+            EVDS3_FE,
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "Mozilla/5.0",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        out: Dict[str, float] = {}
+        key = MT04_SERI.replace(".", "_")
+        for it in data.get("items", []):
+            v = it.get(key)
+            if v not in (None, "", "ND"):
+                try:
+                    out[str(it["Tarih"])] = float(str(v).replace(",", "."))
+                except ValueError:
+                    pass
+        if not out:
+            raise RuntimeError("EVDS3 TP.TRY.MT04.S boş veri döndürdü")
+        return out
+
+    @classmethod
+    def getir(cls, yenile: bool = False) -> Dict[str, Any]:
+        if not yenile and cls._bellek and (time.time() - cls._zaman) < cls._ttl:
+            return cls._bellek
+
+        oranlar = dict(GOMULU_MT04)
+        canli = False
+        kaynak = "TCMB Doğrulanmış Gömülü Tablo (TP.TRY.MT04.S)"
+
+        try:
+            canli_veri = cls.canli_cek(timeout=10)
+            oranlar.update(canli_veri)
+            canli = True
+            kaynak = "TCMB EVDS3 Canlı (1 Yıla Kadar TL Azami Mevduat Faizi)"
+            try:
+                p = cls._cache_dosyasi()
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps({"oranlar": oranlar, "kaynak": kaynak}, ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass
+        except Exception as e:
+            log.warning("TCMB EVDS3 mevduat faizi canlı çekilemedi: %s", e)
+            try:
+                p = cls._cache_dosyasi()
+                if p.exists():
+                    c = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(c.get("oranlar"), dict) and c["oranlar"]:
+                        oranlar.update({str(k): float(v) for k, v in c["oranlar"].items()})
+                        kaynak = "TCMB Yerel Önbellek (TP.TRY.MT04.S)"
+            except Exception:
+                pass
+
+        son_ay = sorted(oranlar)[-1]
+        sonuc = {
+            "canli": canli,
+            "kaynak": kaynak,
+            "kaynak_url": TCMB_MEVDUAT_SAYFA,
+            "seri": MT04_SERI,
+            "son_ay": son_ay,
+            "son_oran": oranlar[son_ay],
+            "oranlar": oranlar,
+        }
+        cls._bellek = sonuc
+        cls._zaman = time.time()
+        return sonuc
+
+
+# ==================== FAİZ & BRÜT/NET HESAPLAYICI ====================
+def _yil_ekle(d: date, n: int) -> date:
+    try:
+        return d.replace(year=d.year + n)
+    except ValueError:
+        return d.replace(year=d.year + n, day=28)
+
+
+def _mt04_oran_bul(oranlar: Dict[str, float], d: date) -> Tuple[float, str]:
+    ay = f"{d.year:04d}-{d.month:02d}"
+    if ay in oranlar:
+        return float(oranlar[ay]), ay
+    aylar = sorted(oranlar)
+    onceki = [a for a in aylar if a <= ay]
+    if onceki:
+        return float(oranlar[onceki[-1]]), onceki[-1]
+    return float(oranlar[aylar[0]]), aylar[0]
+
+
+def mevduat_faizi_yillik_devre(
+    anapara: float,
+    bas: date,
+    son: date,
+    oranlar: Optional[Dict[str, float]] = None,
+    yil_gun: int = 365,
+) -> Dict[str, Any]:
+    """Yargıtay 9. HD yıllık devre yöntemi: her 1 yıllık devrenin başındaki en yüksek mevduat oranı."""
+    if anapara <= 0 or bas >= son:
+        return {"yontem": "yillik_devre", "anapara": _yuvarla(anapara), "dokum": [], "faiz": 0.0, "son_oran": 0.0}
+    tablo = oranlar or GOMULU_MT04
+    dokum = []
+    toplam = 0.0
+    son_oran = 0.0
+    k = 0
+    while True:
+        d0 = _yil_ekle(bas, k)
+        if d0 >= son:
+            break
+        d1 = min(_yil_ekle(bas, k + 1), son)
+        o, ay = _mt04_oran_bul(tablo, d0)
+        son_oran = o
+        gun = (d1 - d0).days
+        faiz = _yuvarla(anapara * o / 100.0 * gun / yil_gun)
+        dokum.append({
+            "devre": k + 1,
+            "bas": tarih_tr(d0),
+            "son": tarih_tr(d1),
+            "gun": gun,
+            "oran": o,
+            "oran_ayi": ay,
+            "faiz": faiz,
+        })
+        toplam += faiz
+        k += 1
+    return {
+        "yontem": "yillik_devre",
+        "anapara": _yuvarla(anapara),
+        "dokum": dokum,
+        "faiz": _yuvarla(toplam),
+        "son_oran": son_oran,
+    }
+
+
+def yasal_faiz_kademeli(
+    anapara: float,
+    bas: date,
+    son: date,
+    tablo: Optional[List[Tuple[date, float]]] = None,
+    yil_gun: int = 365,
+) -> Dict[str, Any]:
+    if anapara <= 0 or bas >= son:
+        return {"yontem": "kademeli_yasal", "anapara": _yuvarla(anapara), "dokum": [], "faiz": 0.0, "son_oran": 31.0}
+    tablo = tablo or YASAL_FAIZ_TABLOSU
+    dokum = []
+    d = bas
+    son_oran = tablo[-1][1]
+    while d < son:
+        uygun = [r for (t, r) in tablo if t <= d]
+        o = uygun[-1] if uygun else tablo[0][1]
+        son_oran = o
+        sonraki = [t for (t, _) in tablo if t > d]
+        d1 = min(son, sonraki[0]) if sonraki else son
+        gun = (d1 - d).days
+        f = _yuvarla(anapara * o / 100.0 * gun / yil_gun)
+        dokum.append({"bas": tarih_tr(d), "son": tarih_tr(d1), "gun": gun, "oran": o, "faiz": f})
+        d = d1
+    toplam = sum(x["faiz"] for x in dokum)
+    return {
+        "yontem": "kademeli_yasal",
+        "anapara": _yuvarla(anapara),
+        "dokum": dokum,
+        "faiz": _yuvarla(toplam),
+        "son_oran": son_oran,
+    }
+
+
+def ticari_avans_faizi_kademeli(
+    anapara: float,
+    bas: date,
+    son: date,
+    faiz_satirlari: Optional[List[Tuple[date, float, float]]] = None,
+    yil_gun: int = 365,
+) -> Dict[str, Any]:
+    if anapara <= 0 or bas >= son:
+        return {"yontem": "kademeli_avans", "anapara": _yuvarla(anapara), "dokum": [], "faiz": 0.0, "son_oran": 0.0}
+    if not faiz_satirlari:
+        try:
+            import uyap_xml_uretici as U
+            faiz_satirlari, _ = U.TCMB_API.faiz_tablosu_getir()
+        except Exception:
+            faiz_satirlari = [(date(2024, 1, 1), 43.25, 44.25), (date(2025, 1, 1), 48.25, 49.25)]
+    tablo = sorted([(t, avans) for (t, _r, avans) in faiz_satirlari], key=lambda x: x[0])
+    dokum = []
+    d = bas
+    son_oran = tablo[-1][1]
+    while d < son:
+        uygun = [r for (t, r) in tablo if t <= d]
+        o = uygun[-1] if uygun else tablo[0][1]
+        son_oran = o
+        sonraki = [t for (t, _) in tablo if t > d]
+        d1 = min(son, sonraki[0]) if sonraki else son
+        gun = (d1 - d).days
+        f = _yuvarla(anapara * o / 100.0 * gun / yil_gun)
+        dokum.append({"bas": tarih_tr(d), "son": tarih_tr(d1), "gun": gun, "oran": o, "faiz": f})
+        d = d1
+    toplam = sum(x["faiz"] for x in dokum)
+    return {
+        "yontem": "kademeli_avans",
+        "anapara": _yuvarla(anapara),
+        "dokum": dokum,
+        "faiz": _yuvarla(toplam),
+        "son_oran": son_oran,
+    }
+
+
+def gelir_vergisi_ucret_2026(matrah: float, kumulatif_once: float = 0.0) -> float:
+    def vergi(x: float) -> float:
+        v, alt = 0.0, 0.0
+        for ust, oran in GV_UCRET_2026:
+            if x > alt:
+                v += (min(x, ust) - alt) * oran
+            alt = ust
+        return v
+    return vergi(kumulatif_once + matrah) - vergi(kumulatif_once)
+
+
+def kalem_brut_net_turu(kod: str, ad: str = "") -> Optional[str]:
+    k = str(kod or "").strip()
+    a = (ad or "").lower()
+    if k in ("8719", "9216") or "kıdem" in a or "kidem" in a:
+        return "kidem"
+    if k in ("6664", "9217") or "ihbar" in a:
+        return "ihbar"
+    if k in ("8723", "9220", "8721", "9984", "6659") or any(
+        w in a for w in ("fazla mesai", "ubgt", "yıllık izin", "yillik izin", "hafta tatili", "ücret", "ucret", "maaş", "maas")
+    ):
+        return "ucret"
+    return None
+
+
+def brut_net_hesapla(brut: float, tur: str, kumulatif_gv_matrah: float = 0.0) -> Dict[str, Any]:
+    sgk = iss = 0.0
+    if tur == "ucret":
+        sgk = brut * SGK_ISCI
+        iss = brut * ISSIZLIK_ISCI
+    gv_matrah = max(0.0, brut - sgk - iss)
+    gv = 0.0 if tur == "kidem" else gelir_vergisi_ucret_2026(gv_matrah, kumulatif_gv_matrah)
+    dv = brut * DAMGA_VERGISI
+    net = max(0.0, brut - sgk - iss - gv - dv)
+    return {
+        "tur": tur,
+        "brut": _yuvarla(brut),
+        "sgk_isci": _yuvarla(sgk),
+        "issizlik_isci": _yuvarla(iss),
+        "gv_matrah": _yuvarla(gv_matrah),
+        "gelir_vergisi": _yuvarla(gv),
+        "damga": _yuvarla(dv),
+        "kesinti_toplam": _yuvarla(sgk + iss + gv + dv),
+        "net": _yuvarla(net),
+    }
+
+
+# ==================== KESİNLEŞME ZORUNLULUĞU KURAL MOTORU ====================
+KESINLESME_KURALLARI: List[Tuple[str, str, str]] = [
+    (
+        r"menfi\s+tespit|istirdat.{0,40}menfi|menfi.{0,40}istirdat|borçlu\s+olmadığının\s+tespiti",
+        "Menfi tespit davası veya menfi tespitten dönüşen istirdat ilamıdır (eklentileri dahil).",
+        "İİK m. 72/5 · HGK 2018/55 E., 2020/130 K.",
+    ),
+    (
+        r"boşanma|velayet|soybağı|babalık|evlat\s+edinme|aile\s+mahkemesi|isim\s+tashih|yaş\s+tashih|nüfus\s+kayd",
+        "Aile veya kişiler hukukuna ilişkin ilamdır (boşanmanın fer'i tazminat, vekâlet ve giderleri dahil).",
+        "HMK m. 350/2, 367/2 · HGK 2005/12-534 E., 2005/554 K.",
+    ),
+    (
+        r"tapu\s+iptal|tescil|taşınmazın\s+aynı|ortaklığın\s+giderilmesi|izale[\-\s]?i\s+şüyu|şufa|önalım|geçit\s+hakkı|elatmanın\s+önlenmesi|müdahalenin\s+men",
+        "Taşınmazın aynına ilişkin ilamdır (eklenti vekâlet ücreti ve yargılama giderleri dahil).",
+        "HMK m. 350/2, 367/2",
+    ),
+    (
+        r"tenfiz|yabancı\s+mahkeme.{0,30}tanı",
+        "Yabancı mahkeme kararının tenfizi / tanınmasına ilişkin ilamdır.",
+        "MÖHUK m. 57/2",
+    ),
+    (
+        r"gemi.{0,30}ayni|gemi\s+sicil",
+        "Gemi ve üzerindeki ayni haklara ilişkin ilamdır.",
+        "İİK m. 31/a",
+    ),
+    (
+        r"ağır\s+ceza|asliye\s+ceza|ceza\s+mahkemesi|mahkumiyet.{0,30}eklenti",
+        "Ceza mahkemesi ilamı / mahkûmiyet eklentisidir.",
+        "5275 s.K. m. 4",
+    ),
+    (
+        r"sayıştay",
+        "Sayıştay ilamıdır.",
+        "6085 s.K. m. 53",
+    ),
+]
+
+
+def kesinlesme_kontrol(
+    dava_turu: str = "",
+    mahkeme: str = "",
+    aciklama: str = "",
+    kesinlesme_serhi_var: bool = False,
+    kesinlesme_tarihi: str = "",
+    ai_gerektirir: bool = False,
+    ai_neden: str = "",
+) -> Dict[str, Any]:
+    metin = " ".join([dava_turu or "", mahkeme or "", aciklama or ""]).lower().replace("i\u0307", "i")
+    eslesen_neden = []
+    dayanaklar = []
+    for desen, neden, dayanak in KESINLESME_KURALLARI:
+        if re.search(desen, metin, re.I):
+            eslesen_neden.append(neden)
+            dayanaklar.append(dayanak)
+
+    gerektirir = bool(ai_gerektirir or eslesen_neden)
+    kesinlesme_d = tarih_coz(kesinlesme_tarihi)
+    kesinlesme_var = bool(kesinlesme_d is not None)
+
+    neden_str = " ".join(eslesen_neden) if eslesen_neden else (ai_neden or "")
+    if gerektirir and not neden_str:
+        neden_str = "Bu ilam kesinleşme şartına tabi dava türleri arasındadır."
+    dayanak_str = " | ".join(dict.fromkeys(dayanaklar)) if dayanaklar else ("HMK m. 350/2, 367/2 / İİK m. 72/5" if gerektirir else "")
+
+    uyari_goster = bool(gerektirir and not kesinlesme_var)
+    return {
+        "gerektirir": gerektirir,
+        "kesinlesme_serhi_var": bool(kesinlesme_serhi_var),
+        "kesinlesme_var": kesinlesme_var,
+        "uyari_goster": uyari_goster,
+        "baslik": "⚠️ BU İLAM KESİNLEŞMELİ — Kesinleşmeden icraya konulamaz!" if uyari_goster else "",
+        "neden": neden_str,
+        "dayanak": dayanak_str,
+    }
+
+
+# ==================== İLAM HESAP MOTORU ====================
+def ilam_hesapla(
+    kalemler: List[Dict[str, Any]],
+    takip_tarihi: str,
+    hesap_modu: str = "brut",
+    mevduat_oranlar: Optional[Dict[str, float]] = None,
+    avans_satirlari: Optional[List[Tuple[date, float, float]]] = None,
+) -> Dict[str, Any]:
+    """Her alacak kaleminin brüt & tahmini net tutarı ile işlemiş faizini deterministik hesaplar."""
+    takip_d = tarih_coz(takip_tarihi) or date.today()
+    if mevduat_oranlar is None:
+        mevduat_oranlar = TcmbMevduatFaizi.getir()["oranlar"]
+
+    mod = "net" if str(hesap_modu).lower() == "net" else "brut"
+    sonuc_kalemler = []
+    top_brut_ana = top_brut_faiz = 0.0
+    top_net_ana = top_net_faiz = 0.0
+
+    def _faiz_hesap(anapara: float, faiz_turu: str, bas_d: Optional[date]) -> Dict[str, Any]:
+        ft = (faiz_turu or "yok").strip().lower()
+        if anapara <= 0 or ft == "yok" or not bas_d or bas_d >= takip_d:
+            return {"faiz": 0.0, "dokum": [], "son_oran": 0.0}
+        if ft == "mevduat":
+            return mevduat_faizi_yillik_devre(anapara, bas_d, takip_d, mevduat_oranlar)
+        if ft == "ticari_avans":
+            return ticari_avans_faizi_kademeli(anapara, bas_d, takip_d, avans_satirlari)
+        return yasal_faiz_kademeli(anapara, bas_d, takip_d)
+
+    for idx, k in enumerate(kalemler):
+        kod = str(k.get("tur_kodu") or "7172").strip()
+        ad = str(k.get("ad") or ILAM_KALEM_KODLARI.get(kod, ("Asıl Alacak", "1"))[0]).strip()
+        try:
+            t_str = str(k.get("tutar") or 0).strip()
+            if "," in t_str and "." in t_str:
+                t_str = t_str.replace(".", "").replace(",", ".")
+            elif "," in t_str:
+                t_str = t_str.replace(",", ".")
+            tutar = float(t_str)
+        except ValueError:
+            tutar = 0.0
+        tutar = _yuvarla(max(0.0, tutar))
+        brut_mu = bool(k.get("brut_mu"))
+        faiz_turu = str(k.get("faiz_turu") or "yasal").strip().lower()
+        bas_str = str(k.get("faiz_baslangic") or "").strip()
+        bas_d = tarih_coz(bas_str)
+
+        bn_tur = kalem_brut_net_turu(kod, ad) if brut_mu else None
+        bn = brut_net_hesapla(tutar, bn_tur) if bn_tur else None
+        net_tutar = bn["net"] if bn else tutar
+
+        f_brut = _faiz_hesap(tutar, faiz_turu, bas_d)
+        f_net = _faiz_hesap(net_tutar, faiz_turu, bas_d) if bn else f_brut
+
+        top_brut_ana += tutar
+        top_brut_faiz += f_brut["faiz"]
+        top_net_ana += net_tutar
+        top_net_faiz += f_net["faiz"]
+
+        esas_tutar = net_tutar if (mod == "net" and bn) else tutar
+        esas_faiz = f_net["faiz"] if (mod == "net" and bn) else f_brut["faiz"]
+        esas_dokum = f_net["dokum"] if (mod == "net" and bn) else f_brut["dokum"]
+        son_oran = f_brut.get("son_oran", 0.0)
+
+        sonuc_kalemler.append({
+            "sira": idx + 1,
+            "tur_kodu": kod,
+            "ad": ad,
+            "brut_mu": brut_mu,
+            "brut_net_turu": bn_tur,
+            "brut_tutar": tutar,
+            "net_tutar": net_tutar,
+            "kesinti": bn,
+            "faiz_turu": faiz_turu,
+            "faiz_baslangic": tarih_tr(bas_d) if bas_d else bas_str,
+            "son_oran": son_oran,
+            "brut_faiz": f_brut["faiz"],
+            "net_faiz": f_net["faiz"],
+            "esas_tutar": esas_tutar,
+            "islemis_faiz": esas_faiz,
+            "toplam": _yuvarla(esas_tutar + esas_faiz),
+            "dokum": esas_dokum,
+            "aciklama": str(k.get("aciklama") or "").strip(),
+        })
+
+    genel_brut = _yuvarla(top_brut_ana + top_brut_faiz)
+    genel_net = _yuvarla(top_net_ana + top_net_faiz)
+    secili_ana = _yuvarla(top_net_ana if mod == "net" else top_brut_ana)
+    secili_faiz = _yuvarla(top_net_faiz if mod == "net" else top_brut_faiz)
+
+    return {
+        "takip_tarihi": tarih_tr(takip_d),
+        "hesap_modu": mod,
+        "kalemler": sonuc_kalemler,
+        "brut_anapara": _yuvarla(top_brut_ana),
+        "brut_faiz": _yuvarla(top_brut_faiz),
+        "genel_toplam_brut": genel_brut,
+        "net_anapara": _yuvarla(top_net_ana),
+        "net_faiz": _yuvarla(top_net_faiz),
+        "genel_toplam_net": genel_net,
+        "secili_anapara": secili_ana,
+        "secili_faiz": secili_faiz,
+        "secili_toplam": _yuvarla(secili_ana + secili_faiz),
+    }
+
+
+# ==================== 2026 UYAP <ilam> XML ÜRETİCİ ====================
+def _no_bol(no_str: str) -> Tuple[str, str]:
+    m = re.search(r"(\d{4})\s*/\s*(\d+)", str(no_str or ""))
+    if m:
+        return m.group(1), m.group(2)
+    return "", ""
+
+
+def _borclu_vekil_element(dosya: ET.Element, vk: Dict[str, Any], idx: int) -> str:
+    """2026 exchange.dtd uyumlu borçlu vekili (<VekilKisi> + borcluVekiliMi="E")."""
+    vid = f"VekilKisi_B{idx}"
+    adsoyad = str(vk.get("ad_soyad") or vk.get("ad") or "").strip()
+    parca = adsoyad.split()
+    adi = " ".join(parca[:-1]) if len(parca) > 1 else (adsoyad or "VEKİL")
+    soyadi = parca[-1] if len(parca) > 1 else ""
+    baro = str(vk.get("baro_sicil") or vk.get("baro_no") or "").strip()
+    tbb = str(vk.get("tbb_no") or "").strip()
+    adres_str = str(vk.get("adres") or "").strip()
+
+    vk_elem = ET.SubElement(dosya, "VekilKisi")
+    vk_elem.set("id", vid)
+    v = ET.SubElement(vk_elem, "vekil")
+    v.set("id", f"vekil_B{idx}")
+    v.set("adi", adi)
+    if soyadi:
+        v.set("soyadi", soyadi)
+    if baro:
+        v.set("baroNo", baro)
+    if tbb:
+        v.set("tbbNo", tbb)
+    v.set("vekilTipi", "B")
+    v.set("kurumAvukatiMi", "H")
+    v.set("sigortaliMi", "H")
+    v.set("borcluVekiliMi", "E")
+
+    kisi = ET.SubElement(vk_elem, "kisiTumBilgileri")
+    kisi.set("id", f"kisi_vkB{idx}")
+    kisi.set("adi", adi)
+    if soyadi:
+        kisi.set("soyadi", soyadi)
+
+    if adres_str:
+        adr = ET.SubElement(vk_elem, "adres")
+        adr.set("id", f"adres_vkB{idx}")
+        adr.set("adres", adres_str[:250])
+        adr.set("adresTuru", "2")
+        adr.set("adresTuruAciklama", "İş Adresi")
+    return vid
+
+
+def ilam_xml_uret(
+    vekil: Any,
+    alacakli: Any,
+    borclular: List[Any],
+    ilam_bilgi: Dict[str, Any],
+    hesap: Dict[str, Any],
+    borclu_vekilleri: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    """2026 exchange.dtd (versiyon 1.2) uyumlu <ilam> UYAP XML üretir (Borçlu Vekili dahil)."""
+    import uyap_xml_uretici as U
+
+    takip_tarihi = hesap.get("takip_tarihi") or datetime.now().strftime("%d/%m/%Y")
+    mahkeme = str(ilam_bilgi.get("mahkeme") or "").strip()
+    esas_yil, esas_sira = _no_bol(ilam_bilgi.get("esas_no") or "")
+    karar_yil, karar_sira = _no_bol(ilam_bilgi.get("karar_no") or "")
+    karar_tarihi = tarih_tr(tarih_coz(ilam_bilgi.get("karar_tarihi"))) or str(ilam_bilgi.get("karar_tarihi") or "").strip()
+    dava_tarihi = tarih_tr(tarih_coz(ilam_bilgi.get("dava_tarihi"))) or str(ilam_bilgi.get("dava_tarihi") or "").strip()
+    kesinlesme_tarihi = tarih_tr(tarih_coz(ilam_bilgi.get("kesinlesme_tarihi"))) or ""
+    ilam_aciklama = str(ilam_bilgi.get("aciklama") or ilam_bilgi.get("dava_turu") or "").strip()
+
+    bv_list = [x for x in (borclu_vekilleri or []) if isinstance(x, dict) and str(x.get("ad_soyad") or x.get("ad") or "").strip()]
+
+    belirleyici = f"{mahkeme} {esas_yil}/{esas_sira} E. {karar_yil}/{karar_sira} K.".strip()
+    if len(belirleyici) < 5:
+        belirleyici = borclular[0].ad if borclular else "İLAMLI TAKİP"
+
+    talep_parcalar = [
+        f"{mahkeme} {karar_tarihi} tarihli, {esas_yil}/{esas_sira} E., {karar_yil}/{karar_sira} K. sayılı ilamı gereğince;",
+        f"toplam {_tr_sayi(hesap['secili_anapara'])} TL asıl/fer'i alacak ve {_tr_sayi(hesap['secili_faiz'])} TL işlemiş faiz olmak üzere",
+        f"toplam {_tr_sayi(hesap['secili_toplam'])} TL'nin takip tarihinden itibaren işleyecek faizleri, icra giderleri ve vekâlet ücreti ile birlikte tahsili talebidir.",
+    ]
+    if bv_list:
+        bv_adlar = ", ".join(str(x.get("ad_soyad") or x.get("ad")).strip() for x in bv_list)
+        talep_parcalar.append(f"(Tebligat K. m. 11 gereğince borçlu vekili Av. {bv_adlar} adına tebligat çıkarılması talep olunur.)")
+    if hesap.get("hesap_modu") == "net":
+        talep_parcalar.append("(İşçilik alacakları tahmini net tutar üzerinden hesaplanmıştır.)")
+    else:
+        talep_parcalar.append("(Brüt hükmedilen kalemlerde yasal kesintiler infaz/ödeme aşamasında dikkate alınacaktır.)")
+    talep_metni = " ".join(p for p in talep_parcalar if p)
+
+    root = ET.Element("exchangeData")
+    header = ET.SubElement(root, "exchangeHeader")
+    header.set("versiyon", "1.2")
+
+    dosyalar = ET.SubElement(root, "dosyalar")
+    dosya = ET.SubElement(dosyalar, "dosya")
+    dosya.set("id", "dosya_1")
+    dosya.set("dosyaTipi", "Genel İcra Dairesi")
+    dosya.set("dosyaTuru", "0")
+    dosya.set("takipTuru", "0")
+    dosya.set("takipYolu", "1")
+    dosya.set("takipSekli", "0")
+    dosya.set("mahiyetKodu", "4045")
+    dosya.set("BK84MaddeUygulansin", "E")
+    dosya.set("BSMV5Uygulansin", "H")
+    dosya.set("BSMV15Uygulansin", "H")
+    dosya.set("KKDFUygulansin", "H")
+    dosya.set("dosyaBelirleyicisi", belirleyici[:120])
+    dosya.set("alacaklininTalepEttigiHak", talep_metni)
+
+    olusturucu = U.UyapXmlOlusturucu()
+    has_vekil = bool(vekil and (getattr(vekil, "ad", "") or getattr(vekil, "soyad", "")))
+    if has_vekil:
+        olusturucu._vekil_element(dosya, vekil)
+
+    bv_ids: List[str] = []
+    for i, bv in enumerate(bv_list, start=1):
+        bv_ids.append(_borclu_vekil_element(dosya, bv, i))
+
+    alacakli_id = olusturucu._taraf_element(dosya, alacakli, "ALACAKLI", "21")
+    if has_vekil:
+        alacakli_elem = dosya.find(f".//taraf[@id='{alacakli_id}']")
+        if alacakli_elem is not None:
+            ref = ET.SubElement(alacakli_elem, "ref")
+            ref.set("id", "VekilKisi_1")
+            ref.set("to", "VekilKisi")
+
+    taraf_idleri = [alacakli_id]
+    for borclu in borclular:
+        bid = olusturucu._taraf_element(dosya, borclu, "BORÇLU", "22")
+        taraf_idleri.append(bid)
+        if bv_ids:
+            borclu_elem = dosya.find(f".//taraf[@id='{bid}']")
+            if borclu_elem is not None:
+                for bvid in bv_ids:
+                    ref = ET.SubElement(borclu_elem, "ref")
+                    ref.set("id", bvid)
+                    ref.set("to", "VekilKisi")
+
+    ilam = ET.SubElement(dosya, "ilam")
+    ilam.set("id", "ilam_1")
+    if karar_tarihi:
+        ilam.set("ilamTarihi", karar_tarihi)
+    if esas_yil:
+        ilam.set("ilamDosyaNoYil", esas_yil)
+    if esas_sira:
+        ilam.set("ilamDosyaSira", esas_sira)
+    if karar_yil:
+        ilam.set("ilamKararNoYil", karar_yil)
+    if karar_sira:
+        ilam.set("ilamKararSira", karar_sira)
+    if mahkeme:
+        ilam.set("ilamiVerenMahkeme", mahkeme)
+    if dava_tarihi:
+        ilam.set("davaAcilisTarih", dava_tarihi)
+    if kesinlesme_tarihi:
+        ilam.set("kesinlesmeTarih", kesinlesme_tarihi)
+    if ilam_aciklama:
+        ilam.set("ilamAciklama", ilam_aciklama[:400])
+
+    k_sayac = 0
+    f_sayac = 0
+    for k in hesap.get("kalemler", []):
+        tutar = float(k.get("esas_tutar") or 0.0)
+        if tutar <= 0:
+            continue
+        k_sayac += 1
+        kod = str(k.get("tur_kodu") or "7172")
+        uyap_ad, kod_turu = ILAM_KALEM_KODLARI.get(kod, (k.get("ad") or "Asıl Alacak", "1"))
+        if hesap.get("hesap_modu") == "net" and kod == "8719":
+            kod, uyap_ad, kod_turu = "9216", "Kıdem Tazminatı (Net)", "1"
+        elif hesap.get("hesap_modu") == "net" and kod == "6664":
+            kod, uyap_ad, kod_turu = "9217", "İhbar Tazminatı (Net)", "1"
+
+        ak = ET.SubElement(ilam, "alacakKalemi")
+        ak.set("id", f"kalem_{k_sayac}")
+        ak.set("alacakKalemKod", kod)
+        ak.set("alacakKalemKodTuru", kod_turu)
+        ak.set("alacakKalemAdi", uyap_ad)
+        ak.set("alacakKalemKodAciklama", str(k.get("ad") or uyap_ad))
+        ak.set("alacakKalemTutar", f"{tutar:.2f}")
+        ak.set("alacakKalemIlkTutar", f"{tutar:.2f}")
+        ak.set("tutarTur", "PRBRMTL")
+        ak.set("tutarAdi", "TL - Türk Lirası")
+        if k.get("aciklama"):
+            ak.set("aciklama", str(k["aciklama"])[:300])
+
+        ft = str(k.get("faiz_turu") or "yok").lower()
+        if ft in FAIZ_UYAP_KODLARI:
+            f_sayac += 1
+            f_kod, f_acik = FAIZ_UYAP_KODLARI[ft]
+            fz = ET.SubElement(ak, "faiz")
+            fz.set("id", f"faiz_{f_sayac}")
+            fz.set("baslangicTarihi", takip_tarihi)
+            if k.get("son_oran"):
+                fz.set("faizOran", f"{float(k['son_oran']):.2f}")
+            fz.set("faizTipKod", f_kod)
+            fz.set("faizTipKodAciklama", f_acik)
+            fz.set("faizSureTip", "2")
+
+        for tid in taraf_idleri:
+            r = ET.SubElement(ak, "ref")
+            r.set("id", tid)
+            r.set("to", "taraf")
+
+        isl = float(k.get("islemis_faiz") or 0.0)
+        if isl > 0:
+            k_sayac += 1
+            fk = ET.SubElement(ilam, "alacakKalemi")
+            fk.set("id", f"kalem_{k_sayac}")
+            fk.set("alacakKalemKod", "7182")
+            fk.set("alacakKalemKodTuru", "2")
+            fk.set("alacakKalemAdi", "Geçmiş Gün Faizi")
+            fk.set("alacakKalemKodAciklama", f"{k.get('ad') or uyap_ad} İşlemiş Faizi")
+            fk.set("alacakKalemTutar", f"{isl:.2f}")
+            fk.set("alacakKalemIlkTutar", f"{isl:.2f}")
+            fk.set("tutarTur", "PRBRMTL")
+            fk.set("tutarAdi", "TL - Türk Lirası")
+            bas_str = k.get("faiz_baslangic") or ""
+            fk.set("aciklama", f"{k.get('ad') or uyap_ad} işlemiş faizi ({bas_str} - {takip_tarihi}, {ft})")
+            for tid in taraf_idleri:
+                r = ET.SubElement(fk, "ref")
+                r.set("id", tid)
+                r.set("to", "taraf")
+
+    ham = ET.tostring(root, encoding="utf-8")
+    return minidom.parseString(ham).toprettyxml(indent="  ", encoding="utf-8").decode("utf-8")
+
+
+# ==================== MAHKEME KARARI (İLAM) OKUMA & QWEN ÇAPRAZ TEYİT ====================
+ILAM_GEMINI_ISTEM = """Sen bir Türk icra hukuku uzmanısın. Ekteki mahkeme kararını (ilam) dikkatle incele ve YALNIZCA geçerli JSON döndür (ekstra metin, markdown veya kod bloğu yazma).
+
+KURALLAR:
+1. ASLA tahmin yapma; kararda yazmayan bilgiyi null veya boş string bırak.
+2. KESİNLEŞME KONTROLÜ: Aile/kişiler hukuku (boşanma, velayet, nafaka/tazminat eklentisi), taşınmazın aynı (tapu iptal/tescil, ortaklığın giderilmesi, şufa, elatmanın önlenmesi), gemi ayni hakları, menfi tespit, MENFİ TESPİTTEN DÖNÜŞEN İSTİRDAT, tenfiz/tanıma, ceza mahkûmiyeti eklentisi ve Sayıştay ilamları KESİNLEŞMEDEN İCRAYA KONULAMAZ. Bu durum varsa "kesinlesme_gerektirir": true yap ve nedenini yaz. İşçilik alacağı veya alelade para alacağı ise false yap.
+3. TARAF VE VEKİL AYRIMI (Tebligat K. m. 11):
+   - Hem davacı vekillerini ("davaci_vekilleri") hem davalı/karşı davacı vekillerini ("davali_vekilleri") karardaki başlık kısmından eksiksiz çıkar (ad_soyad, baro_sicil varsa, adres varsa).
+   - Her kalem için "taraf" alanı: "davaci" (davacı lehine hükmedilen), "davali" (davalı / karşı davacı lehine hükmedilen) veya "hazine" (eksik karar harcı, Hazineye irat kaydedilen arabuluculuk gideri vb. — devlete ait kalemler).
+4. FAİZ TÜRÜ:
+   - "mevduat": bankalarca mevduata uygulanan en yüksek faiz (kıdem tazminatı, ücret, fazla mesai, UBGT, hafta tatili veya kararda açıkça en yüksek mevduat faizi yazıyorsa).
+   - "ticari_avans": ticari avans / reeskont faizi yazıyorsa.
+   - "yasal": kanuni/yasal faiz veya vekâlet ücreti / yargılama gideri / harç (hükümde faiz yazmasa bile karar tarihinden itibaren yasal faiz işler).
+   - "yok": faiz yürütülmeyecek kalemler.
+5. UYAP KALEM KODLARI:
+   7172=Asıl Alacak, 8719=Kıdem Tazminatı, 6664=İhbar Tazminatı, 8723=Fazla Mesai, 9220=UBGT Ücreti, 8721=Yıllık İzin Ücreti, 9984=İşçi Ücret Alacağı, 12800=Maddi Tazminat, 12032=Manevi Tazminat, 7188=Mahkeme Vekalet Ücreti, 8709=Yargı Giderleri, 8732=Harç.
+6. Tarihler GG/AA/YYYY biçiminde, tutarlar noktalı ondalık sayı (örn: 22709.00) olsun.
+
+DÖNDÜRÜLECEK JSON ŞEMASI:
+{
+  "mahkeme": "MAHKEME ADI (BÜYÜK HARF)",
+  "esas_no": "YYYY/NNN",
+  "karar_no": "YYYY/NNN",
+  "karar_tarihi": "GG/AA/YYYY",
+  "dava_tarihi": "GG/AA/YYYY",
+  "dava_turu": "Kısa dava türü (örn: İşçilik Alacağı, Menfi Tespitten Dönüşen İstirdat)",
+  "kesinlesme_serhi_var": false,
+  "kesinlesme_tarihi": "",
+  "kesinlesme_gerektirir": false,
+  "kesinlesme_nedeni": "",
+  "davaci": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "adres": "", "il": "", "ilce": ""},
+  "davaci_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "adres": ""}],
+  "davali": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "adres": "", "il": "", "ilce": ""},
+  "davali_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "adres": ""}],
+  "kalemler": [
+    {
+      "taraf": "davaci|davali|hazine",
+      "tur_kodu": "8719",
+      "ad": "Kıdem Tazminatı (Brüt)",
+      "tutar": 22709.00,
+      "brut_mu": true,
+      "faiz_turu": "mevduat|yasal|ticari_avans|yok",
+      "faiz_baslangic": "GG/AA/YYYY",
+      "aciklama": "Hükümdeki kısa açıklama"
+    }
+  ],
+  "ozet_notlar": "Varsa önemli uyarılar (kısmen kabul/red, ödeme tarihi eksikliği vb.)"
+}"""
+
+
+def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    if not isinstance(lst, list):
+        return out
+    for x in lst:
+        if isinstance(x, str):
+            ad = re.sub(r"^Av\.?\s*", "", x.strip(), flags=re.I).strip()
+            if ad:
+                out.append({"ad_soyad": ad, "baro_sicil": "", "adres": ""})
+        elif isinstance(x, dict):
+            ad = re.sub(r"^Av\.?\s*", "", str(x.get("ad_soyad") or x.get("ad") or "").strip(), flags=re.I).strip()
+            if ad:
+                out.append({
+                    "ad_soyad": ad,
+                    "baro_sicil": str(x.get("baro_sicil") or x.get("baro_no") or "").strip(),

@@ -10,6 +10,7 @@ KOK = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(KOK))
 import requests
 import uyap_xml_uretici as U
+import uyap_ilam_motor as IM
 
 HEDEF = KOK / "docs" / "tcmb_guncel.json"
 try:
@@ -120,8 +121,26 @@ def main():
         veri["doviz"] = dict(eski.get("doviz") or {}, canli=False)
         durum["doviz"] = "yedek"
 
+    # 4) TCMB En Yüksek Mevduat Faizi (TP.TRY.MT04.S - 1 yıla kadar TL, EVDS3 anahtarsız)
+    try:
+        mt = IM.TcmbMevduatFaizi.getir(yenile=True)
+        veri["mevduat_faizi_mt04"] = {
+            "kaynak": mt["kaynak"],
+            "kaynak_url": mt["kaynak_url"],
+            "seri": mt["seri"],
+            "canli": bool(mt["canli"]),
+            "son_ay": mt["son_ay"],
+            "son_oran": mt["son_oran"],
+            "oranlar": mt["oranlar"],
+        }
+        durum["mevduat_faizi_mt04"] = "canli" if mt["canli"] else "yedek"
+    except Exception as e:
+        print("mevduat_faizi_mt04 alınamadı:", e)
+        veri["mevduat_faizi_mt04"] = dict(eski.get("mevduat_faizi_mt04") or {"canli": False, "oranlar": IM.GOMULU_MT04}, canli=False)
+        durum["mevduat_faizi_mt04"] = "yedek"
+
     # Değişiklik kontrolü: yalnızca veri değiştiyse zaman damgasını yenile ve yaz
-    kars = lambda d: json.dumps({x: d.get(x) for x in ("cek_banka_sorumluluk", "faiz", "doviz")}, sort_keys=True, ensure_ascii=False)
+    kars = lambda d: json.dumps({x: d.get(x) for x in ("cek_banka_sorumluluk", "faiz", "doviz", "mevduat_faizi_mt04")}, sort_keys=True, ensure_ascii=False)
     if eski and kars(eski) == kars(veri):
         print("DEGISIKLIK_YOK", durum)
         return

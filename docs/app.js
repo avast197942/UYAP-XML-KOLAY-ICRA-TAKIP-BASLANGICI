@@ -234,7 +234,7 @@
         kurEl.value = String(d.doviz[state.para]).replace(".", ","); kurEl.dataset.tcmb = "1";
       }
     } catch (e) {}
-    try { renderEvraklar(); guncelleCanliOzet(); } catch (e) {}
+    try { renderEvraklar(); guncelleCanliOzet(); if (global.UYAP_ILAM) global.UYAP_ILAM.tcmbGuncelle(d); } catch (e) {}
   }
   async function tcmbHerAcilistaKontrol() {
     try { const k = JSON.parse(localStorage.getItem(LS_TCMB) || "null"); if (k) tcmbUygula(k, true); } catch (e) {}
@@ -966,7 +966,7 @@
         b0.tip = parsed.borclu.tip === "kurum" ? "kurum" : "kisi";
         ["ad","kimlik","mersis","adres","il","ilce"].forEach(function (k) { if (parsed.borclu[k]) b0[k] = parsed.borclu[k]; });
       }
-      renderEvraklar(); renderBorclular(); guncelleCanliOzet();
+      if (global.UYAP_ILAM) global.UYAP_ILAM.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan veya tereddütlü alanları mutlaka kontrol edin.</div>';
     } catch (err) {
       durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Belge okunamadı: ' + escHtml(err.message) + "</div>";
@@ -984,7 +984,7 @@
     const sonucEl = $("#sonucAlani"); sonucEl.innerHTML = "";
     let res;
     try {
-      res = xmlUret(formuTopla());
+      res = (state.tur === "ilam" && global.UYAP_ILAM) ? global.UYAP_ILAM.xmlUret() : xmlUret(formuTopla());
     } catch (err) {
       sonucEl.innerHTML = '<div class="uyari-kutu kirmizi"><strong>Düzeltilmesi Gereken Hata:</strong> ' + escHtml(err.message) + "</div>";
       sonucEl.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1127,7 +1127,7 @@
         state.borclular.push(yeniBorclu("ciranta")); renderBorclular(); guncelleCanliOzet();
       }
     });
-    $("#belgeDosya").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) { geminiBelgeOku(e.target.files[0]); e.target.value = ""; } });
+    $("#belgeDosya").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) { if (state.tur === "ilam" && global.UYAP_ILAM) { global.UYAP_ILAM.belgeOku(e.target.files[0]); } else { geminiBelgeOku(e.target.files[0]); } e.target.value = ""; } });
     const modal = $("#ayarlarModal");
     $("#ayarlarAcBtn").addEventListener("click", function () {
       const v = loadVekil();
@@ -1165,5 +1165,12 @@
       }).catch(function () {});
     }
   }
+  global.UYAP_BRIDGE = {
+    getTur: function () { return state.tur; },
+    loadVekil: loadVekil,
+    alacakliTopla: function () { return { tip: $("#al_tip").value, ad: $("#al_ad").value.trim(), kimlik: $("#al_kimlik").value.trim(), adres: $("#al_adres").value.trim(), il: $("#al_il").value.trim(), ilce: $("#al_ilce").value.trim(), iban: $("#al_iban").value.trim() }; },
+    borclularTopla: function () { return state.borclular.map(function (b) { return { tip: b.tip || "kisi", ad: (b.ad || "").trim(), kimlik: (b.kimlik || "").trim(), adres: (b.adres || "").trim(), il: (b.il || "").trim(), ilce: (b.ilce || "").trim() }; }); },
+    setIlkBorclu: function (bo) { if (!state.borclular.length) state.borclular.push(yeniBorclu("borclu")); Object.assign(state.borclular[0], { tip: bo.tip || "kisi", ad: bo.ad || "", kimlik: bo.kimlik || "", adres: bo.adres || "", il: bo.il || "", ilce: bo.ilce || "" }); renderBorclular(); }
+  };
   document.addEventListener("DOMContentLoaded", initApp);
 })(typeof window !== "undefined" ? window : globalThis);

@@ -89,7 +89,7 @@ header .alt{font-size:11px;opacity:.9}
 <header>
   <div>
     <h1>UYAP-XML Kolay İcra Takip</h1>
-    <div class="alt">Bono &amp; Çek • 2026 UYAP Şeması • Mobil PWA</div>
+    <div class="alt">Bono, Çek &amp; İlam • 2026 UYAP Şeması • Mobil PWA v4</div>
   </div>
   <div class="baslik-sag">
     <button type="button" class="btn-kur" id="telefonaKurBtn" hidden>📲 Telefona Kur</button>
@@ -111,6 +111,7 @@ header .alt{font-size:11px;opacity:.9}
       <button type="button" class="sekme-btn aktif" data-tur="bono">Bono</button>
       <button type="button" class="sekme-btn" data-tur="cek">Çek</button>
       <button type="button" class="sekme-btn" data-tur="adi">Adi Senet</button>
+      <button type="button" class="sekme-btn" data-tur="ilam">⚖️ İlam</button>
     </div>
     <label class="kamera-etiket">
       <span>Fotoğraf Çek veya PDF Yükle (Opsiyonel)</span>
@@ -118,7 +119,7 @@ header .alt{font-size:11px;opacity:.9}
     </label>
     <div id="ocrDurum"></div>
 
-    <div class="izgara2" style="margin-top:10px">
+    <div class="izgara2" id="paraKurSatir" style="margin-top:10px">
       <div class="alan">
         <label>Para Birimi</label>
         <select id="paraBirimi">
@@ -144,7 +145,48 @@ header .alt{font-size:11px;opacity:.9}
     <div class="kucuk" id="faizBilgi" style="margin-top:6px"></div>
   </div>
 
-  <div class="kart">
+  <div class="kart" id="ilamKart" style="display:none">
+    <h2>⚖️ 2. İlam (Mahkeme Kararı)</h2>
+    <div id="m_ilam_teyit" class="uyari-kutu" style="display:none"></div>
+    <div id="m_ilam_kes_uyari" class="uyari-kutu kirmizi" style="display:none;border-width:2px">
+      <div id="m_ilam_kes_baslik" style="font-weight:700;font-size:15px;margin-bottom:4px"></div>
+      <div id="m_ilam_kes_neden" style="font-size:13px;margin-bottom:6px"></div>
+      <label class="hap" style="font-size:12px"><input type="checkbox" id="m_ilam_kes_onay"> Uyarıyı okudum, sorumluluk bende olarak yine de XML üret</label>
+    </div>
+    <div class="sekmeler" style="margin-bottom:10px">
+      <button type="button" class="sekme-btn aktif" id="m_ilam_btn_davaci">👤 Davacı Lehine</button>
+      <button type="button" class="sekme-btn" id="m_ilam_btn_davali">🏛️ Davalı / Karşı Davacı</button>
+    </div>
+    <div class="alan"><label>Mahkeme Adı</label><input type="text" id="m_ilam_mahkeme" placeholder="Örn: ALANYA 1. İŞ MAHKEMESİ"></div>
+    <div class="izgara2" style="margin-top:8px">
+      <div class="alan"><label>Esas No</label><input type="text" id="m_ilam_esas" placeholder="2023/20"></div>
+      <div class="alan"><label>Karar No</label><input type="text" id="m_ilam_karar" placeholder="2026/9"></div>
+      <div class="alan"><label>Karar Tarihi</label><input type="text" id="m_ilam_karar_tarih" placeholder="GG/AA/YYYY"></div>
+      <div class="alan"><label>Dava Tarihi</label><input type="text" id="m_ilam_dava_tarih" placeholder="GG/AA/YYYY"></div>
+      <div class="alan"><label>Kesinleşme Tarihi</label><input type="text" id="m_ilam_kes_tarih" placeholder="GG/AA/YYYY"></div>
+      <div class="alan"><label>Dava Türü</label><input type="text" id="m_ilam_dava_turu" placeholder="İşçilik Alacağı / Menfi Tespit..."></div>
+    </div>
+    <div style="margin:10px 0;padding:8px;background:#faf5ec;border:1px solid var(--cizgi);border-radius:8px;font-size:13px">
+      <label style="margin-right:10px"><input type="radio" name="m_ilam_mod" value="brut" checked> Brüt (Standart)</label>
+      <label><input type="radio" name="m_ilam_mod" value="net"> Tahmini Net (2026)</label>
+      <div class="kucuk" id="m_ilam_mt04_rozet" style="margin-top:4px"></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0">
+      <strong>Alacak Kalemleri</strong>
+      <button type="button" class="btn-mini" id="m_ilam_kalem_ekle">+ Kalem Ekle</button>
+    </div>
+    <div id="m_ilam_kalemler"></div>
+    <div id="m_ilam_ozet"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px">
+      <strong>Borçlu Vekili (Tebligat K. m.11)</strong>
+      <button type="button" class="btn-mini" id="m_ilam_bv_ekle">+ Borçlu Vekili Ekle</button>
+    </div>
+    <div id="m_ilam_borclu_vekiller"></div>
+    <div id="m_ilam_karsi_kutu" class="uyari-kutu sari" style="display:none;margin-top:8px"></div>
+    <div id="m_ilam_hazine_kutu" class="uyari-kutu bilgi" style="display:none;margin-top:8px"></div>
+  </div>
+
+  <div class="kart" id="evrakKart">
     <h2>2. Evrak Bilgileri <button type="button" class="btn-mini" id="evrakEkleBtn">+ Ek Bono / Senet Ekle</button></h2>
     <div id="evrakListesi"></div>
   </div>
@@ -196,7 +238,7 @@ header .alt{font-size:11px;opacity:.9}
 
   <div class="kart">
     <h2>4. Borçlular <button type="button" class="btn-mini" id="borcluEkleBtn">+ Borçlu Ekle</button></h2>
-    <label class="hap" style="margin-bottom:8px">
+    <label class="hap" id="baskaCirantaLbl" style="margin-bottom:8px">
       <input type="checkbox" id="baskaCirantaChk"> Bonoda / çekte başka ciranta var mı?
     </label>
     <div id="baskaCirantaUyari" class="uyari-kutu sari" style="display:none">
@@ -247,6 +289,22 @@ header .alt{font-size:11px;opacity:.9}
       <input type="password" id="ay_gemini" placeholder="İsteğe bağlı — boş bırakılabilir">
       <span class="kucuk">Anahtar yalnızca tarayıcınızın localStorage alanında saklanır.</span>
     </div>
+    <hr style="border:none;border-top:1px solid var(--cizgi);margin:12px 0">
+    <div class="alan">
+      <label><input type="checkbox" id="ay_qwen_aktif"> Qwen ile Çapraz Teyit (Opsiyonel — İlam Okuma)</label>
+    </div>
+    <div class="izgara2" style="margin-top:6px">
+      <div class="alan"><label>Sağlayıcı</label>
+        <select id="ay_qwen_saglayici">
+          <option value="openrouter">OpenRouter (Ücretsiz Qwen)</option>
+          <option value="dashscope">Alibaba DashScope</option>
+          <option value="ozel">Özel (OpenAI-uyumlu)</option>
+        </select>
+      </div>
+      <div class="alan"><label>Model</label><input type="text" id="ay_qwen_model" placeholder="qwen/qwen3-235b-a22b:free"></div>
+    </div>
+    <div class="alan" style="margin-top:6px"><label>Endpoint URL</label><input type="text" id="ay_qwen_endpoint" placeholder="https://openrouter.ai/api/v1/chat/completions"></div>
+    <div class="alan" style="margin-top:6px"><label>Qwen / OpenRouter API Anahtarı</label><input type="password" id="ay_qwen_key" placeholder="İsteğe bağlı"></div>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button type="button" class="btn btn-ana" id="ayarlarKaydetBtn" style="flex:1">Kaydet</button>
       <button type="button" class="btn btn-ikincil" id="ayarlarKapatBtn">Kapat</button>
@@ -255,5 +313,6 @@ header .alt{font-size:11px;opacity:.9}
 </div>
 
 <script src="./app.js"></script>
+<script src="./ilam.js"></script>
 </body>
 </html>
