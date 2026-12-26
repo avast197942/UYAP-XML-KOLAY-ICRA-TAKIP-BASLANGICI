@@ -75,7 +75,8 @@ BANKA_CEK_SORUMLULUK_2026 = 16350.0
 TCMB_CEK_LISTE_SAYFA = "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Main+Menu/Banka+Hakkinda/Mevzuat/Odeme+Sistemleri/Teblig/Karsiliksiz+Cek+Yapragi+Icin+Bankanin+Sorumlu+Oldugu+Tutarr/"
 TCMB_CEK_LISTE_YEDEK_PDF = "https://www.tcmb.gov.tr/wps/wcm/connect/f04e05db-705c-49ce-a48b-862def9aac7e/5941_liste_2026.pdf?MOD=AJPERES"
 TCMB_CEK_CACHE = APP_DIR / "logs" / "tcmb_cek_sorumluluk_cache.json"
-TCMB_CEK_CACHE_GUN = 7
+TCMB_CEK_CACHE_GUN = 0  # artık kullanılmıyor: her açılışta canlı kontrol
+TCMB_BELLEK_SANIYE = 60
 # Doğrulanmış yedek satırlar: (yürürlük GG.AA.YYYY, tutar TL, RG)
 TCMB_CEK_YEDEK_SATIRLAR = [
     ("31.01.2025", 12650.0, "24 Ocak 2025 – 32792"),
@@ -142,6 +143,9 @@ TCMB_FAIZ_YEDEK_SATIRLAR = [
 TCMB_FAIZ_URL_TR = "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Main+Menu/Temel+Faaliyetler/Para+Politikasi/Reeskont+ve+Avans+Faiz+Oranlari"
 TCMB_FAIZ_URL_EN = "https://www.tcmb.gov.tr/wps/wcm/connect/EN/TCMB+EN/Main+Menu/Core+Functions/Monetary+Policy/Rediscount+and+Advance+Interest+Rates"
 TCMB_FAIZ_CACHE = APP_DIR / "logs" / "tcmb_faiz_cache.json"
+
+# Günlük EUR/USD efektif satış kuru önbelleği (yalnızca TCMB çevrimdışıyken kullanılır)
+TCMB_KUR_CACHE = APP_DIR / "logs" / "tcmb_kur_cache.json"
 
 # Geriye dönük uyumluluk için (canlı hesap başarısız olursa son çare)
 VARSAYILAN_REESKONT_FAIZ = 39.75
@@ -229,10 +233,11 @@ class DovizBilgisi:
 
 # ==================== TCMB API ====================
 class TCMB_API:
+    _kur_bellek: Dict[str, Tuple[float, Any]] = {}  # bugünün kuru: 60 sn kısa bellek
     """TCMB API - Döviz Kuru"""
     
     @staticmethod
-    def doviz_kuru_cek(para: str, tarih: Optional[str] = None) -> Optional[DovizBilgisi]:
+    def doviz_kuru_cek(para: str, tarih: Optional[str] = None, yenile: bool = False) -> Optional[DovizBilgisi]:
         """
         TCMB'den efektif satış kurunu çek.
         Sıra: kurlar/today.xml (tarih verilmediyse) -> kurlar/YYYYMM/DDMMYYYY.xml
@@ -248,6 +253,12 @@ class TCMB_API:
             gun0 = datetime.now()
             tarih = None
 
+        bugunun_kuru = (not tarih) or gun0.date() == datetime.now().date()
+        if bugunun_kuru and not yenile:
+            b = TCMB_API._kur_bellek.get(para)
+            if b and (__import__("time").time() - b[0]) < TCMB_BELLEK_SANIYE:
+                return b[1]
+
         adaylar = []
         if not tarih:
             adaylar.append(("https://www.tcmb.gov.tr/kurlar/today.xml", gun0.strftime("%d/%m/%Y")))
@@ -258,7 +269,7 @@ class TCMB_API:
 
         for url, gun_str in adaylar:
             try:
-                response = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+                response = requests.get(url, timeout=6, headers={"User-Agent": "Mozilla/5.0"})
                 if response.status_code != 200:
                     continue
                 root = ET.fromstring(response.content)
@@ -273,15 +284,64 @@ class TCMB_API:
                                 break
                         if kur:
                             logger.info(f"✅ TCMB'den {para} kuru çekildi: {kur} ({bulten})")
-                            return DovizBilgisi(kur=kur, harca_esas_deger_tl=0, tarih=bulten)
+                            sonuc = DovizBilgisi(kur=kur, harca_esas_deger_tl=0, tarih=bulten)
+                            if bugunun_kuru:
+                                TCMB_API._kur_onbellege_yaz(para, sonuc)
+                                TCMB_API._kur_bellek[para] = (__import__("time").time(), sonuc)
+                            return sonuc
+            except requests.exceptions.RequestException as e:
+                # Bağlantı yok / zaman aşımı: diğer günleri tek tek beklememek için hemen önbelleğe geç
+                logger.warning(f"⚠️ TCMB döviz kuru bağlantısı başarısız ({url}): {e}")
+                break
             except Exception as e:
                 logger.warning(f"⚠️ TCMB döviz kuru denemesi başarısız ({url}): {e}")
                 continue
         logger.error(f"❌ TCMB döviz kuru alınamadı: {para}")
+        if bugunun_kuru:
+            return TCMB_API._kur_onbellekten_oku(para)
         return None
 
+    @staticmethod
+    def _kur_onbellege_yaz(para: str, bilgi) -> None:
+        try:
+            veri = {}
+            if TCMB_KUR_CACHE.exists():
+                veri = json.loads(TCMB_KUR_CACHE.read_text(encoding="utf-8"))
+            veri[para] = {"kur": bilgi.kur, "tarih": bilgi.tarih, "guncelleme": datetime.now().isoformat(timespec="seconds")}
+            TCMB_KUR_CACHE.parent.mkdir(exist_ok=True)
+            TCMB_KUR_CACHE.write_text(json.dumps(veri, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception as e:
+            logger.warning(f"⚠️ TCMB kur önbelleği yazılamadı: {e}")
+
+    @staticmethod
+    def _kur_onbellekten_oku(para: str) -> Optional[DovizBilgisi]:
+        try:
+            k = json.loads(TCMB_KUR_CACHE.read_text(encoding="utf-8")).get(para)
+            if k and float(k["kur"]) > 0:
+                logger.info(f"↩️ {para} kuru son kaydedilen TCMB değerinden alındı: {k['kur']} ({k.get('tarih')})")
+                return DovizBilgisi(kur=float(k["kur"]), harca_esas_deger_tl=0, tarih=(k.get("tarih") or "") + " (önbellek)")
+        except Exception:
+            pass
+        return None
+
+    @classmethod
+    def gunluk_kurlari_kontrol(cls, yenile: bool = False) -> Dict[str, Any]:
+        """Her açılışta / sayfa açılışında bugünün EUR ve USD efektif satış kurunu canlı kontrol eder."""
+        import time as _time
+        sonuc = {}
+        for para in ("EUR", "USD"):
+            b = cls._kur_bellek.get(para)
+            if b and not yenile and (_time.time() - b[0]) < TCMB_BELLEK_SANIYE:
+                d = b[1]
+            else:
+                d = cls.doviz_kuru_cek(para)
+            if d:
+                sonuc[para] = {"kur": d.kur, "tarih": d.tarih}
+        return sonuc
+
     # ---------- Reeskont / Avans faiz tablosu ----------
-    _faiz_tablo_bellek = None  # (satirlar, kaynak_etiketi) - aynı çalıştırmada tekrar indirmemek için
+    _faiz_tablo_bellek = None  # (satirlar, kaynak_etiketi) - 60 sn kısa bellek
+    _faiz_tablo_zaman = 0.0
 
     @staticmethod
     def _oran_sayi(metin: str) -> Optional[float]:
@@ -371,28 +431,19 @@ class TCMB_API:
         Sıra: canlı TCMB (TR, sonra EN) -> yerel önbellek -> gömülü yedek satırlar.
         Dönüş: (satırlar, kaynak etiketi)
         """
-        if TCMB_API._faiz_tablo_bellek is not None and not yenile:
+        import time as _time
+        # Her açılışta / her sayfa açılışında TCMB canlı kontrol edilir; yalnızca 60 sn'lik
+        # kısa bellek süresi art arda tıklamalarda TCMB'yi yormamak içindir.
+        if (TCMB_API._faiz_tablo_bellek is not None and not yenile
+                and (_time.time() - TCMB_API._faiz_tablo_zaman) < TCMB_BELLEK_SANIYE):
             return TCMB_API._faiz_tablo_bellek
 
-        # Bugün çekilmiş önbellek varsa TCMB'ye tekrar gitme
-        if not yenile:
-            try:
-                if TCMB_FAIZ_CACHE.exists():
-                    with open(TCMB_FAIZ_CACHE, "r", encoding="utf-8") as f:
-                        veri = json.load(f)
-                    guncelleme = datetime.fromisoformat(veri.get("guncelleme", ""))
-                    if guncelleme.date() == datetime.now().date():
-                        satirlar = TCMB_API._cache_satirlari(veri)
-                        if len(satirlar) >= 2:
-                            son = satirlar[-1][0].strftime("%d.%m.%Y")
-                            TCMB_API._faiz_tablo_bellek = (satirlar, f"(TCMB canlı, son tebliğ: {son}; bugünkü önbellek)")
-                            return TCMB_API._faiz_tablo_bellek
-            except Exception as e:
-                logger.warning(f"⚠️ TCMB faiz önbelleği okunamadı: {e}")
+        # Günlük/haftalık önbellek kapısı kaldırıldı: her açılışta canlı TCMB denenir.
+        # Önbellek yalnızca TCMB'ye ulaşılamazsa (aşağıda) kullanılır.
 
         for url in (TCMB_FAIZ_URL_TR, TCMB_FAIZ_URL_EN):
             try:
-                resp = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+                resp = requests.get(url, timeout=6, headers={"User-Agent": "Mozilla/5.0"})
                 resp.raise_for_status()
                 resp.encoding = "utf-8"
                 satirlar = TCMB_API.faiz_tablosu_ayristir(resp.text)
@@ -409,7 +460,7 @@ class TCMB_API:
                         logger.warning(f"⚠️ TCMB faiz önbelleği yazılamadı: {e}")
                     son = satirlar[-1][0].strftime("%d.%m.%Y")
                     logger.info(f"✅ TCMB faiz tablosu canlı çekildi: {len(satirlar)} satır, son değişiklik {son}")
-                    TCMB_API._faiz_tablo_bellek = (satirlar, f"(TCMB canlı, son tebliğ: {son})")
+                    TCMB_API._faiz_tablo_zaman = __import__('time').time(); TCMB_API._faiz_tablo_bellek = (satirlar, f"(TCMB canlı, son tebliğ: {son})")
                     return TCMB_API._faiz_tablo_bellek
                 logger.warning(f"⚠️ TCMB faiz tablosu ayrıştırılamadı: {url}")
             except Exception as e:
@@ -422,14 +473,14 @@ class TCMB_API:
                 satirlar = TCMB_API._cache_satirlari(veri)
                 if len(satirlar) >= 2:
                     son = satirlar[-1][0].strftime("%d.%m.%Y")
-                    TCMB_API._faiz_tablo_bellek = (satirlar, f"(önbellek, son tebliğ: {son})")
+                    TCMB_API._faiz_tablo_zaman = __import__('time').time(); TCMB_API._faiz_tablo_bellek = (satirlar, f"(önbellek, son tebliğ: {son})")
                     return TCMB_API._faiz_tablo_bellek
         except Exception as e:
             logger.warning(f"⚠️ TCMB faiz önbelleği okunamadı: {e}")
 
         satirlar = TCMB_API._yedek_satirlar()
         son = satirlar[-1][0].strftime("%d.%m.%Y")
-        TCMB_API._faiz_tablo_bellek = (satirlar, f"(çevrimdışı yedek, son tebliğ: {son})")
+        TCMB_API._faiz_tablo_zaman = __import__('time').time(); TCMB_API._faiz_tablo_bellek = (satirlar, f"(çevrimdışı yedek, son tebliğ: {son})")
         return TCMB_API._faiz_tablo_bellek
 
 # ==================== FAİZ SEÇİCİ ====================
@@ -605,7 +656,7 @@ def _cek_liste_ayristir(metin: str) -> List[Dict[str, Any]]:
 
 
 class CekBankaSorumluluk:
-    """Yıllık TCMB karşılıksız çek yaprağı banka sorumluluk tutarı (canlı + 7 gün önbellek + yedek)."""
+    """Yıllık TCMB karşılıksız çek yaprağı banka sorumluluk tutarı (her açılışta canlı kontrol + çevrimdışı önbellek + yedek)."""
 
     _bellek: Optional[Tuple[float, Dict[str, Any]]] = None
 
@@ -627,7 +678,7 @@ class CekBankaSorumluluk:
     def _canli() -> Tuple[List[Dict[str, Any]], str]:
         pdf_url = TCMB_CEK_LISTE_YEDEK_PDF
         try:
-            r = requests.get(TCMB_CEK_LISTE_SAYFA, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            r = requests.get(TCMB_CEK_LISTE_SAYFA, timeout=6, headers={"User-Agent": "Mozilla/5.0"})
             r.raise_for_status()
             m = re.search(r'href="([^"]*5941_liste[^"]*\.pdf[^"]*)"', r.text, re.I)
             if m:
@@ -635,7 +686,7 @@ class CekBankaSorumluluk:
                 pdf_url = href if href.startswith("http") else "https://www.tcmb.gov.tr" + href
         except Exception as e:
             logger.warning(f"⚠️ TCMB çek listesi sayfası alınamadı: {e}")
-        r = requests.get(pdf_url, timeout=12, headers={"User-Agent": "Mozilla/5.0"})
+        r = requests.get(pdf_url, timeout=6, headers={"User-Agent": "Mozilla/5.0"})
         r.raise_for_status()
         satirlar = _cek_liste_ayristir(_pdf_metni(r.content))
         if not satirlar:
@@ -646,18 +697,12 @@ class CekBankaSorumluluk:
     def getir(cls, yenile: bool = False) -> Dict[str, Any]:
         import time as _time
         bugun = datetime.now().date()
-        if cls._bellek and not yenile and (_time.time() - cls._bellek[0]) < 3600:
+        # 7 günlük önbellek kapısı kaldırıldı: her açılışta canlı TCMB denenir;
+        # 60 sn'lik kısa bellek süresi yalnızca art arda isteklerde TCMB'yi yormamak içindir.
+        if cls._bellek and not yenile and (_time.time() - cls._bellek[0]) < TCMB_BELLEK_SANIYE:
             return cls._bellek[1]
 
         satirlar, kaynak, canli = None, "", False
-        if not yenile:
-            try:
-                veri = json.loads(TCMB_CEK_CACHE.read_text(encoding="utf-8"))
-                yas = (datetime.now() - datetime.fromisoformat(veri["guncelleme"])).days
-                if yas < TCMB_CEK_CACHE_GUN and veri.get("satirlar"):
-                    satirlar, kaynak, canli = veri["satirlar"], veri.get("kaynak", ""), True
-            except Exception:
-                pass
         if satirlar is None:
             try:
                 satirlar, kaynak = cls._canli()
@@ -675,7 +720,7 @@ class CekBankaSorumluluk:
                 try:
                     veri = json.loads(TCMB_CEK_CACHE.read_text(encoding="utf-8"))
                     if veri.get("satirlar"):
-                        satirlar, kaynak, canli = veri["satirlar"], veri.get("kaynak", ""), True
+                        satirlar, kaynak, canli = veri["satirlar"], "Son kaydedilen TCMB listesi (önbellek; canlı erişim yok)", False
                 except Exception:
                     pass
         if not satirlar:
@@ -1438,9 +1483,8 @@ def main():
     print("\n" + "="*70)
     print("👤 VEKİL (AVUKAT) SEÇİMİ")
     print("="*70)
-    print("  1) Av. Berkay SOYSALDI")
-    print("  2) Av. Mehmet ÜNVER")
-    print("  3) Av. Ümit VAROL")
+    for _k in sorted(VEKILLER, key=lambda x: (len(x), x)):
+        print(f"  {_k}) Av. {VEKILLER[_k]['ad'].capitalize()} {VEKILLER[_k]['soyad']}")
     print("  4) Diğer (manuel giriş)")
     
     while True:

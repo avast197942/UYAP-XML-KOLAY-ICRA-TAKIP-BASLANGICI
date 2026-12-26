@@ -1,4 +1,4 @@
-const CACHE = 'uyap-xml-pwa-v2';
+const CACHE = 'uyap-xml-pwa-v3';
 const ASSETS = ['./', './index.html', './app.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -13,6 +13,17 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
+  if (url.pathname.endsWith('/tcmb_guncel.json')) {
+    // TCMB verisi asla eski önbellekten verilmez: önce ağ, yalnızca çevrimdışıysa önbellek
+    e.respondWith(
+      fetch(url.origin + url.pathname, { cache: 'no-store' }).then(res => {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put('./tcmb_guncel.json', copy));
+        return res;
+      }).catch(() => caches.match('./tcmb_guncel.json'))
+    );
+    return;
+  }
   e.respondWith(
     fetch(e.request).then(res => {
       const copy = res.clone();
@@ -21,3 +32,5 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(e.request))
   );
 });
+
+self.addEventListener('message', e => { if (e.data && e.data.tip === 'SKIP_WAITING') self.skipWaiting(); });

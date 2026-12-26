@@ -17,7 +17,7 @@
 
 ## 💻 Windows İçin Tek Tık Kurulumsuz `.exe` İndir (Python Gerekmez)
 
-👉 **[UYAP-XML-Kolay-Icra-Takip.exe İndir (v1.0.0 Release)](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.0.0/UYAP-XML-Kolay-Icra-Takip.exe)**
+👉 **[UYAP-XML-Kolay-Icra-Takip.exe İndir (her zaman en güncel sürüm)](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/latest/download/UYAP-XML-Kolay-Icra-Takip.exe)**
 
 - Python veya ek paket kurmadan doğrudan çift tıklayıp kullanabilirsiniz; tarayıcıda otomatik olarak `http://127.0.0.1:8765/` açılır.
 - **Windows SmartScreen Uyarısı:** İlk çalıştırmada Windows "Bilgisayarınız korundu" uyarısı gösterebilir (uygulama ücretsiz/açık kaynak olduğu için ücretli kod imzası içermez). **Ek bilgi → Yine de çalıştır** diyerek güvenle açabilirsiniz.

@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""TCMB güncel verilerini docs/tcmb_guncel.json dosyasına yazar (mobil PWA için).
+Çek banka sorumluluk tutarı, reeskont/avans faiz tablosu ve günlük EUR/USD efektif satış kuru.
+TCMB'ye ulaşılamayan bölüm için önceki JSON değeri korunur. Kişisel veri içermez."""
+import json, sys, xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+KOK = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(KOK))
+import requests
+import uyap_xml_uretici as U
+
+HEDEF = KOK / "docs" / "tcmb_guncel.json"
+try:
+    from zoneinfo import ZoneInfo
+    TZ = ZoneInfo("Europe/Istanbul")
+except Exception:
+    TZ = timezone(timedelta(hours=3))
+
+
+def onceki():
+    try:
+        return json.loads(HEDEF.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def kurlar():
+    gun0 = datetime.now(TZ)
+    adaylar = [("https://www.tcmb.gov.tr/kurlar/today.xml", None)]
+    for geri in range(0, 11):
+        g = gun0 - timedelta(days=geri)
+        adaylar.append((f"https://www.tcmb.gov.tr/kurlar/{g.strftime('%Y%m')}/{g.strftime('%d%m%Y')}.xml", g))
+    for url, _ in adaylar:
+        try:
+            r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            if r.status_code != 200:
+                continue
+            root = ET.fromstring(r.content)
+            sonuc = {"bulten_tarihi": root.get("Tarih") or "", "kaynak": url}
+            for c in root.findall("Currency"):
+                kod = c.get("Kod")
+                if kod in ("EUR", "USD"):
+                    for alan in ("BanknoteSelling", "ForexSelling"):
+                        el = c.find(alan)
+                        if el is not None and (el.text or "").strip():
+                            sonuc[kod] = float(el.text.strip().replace(",", "."))
+                            break
+            if sonuc.get("EUR") and sonuc.get("USD"):
+                return sonuc
+        except Exception as e:
+            print("kur denemesi başarısız:", url, e)
+    return None
+
+
+def main():
+    eski = onceki()
+    veri = {"aciklama": "TCMB güncel verileri - mobil UYAP XML uygulaması için otomatik oluşturulur."}
+    durum = {}
+
+    # 1) Çek banka sorumluluk tutarı
+    try:
+        satirlar, kaynak = U.CekBankaSorumluluk._canli()
+        bugun = datetime.now(TZ).date()
+        sec = U.CekBankaSorumluluk._sec(satirlar, bugun)
+        yil = int(sec["yururluk"][-4:])
+        veri["cek_banka_sorumluluk"] = {
+            "tutar": float(sec["tutar"]), "yil": yil, "yururluk": sec["yururluk"], "rg": sec.get("rg", ""),
+            "kaynak": "TCMB - 5941 Sayılı Kanun Kapsamında Karşılıksız Çek Yaprağı İçin Bankanın Sorumlu Olduğu Tutar",
+            "kaynak_url": kaynak, "canli": True, "satirlar": satirlar,
+        }
+        durum["cek"] = "canli"
+    except Exception as e:
+        print("çek listesi alınamadı:", e)
+        if eski.get("cek_banka_sorumluluk"):
+            veri["cek_banka_sorumluluk"] = dict(eski["cek_banka_sorumluluk"], canli=False)
+        else:
+            veri["cek_banka_sorumluluk"] = {"tutar": U.BANKA_CEK_SORUMLULUK_2026, "yil": 2026, "yururluk": "30.01.2026",
+                                           "rg": "29 Ocak 2026 – 33152", "kaynak": "Program içi doğrulanmış yedek (TCMB Tebliği 2026/4)", "canli": False}
+        durum["cek"] = "yedek"
+
+    # 2) Reeskont / avans faiz tablosu
+    faiz = None
+    for url in (U.TCMB_FAIZ_URL_TR, U.TCMB_FAIZ_URL_EN):
+        try:
+            r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            r.raise_for_status()
+            r.encoding = "utf-8"
+            satirlar = U.TCMB_API.faiz_tablosu_ayristir(r.text)
+            if len(satirlar) >= 2:
+                faiz = {"kaynak": "TCMB Reeskont ve Avans Faiz Oranları", "kaynak_url": url, "canli": True,
+                        "satirlar": [{"tarih": t.strftime("%d.%m.%Y"), "reeskont": rr, "avans": a} for t, rr, a in satirlar]}
+                break
+        except Exception as e:
+            print("faiz alınamadı:", url, e)
+    if faiz:
+        durum["faiz"] = "canli"
+    else:
+        faiz = dict(eski.get("faiz") or {"kaynak": "Doğrulanmış yedek", "satirlar": [
+            {"tarih": t, "reeskont": rr, "avans": a} for t, rr, a in U.TCMB_FAIZ_YEDEK_SATIRLAR]}, canli=False)
+        durum["faiz"] = "yedek"
+    try:
+        U.TCMB_API._faiz_tablo_bellek = ([(datetime.strptime(s["tarih"], "%d.%m.%Y").date(), s["reeskont"], s["avans"]) for s in faiz["satirlar"]], "(json)")
+        U.TCMB_API._faiz_tablo_zaman = 9e18
+        o = U.FaizSecici.oranlari_hesapla(datetime.now(TZ).date())
+        faiz["bugun_ticari"] = o["ticari"]
+        faiz["bugun_kanuni"] = o["kanuni"]
+    except Exception as e:
+        print("oran hesabı yapılamadı:", e)
+    veri["faiz"] = faiz
+
+    # 3) Döviz
+    k = kurlar()
+    if k:
+        k["canli"] = True
+        veri["doviz"] = k
+        durum["doviz"] = "canli"
+    else:
+        veri["doviz"] = dict(eski.get("doviz") or {}, canli=False)
+        durum["doviz"] = "yedek"
+
+    # Değişiklik kontrolü: yalnızca veri değiştiyse zaman damgasını yenile ve yaz
+    kars = lambda d: json.dumps({x: d.get(x) for x in ("cek_banka_sorumluluk", "faiz", "doviz")}, sort_keys=True, ensure_ascii=False)
+    if eski and kars(eski) == kars(veri):
+        print("DEGISIKLIK_YOK", durum)
+        return
+    veri["guncelleme_tarihi"] = datetime.now(TZ).isoformat(timespec="seconds")
+    HEDEF.write_text(json.dumps(veri, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print("YAZILDI", durum, "limit=", veri["cek_banka_sorumluluk"]["tutar"], veri["cek_banka_sorumluluk"]["yil"])
+
+
+if __name__ == "__main__":
+    main()

@@ -11,7 +11,7 @@ A) CEP TELEFONUNDAN KULLAN (MOBİL WEB / PWA — KURULUMSUZ):
    - Android (Chrome): Sağ üst menü (⋮) -> Ana ekrana ekle / Uygulamayı yükle
 
 B) WINDOWS TEK TIK KURULUMSUZ .EXE (PYTHON GEREKMEZ):
-   İndirme: https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.0.0/UYAP-XML-Kolay-Icra-Takip.exe
+   İndirme: https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/latest/download/UYAP-XML-Kolay-Icra-Takip.exe
    - Çift tıklayın; tarayıcıda http://127.0.0.1:8765 otomatik açılır.
    - Windows SmartScreen uyarısı çıkarsa: "Ek bilgi" -> "Yine de çalıştır".
    - İlk açılışta vekil bilgilerinizi girip "Bu Vekili Kaydet" düğmesine basın.

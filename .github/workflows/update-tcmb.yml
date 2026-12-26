@@ -1,0 +1,32 @@
+name: Update TCMB JSON
+
+on:
+  schedule:
+    - cron: "30 5 * * *"   # 08:30 TSİ
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-tcmb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: python scripts/update_tcmb_json.py
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/tcmb_guncel.json
+          if git diff --cached --quiet; then
+            echo "TCMB verilerinde değişiklik yok."
+          else
+            git commit -m "TCMB güncel verileri otomatik güncellendi"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

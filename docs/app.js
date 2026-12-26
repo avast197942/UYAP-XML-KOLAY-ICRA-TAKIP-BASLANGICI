@@ -186,6 +186,67 @@
     return /(?<=[\s,;/])(LTD\.?|ŞTİ\.?|STI\.?|A\.?\s*Ş\.?|SAN\.|TİC\.|İNŞ\.|TUR\.|PAZ\.|MÜH\.)(?=[\s,;/])/.test(s);
   }
 
+  // TCMB güncel verileri (her açılışta ./tcmb_guncel.json üzerinden kontrol edilir)
+  const LS_TCMB = "uyap_pwa_tcmb_guncel_v1";
+  let tcmbGuncel = null;
+  let tcmbKontrolEtiketi = "";
+  function tcmbTarih(s) { const p = String(s || "").split("."); return p.length === 3 ? new Date(+p[2], +p[1] - 1, +p[0]) : null; }
+  function tcmbSonSatir(satirlar, sinir) { let son = null; for (const x of satirlar) { if (x.t <= sinir) son = x; } return son; }
+  // 3095 s.K. kuralları (Python sürümüyle aynı): ticari = önceki yıl sonu avans; kanuni = önceki yıl sonu reeskont × %80;
+  // 1 Temmuz sonrası 30 Haziran oranı yılbaşından 5 puan veya daha fazla farklıysa o oran.
+  function tcmbFaizHesapla(takipTarihi) {
+    try {
+      const satirlar = ((tcmbGuncel && tcmbGuncel.faiz && tcmbGuncel.faiz.satirlar) || [])
+        .map(function (x) { return { t: tcmbTarih(x.tarih), reeskont: Number(x.reeskont), avans: Number(x.avans), tarih: x.tarih }; })
+        .filter(function (x) { return x.t && isFinite(x.reeskont) && isFinite(x.avans); })
+        .sort(function (a, b) { return a.t - b.t; });
+      if (satirlar.length < 2) return null;
+      const norm = tarihNormalize(takipTarihi) || bugunStr();
+      const pp = norm.split("/"); const Y = Number(pp[2]);
+      const hedef = new Date(Y, +pp[1] - 1, +pp[0]);
+      const onceki = tcmbSonSatir(satirlar, new Date(Y - 1, 11, 31));
+      if (!onceki) return null;
+      let ticari = onceki.avans, reeskont = onceki.reeskont;
+      if (hedef >= new Date(Y, 6, 1)) {
+        const haz = tcmbSonSatir(satirlar, new Date(Y, 5, 30));
+        if (haz) {
+          if (Math.abs(haz.avans - onceki.avans) >= 5.0) ticari = haz.avans;
+          if (Math.abs(haz.reeskont - onceki.reeskont) >= 5.0) reeskont = haz.reeskont;
+        }
+      }
+      return { ticari: Math.round(ticari * 100) / 100, kanuni: Math.round(reeskont * 0.8 * 100) / 100 };
+    } catch (e) { return null; }
+  }
+  function tcmbUygula(d, cevrimdisi) {
+    if (!d || typeof d !== "object") return;
+    tcmbGuncel = d;
+    const c = d.cek_banka_sorumluluk;
+    if (c && Number(c.tutar) > 0) {
+      state.cekBankaLimiti = Number(c.tutar);
+      try { localStorage.setItem(LS_CEK_LIMIT, String(c.tutar)); } catch (e) {}
+    }
+    let zaman = "";
+    try { if (d.guncelleme_tarihi) { const t = new Date(d.guncelleme_tarihi); zaman = t.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); } } catch (e) {}
+    tcmbKontrolEtiketi = (cevrimdisi ? "Çevrimdışı — son kayıtlı TCMB verisi" : "TCMB kontrol edildi") + (zaman ? " (" + zaman + ")" : "");
+    try {
+      const kurEl = $("#dovizKuru");
+      if (kurEl && state.para !== "TL" && d.doviz && Number(d.doviz[state.para]) > 0 && (!kurEl.value || kurEl.dataset.tcmb === "1")) {
+        kurEl.value = String(d.doviz[state.para]).replace(".", ","); kurEl.dataset.tcmb = "1";
+      }
+    } catch (e) {}
+    try { renderEvraklar(); guncelleCanliOzet(); } catch (e) {}
+  }
+  async function tcmbHerAcilistaKontrol() {
+    try { const k = JSON.parse(localStorage.getItem(LS_TCMB) || "null"); if (k) tcmbUygula(k, true); } catch (e) {}
+    try {
+      const r = await fetch("./tcmb_guncel.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      try { localStorage.setItem(LS_TCMB, JSON.stringify(d)); } catch (e) {}
+      tcmbUygula(d, false);
+    } catch (e) { /* çevrimdışı: localStorage / gömülü yedek değer kalır */ }
+  }
+
   function varsayilanFaiz(tur, para, takipTarihi) {
     const p = (para || "TL").toUpperCase();
     if (tur !== "adi" && p !== "TL") {
@@ -193,9 +254,11 @@
     }
     const norm = tarihNormalize(takipTarihi) || bugunStr();
     const yil = Number(norm.split("/")[2]);
+    const canli = tcmbFaizHesapla(takipTarihi);
     if (tur === "adi") {
-      return { oran: yil >= 2027 ? 29.40 : 31.00, kaynak: "3095 s.K. m. 1, 2/1 Kanuni/Temerrüt Faizi (" + yil + ")" };
+      return { oran: canli ? canli.kanuni : (yil >= 2027 ? 29.40 : 31.00), kaynak: "3095 s.K. m. 1, 2/1 Kanuni/Temerrüt Faizi (" + yil + ")" + (canli ? " — TCMB tablosu" : "") };
     }
+    if (canli) return { oran: canli.ticari, kaynak: "3095 s.K. m. 2/2 Ticari Temerrüt — TCMB Avans Faizi (TCMB tablosu)" };
     return {
       oran: yil >= 2027 ? 37.75 : 39.75,
       kaynak: "3095 s.K. m. 2/2 Ticari Temerrüt — TCMB Avans Faizi (" + (yil >= 2027 ? "17.12.2026 RG 33463" : "20.12.2025 RG 33113") + ")"
@@ -637,7 +700,7 @@
       const baslik = (state.evraklar.length > 1 ? (idx + 1) + ". " : "") + (isCek ? "Çek Bilgileri" : (state.tur === "bono" ? "Bono Bilgileri" : "Adi Senet Bilgileri"));
       let cekBankaHtml = "";
       if (isCek) {
-        cekBankaHtml = '<div class="cek-limit-kutu"><div class="cek-limit-baslik"><strong>Banka Yasal Bedeli &amp; Karşılıksız Kalan Miktar</strong><span class="mini-etiket">TCMB Limiti: ' + trSayi(state.cekBankaLimiti) + ' TL</span></div>' +
+        cekBankaHtml = '<div class="cek-limit-kutu"><div class="cek-limit-baslik"><strong>Banka Yasal Bedeli &amp; Karşılıksız Kalan Miktar</strong><span class="mini-etiket">' + ((tcmbGuncel && tcmbGuncel.cek_banka_sorumluluk && tcmbGuncel.cek_banka_sorumluluk.yil) || "") + ' TCMB Limiti: ' + trSayi(state.cekBankaLimiti) + ' TL' + (tcmbKontrolEtiketi ? ' · ' + escHtml(tcmbKontrolEtiketi) : "") + '</span></div>' +
           '<div class="secenek-satir">' +
           '<label class="hap ' + (ev.odeme_turu === "hayir" ? "aktif" : "") + '"><input type="radio" name="od_' + ev.id + '" value="hayir" ' + (ev.odeme_turu === "hayir" ? "checked" : "") + '> Hayır (Ödeme yapılmadı)</label>' +
           '<label class="hap ' + (ev.odeme_turu === "yasal" ? "aktif" : "") + '"><input type="radio" name="od_' + ev.id + '" value="yasal" ' + (ev.odeme_turu === "yasal" ? "checked" : "") + '> Evet — Yasal Bedel Alındı (' + trSayi(state.cekBankaLimiti) + ' TL)</label>' +
@@ -997,6 +1060,21 @@
     }
   }
 
+  function pwaGuncellemeBanneri(nw) {
+    if (document.getElementById("pwaGuncelleBanner")) return;
+    const b = document.createElement("div");
+    b.id = "pwaGuncelleBanner";
+    b.style.cssText = "position:sticky;top:0;z-index:99;background:#fff4d1;border-bottom:1px solid #e0b040;padding:10px 14px;font-size:15px;color:#5a4300;text-align:center";
+    b.innerHTML = '<b>Yeni sürüm hazır</b> <button type="button" id="pwaYenileBtn" style="margin-left:8px;padding:6px 12px;font-weight:600">Şimdi Yenile</button>';
+    document.body.insertBefore(b, document.body.firstChild);
+    document.getElementById("pwaYenileBtn").addEventListener("click", function () {
+      let yenilendi = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function () { if (!yenilendi) { yenilendi = true; location.reload(); } });
+      try { nw.postMessage({ tip: "SKIP_WAITING" }); } catch (e) {}
+      setTimeout(function () { if (!yenilendi) { yenilendi = true; location.reload(); } }, 1500);
+    });
+  }
+
   function initApp() {
     state.evraklar = [yeniEvrak()];
     state.borclular = [yeniBorclu("kesideci")];
@@ -1015,7 +1093,8 @@
     $("#paraBirimi").addEventListener("change", function (e) { state.para = e.target.value; $("#faizOrani").dataset.manuel = ""; renderEvraklar(); guncelleCanliOzet(); });
     $("#takipTarihi").addEventListener("input", guncelleCanliOzet);
     $("#faizOrani").addEventListener("input", function () { $("#faizOrani").dataset.manuel = "1"; guncelleCanliOzet(); });
-    $("#dovizKuru").addEventListener("input", guncelleCanliOzet);
+    $("#dovizKuru").addEventListener("input", function () { $("#dovizKuru").dataset.tcmb = ""; guncelleCanliOzet(); });
+    $("#paraBirimi").addEventListener("change", function () { const k = $("#dovizKuru"); if (tcmbGuncel && tcmbGuncel.doviz && state.para !== "TL" && Number(tcmbGuncel.doviz[state.para]) > 0 && (!k.value || k.dataset.tcmb === "1")) { k.value = String(tcmbGuncel.doviz[state.para]).replace(".", ","); k.dataset.tcmb = "1"; } });
     $("#evrakEkleBtn").addEventListener("click", function () { state.evraklar.push(yeniEvrak()); renderEvraklar(); guncelleCanliOzet(); });
     $("#borcluEkleBtn").addEventListener("click", function () { state.borclular.push(yeniBorclu("kesideci")); renderBorclular(); guncelleCanliOzet(); });
     $("#al_tip").addEventListener("change", function () {
@@ -1070,7 +1149,21 @@
     $("#xmlIndirBtn").addEventListener("click", function () { xmlSonucIsle(false); });
     $("#xmlPaylasBtn").addEventListener("click", function () { xmlSonucIsle(true); });
     kurulumArayuzuHazirla();
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(function () {});
+    tcmbHerAcilistaKontrol();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").then(function (reg) {
+        // Her açılışta yeni sürüm var mı diye denetle
+        try { reg.update().catch(function () {}); } catch (e) {}
+        document.addEventListener("visibilitychange", function () { if (!document.hidden) { try { reg.update().catch(function () {}); } catch (e) {} } });
+        reg.addEventListener("updatefound", function () {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", function () {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) pwaGuncellemeBanneri(nw);
+          });
+        });
+      }).catch(function () {});
+    }
   }
   document.addEventListener("DOMContentLoaded", initApp);
 })(typeof window !== "undefined" ? window : globalThis);

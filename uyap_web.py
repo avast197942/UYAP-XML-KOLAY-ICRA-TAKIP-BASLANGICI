@@ -31,6 +31,114 @@ if not getattr(sys, "frozen", False):
 import requests  # noqa: E402
 import uyap_xml_uretici as U  # noqa: E402
 
+# ==================== SÜRÜM VE GÜNCELLEME ====================
+APP_VERSION = "1.1.0"
+GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
+GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
+EXE_ADI = "UYAP-XML-Kolay-Icra-Takip.exe"
+_GUNCELLEME = {"zaman": 0.0, "bilgi": None}
+_GUNCELLEME_KILIT = threading.Lock()
+
+
+def _surum_demet(s):
+    nums = re.findall(r"\d+", str(s or ""))
+    return tuple(int(x) for x in nums[:3]) + (0,) * (3 - len(nums[:3]))
+
+
+def guncelleme_kontrol(yenile=False):
+    """GitHub'daki en son sürümü denetler (4 sn zaman aşımı, 60 sn kısa bellek). Çevrimdışıysa sessizce 'bilinmiyor' döner."""
+    with _GUNCELLEME_KILIT:
+        if _GUNCELLEME["bilgi"] is not None and not yenile and (time.time() - _GUNCELLEME["zaman"]) < 60:
+            return _GUNCELLEME["bilgi"]
+    bilgi = {"mevcut": APP_VERSION, "son": None, "yeni_var": False, "frozen": bool(getattr(sys, "frozen", False)),
+             "sayfa": GITHUB_RELEASES_URL, "denetlendi": False}
+    try:
+        r = requests.get(GITHUB_LATEST_API, timeout=4, headers={"Accept": "application/vnd.github+json", "User-Agent": "UYAP-XML-Kolay-Icra-Takip"})
+        r.raise_for_status()
+        j = r.json()
+        tag = str(j.get("tag_name") or "")
+        bilgi["son"] = tag.lstrip("vV")
+        bilgi["sayfa"] = j.get("html_url") or GITHUB_RELEASES_URL
+        bilgi["yeni_var"] = bool(tag) and _surum_demet(tag) > _surum_demet(APP_VERSION)
+        for a in j.get("assets") or []:
+            if a.get("name") == EXE_ADI:
+                bilgi["_exe_url"] = a.get("browser_download_url")
+                bilgi["_exe_boyut"] = a.get("size")
+        bilgi["denetlendi"] = True
+    except Exception as e:
+        log.info("Sürüm denetimi yapılamadı (çevrimdışı olabilir): %s", e)
+    with _GUNCELLEME_KILIT:
+        _GUNCELLEME["bilgi"] = bilgi
+        _GUNCELLEME["zaman"] = time.time()
+    return bilgi
+
+
+def guncelleme_bilgisi_dis():
+    """Sayfa acilisini bekletmez: son bilinen sonucu dondurur, eskiyse denetimi arka planda yeniler."""
+    with _GUNCELLEME_KILIT:
+        b0 = _GUNCELLEME["bilgi"]
+        taze = b0 is not None and (time.time() - _GUNCELLEME["zaman"]) < 60
+    if not taze:
+        threading.Thread(target=lambda: guncelleme_kontrol(yenile=True), daemon=True).start()
+    b = dict(b0) if b0 is not None else {"mevcut": APP_VERSION, "son": None, "yeni_var": False,
+                                         "frozen": bool(getattr(sys, "frozen", False)), "sayfa": GITHUB_RELEASES_URL, "denetlendi": False}
+    b.pop("_exe_url", None)
+    b.pop("_exe_boyut", None)
+    return b
+
+
+def guncelleme_uygula():
+    """Yalnızca Windows .exe (frozen) için: yeni .exe indirilir, doğrulanır ve yardımcı .bat ile değiştirilip yeniden başlatılır."""
+    if not getattr(sys, "frozen", False):
+        return {"ok": False, "hata": "Otomatik güncelleme yalnızca Windows .exe sürümünde yapılabilir.", "sayfa": GITHUB_RELEASES_URL}
+    b = guncelleme_kontrol(yenile=True)
+    if not b.get("yeni_var"):
+        return {"ok": False, "hata": "Yeni sürüm bulunamadı." if b.get("denetlendi") else "GitHub'a ulaşılamadı; internet bağlantısını kontrol edin."}
+    url = b.get("_exe_url")
+    if not url or not str(url).startswith("https://github.com/" + GITHUB_REPO + "/releases/download/"):
+        return {"ok": False, "hata": "Yeni sürümün .exe dosyası bulunamadı.", "sayfa": b.get("sayfa")}
+    mevcut = Path(sys.executable).resolve()
+    klasor = mevcut.parent
+    yeni = klasor / "UYAP-XML-Kolay-Icra-Takip.new.exe"
+    try:
+        with requests.get(url, stream=True, timeout=(6, 60), headers={"User-Agent": "UYAP-XML-Kolay-Icra-Takip"}) as r:
+            r.raise_for_status()
+            with open(yeni, "wb") as f:
+                for parca in r.iter_content(chunk_size=1024 * 256):
+                    if parca:
+                        f.write(parca)
+        boyut = yeni.stat().st_size
+        with open(yeni, "rb") as f:
+            bas = f.read(2)
+        if bas != b"MZ" or boyut < 1024 * 1024 or (b.get("_exe_boyut") and int(b["_exe_boyut"]) != boyut):
+            yeni.unlink(missing_ok=True)
+            return {"ok": False, "hata": "İndirilen dosya doğrulanamadı; güncelleme yapılmadı."}
+    except Exception as e:
+        try:
+            yeni.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return {"ok": False, "hata": f"İndirme başarısız: {e}"}
+    bat = klasor / "uyap_guncelle.bat"
+    bat.write_text(
+        "@echo off\r\n"
+        "ping -n 3 127.0.0.1 >nul\r\n"
+        f'move /y "{yeni}" "{mevcut}" >nul\r\n'
+        f'start "" "{mevcut}"\r\n'
+        'del "%~f0"\r\n',
+        encoding="mbcs" if os.name == "nt" else "utf-8",
+    )
+    import subprocess
+    flags = 0
+    if os.name == "nt":
+        flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+    subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(klasor), creationflags=flags, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Timer(1.0, lambda: os._exit(0)).start()
+    return {"ok": True, "mesaj": f"Yeni sürüm (v{b.get('son')}) indirildi; program yeniden başlatılıyor…", "son": b.get("son")}
+
+
 try:
     import pymupdf as fitz  # noqa: E402
 except ImportError:  # eski ad
@@ -645,6 +753,15 @@ def faiz_bilgisi():
         return {"ticari": None, "kanuni": None, "kaynak": "alınamadı"}
 
 
+def _gunluk_kurlar():
+    """Sayfa her açıldığında bugünün EUR/USD kurunu canlı kontrol eder (60 sn kısa bellek; çevrimdışıysa önbellek)."""
+    try:
+        return U.TCMB_API.gunluk_kurlari_kontrol()
+    except Exception as e:
+        log.warning("Günlük döviz kurları alınamadı: %s", e)
+        return {}
+
+
 def kur_bilgisi(para, takip=None):
     if para == "TL" or para not in U.PARA_BIRIMLERI:
         return {"kur": None}
@@ -1228,7 +1345,7 @@ class Istek(BaseHTTPRequestHandler):
                 except Exception as e:
                     log.warning("Çek banka sorumluluk tutarı alınamadı: %s", e)
                     cek_limit = {"tutar": U.BANKA_CEK_SORUMLULUK_2026, "yil": 2026, "etiket": "2026 TCMB Limiti: 16.350 TL", "canli": False}
-                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "vekiller": vekiller, "cek_banka_limiti": cek_limit,
+                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": _gunluk_kurlar(), "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
             if u.path == "/api/faiz":
                 tur = (q.get("tur") or ["bono"])[0]
@@ -1277,6 +1394,8 @@ class Istek(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         try:
+            if u.path == "/api/guncelle":
+                return self._gonder(200, guncelleme_uygula())
             if u.path == "/api/oku":
                 veri = self._govde()
                 if not veri:
@@ -1339,6 +1458,22 @@ def main():
         return
     sunucu = ThreadingHTTPServer((HOST, PORT), Istek)
     log.info("UYAP web başladı: %s", url)
+    # Her açılışta TCMB çek banka sorumluluk tutarı ve faiz tablosu arka planda canlı kontrol edilir.
+    def _tcmb_acilis_kontrol():
+        try:
+            U.CekBankaSorumluluk.getir(yenile=True)
+        except Exception as e:
+            log.warning("Açılış TCMB çek limiti kontrolü başarısız: %s", e)
+        try:
+            U.TCMB_API.faiz_tablosu_getir(yenile=True)
+        except Exception as e:
+            log.warning("Açılış TCMB faiz kontrolü başarısız: %s", e)
+        try:
+            U.TCMB_API.gunluk_kurlari_kontrol(yenile=True)
+        except Exception as e:
+            log.warning("Açılış TCMB döviz kuru kontrolü başarısız: %s", e)
+    threading.Thread(target=_tcmb_acilis_kontrol, daemon=True).start()
+    threading.Thread(target=lambda: guncelleme_kontrol(yenile=True), daemon=True).start()
     if _tarayici_acilsin_mi():
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
@@ -1458,6 +1593,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
   <span class="bosluk"></span>
   <button onclick="yeniBelge()">Yeni Belge</button>
 </header>
+<div id="guncellemeBanner" style="display:none;background:#fff4d1;border-bottom:1px solid #e0b040;padding:10px 22px;font-size:15px;color:#5a4300"></div>
 <main>
   <div id="birak">
     <h2>📄 Bono / Çek / Senet PDF veya fotoğrafını buraya sürükleyin</h2>
@@ -1629,6 +1765,32 @@ function sayiOku(s){ if(s===null||s===undefined) return null; s=String(s).trim()
   else if(s.includes(".")){ const p=s.split("."); if(p.length>2||(p.length===2&&p[1].length===3)) s=s.replace(/\./g,""); }
   const f=parseFloat(s); return isNaN(f)?null:f; }
 
+
+function guncellemeBannerGoster(g){
+  const b=document.getElementById("guncellemeBanner"); if(!b) return;
+  if(!g || !g.yeni_var){ b.style.display="none"; return; }
+  const v="v"+String(g.son||"").replace(/^v/i,"");
+  if(g.frozen){
+    b.innerHTML='<b>Yeni sürüm hazır ('+esc(v)+')</b> — şu an kullandığınız sürüm v'+esc(g.mevcut)+'. <button class="ana" style="font-size:14px;padding:6px 14px;margin-left:10px" id="guncelleBtn" onclick="simdiGuncelle()">Şimdi Güncelle</button> <span id="guncelleDurum"></span>';
+  }else{
+    b.innerHTML='<b>Yeni sürüm hazır ('+esc(v)+')</b> — şu an kullandığınız sürüm v'+esc(g.mevcut)+'. <a href="'+esc(g.sayfa||"https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/latest")+'" target="_blank" rel="noopener">Yeni sürümü indir</a>';
+  }
+  b.style.display="block";
+}
+async function simdiGuncelle(){
+  const btn=document.getElementById("guncelleBtn"), d=document.getElementById("guncelleDurum");
+  if(btn) btn.disabled=true; if(d) d.textContent="İndiriliyor, lütfen bekleyin…";
+  try{
+    const r=await fetch("/api/guncelle",{method:"POST"}); const j=await r.json();
+    if(!j.ok){ if(d) d.textContent=j.hata||"Güncelleme yapılamadı"; if(btn) btn.disabled=false; return; }
+    if(d) d.textContent=j.mesaj||"Yeniden başlatılıyor…";
+    let n=0; const t=setInterval(async()=>{ n++; try{ const x=await fetch("/",{cache:"no-store"}); if(x.ok && n>3){ clearInterval(t); location.reload(); } }catch(e){} if(n>60){ clearInterval(t); if(d) d.textContent="Program yeniden açılmadıysa masaüstündeki/klasördeki .exe dosyasını tekrar açın."; } }, 1500);
+  }catch(e){
+    if(d) d.textContent="Program yeniden başlatılıyor…";
+    setTimeout(()=>location.reload(), 8000);
+  }
+}
+
 async function baslangic(){
   try{
     const r = await fetch("/api/durum"); const j = await r.json();
@@ -1638,6 +1800,7 @@ async function baslangic(){
     if(!j.gemini){ const g=$("#geminiRozet"); g.style.display=""; g.textContent="Görsel okuma kapalı (Gemini anahtarı yok)"; }
     $("#takip").value = j.bugun;
     if(j.cek_banka_limiti && j.cek_banka_limiti.tutar){ cekBankaLimitiAyarla(j.cek_banka_limiti); }
+    guncellemeBannerGoster(j.guncelleme); if(j.guncelleme && !j.guncelleme.denetlendi){ setTimeout(async()=>{ try{ const r2=await fetch("/api/durum"); const j2=await r2.json(); guncellemeBannerGoster(j2.guncelleme);}catch(e){} }, 6000); }
     const v=$("#vekiller"); v.innerHTML="";
     const liste = (j.vekiller || []).concat([{secim:"4",ad:"Diğer / Vekil Gir"}]);
     const varsayilan = liste[0].secim;
