@@ -898,3 +898,273 @@ def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
                 out.append({
                     "ad_soyad": ad,
                     "baro_sicil": str(x.get("baro_sicil") or x.get("baro_no") or "").strip(),
+                    "adres": str(x.get("adres") or "").strip(),
+                })
+    return out
+
+
+def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
+    mahkeme = str(ham.get("mahkeme") or "").strip()
+    esas_no = str(ham.get("esas_no") or "").strip()
+    karar_no = str(ham.get("karar_no") or "").strip()
+    karar_tarihi = tarih_tr(tarih_coz(ham.get("karar_tarihi"))) or str(ham.get("karar_tarihi") or "").strip()
+    dava_tarihi = tarih_tr(tarih_coz(ham.get("dava_tarihi"))) or str(ham.get("dava_tarihi") or "").strip()
+    dava_turu = str(ham.get("dava_turu") or "").strip()
+    kes_serh = bool(ham.get("kesinlesme_serhi_var"))
+    kes_tarih = tarih_tr(tarih_coz(ham.get("kesinlesme_tarihi"))) or ""
+    ozet_notlar = str(ham.get("ozet_notlar") or "").strip()
+
+    def _taraf_norm(t: Any) -> Dict[str, str]:
+        t = t if isinstance(t, dict) else {}
+        tip = str(t.get("tip") or "").lower()
+        ad = str(t.get("ad") or "").strip()
+        kimlik = re.sub(r"\D", "", str(t.get("kimlik") or ""))
+        if tip not in ("kisi", "kurum"):
+            tip = "kurum" if (len(kimlik) == 10 or any(w in ad.upper() for w in ("LTD", "A.Ş", "AŞ", "KOOP", "BELEDİYE", "ŞTİ", "SAN.", "TİC."))) else "kisi"
+        return {
+            "tip": tip, "ad": ad, "kimlik": kimlik,
+            "adres": str(t.get("adres") or "").strip(),
+            "il": str(t.get("il") or "").strip(),
+            "ilce": str(t.get("ilce") or "").strip(),
+        }
+
+    kalemler = []
+    for k in (ham.get("kalemler") or []):
+        if not isinstance(k, dict):
+            continue
+        taraf = str(k.get("taraf") or "davaci").strip().lower()
+        if taraf not in ("davaci", "davali", "hazine"):
+            taraf = "davaci"
+        kod = str(k.get("tur_kodu") or "7172").strip()
+        if kod not in ILAM_KALEM_KODLARI:
+            kod = "7172"
+        ad = str(k.get("ad") or ILAM_KALEM_KODLARI[kod][0]).strip()
+        try:
+            tutar_ham = str(k.get("tutar") or 0).strip()
+            if "," in tutar_ham and "." in tutar_ham:
+                tutar_ham = tutar_ham.replace(".", "").replace(",", ".")
+            elif "," in tutar_ham:
+                tutar_ham = tutar_ham.replace(",", ".")
+            tutar = _yuvarla(max(0.0, float(tutar_ham)))
+        except ValueError:
+            tutar = 0.0
+        if tutar <= 0:
+            continue
+        ft = str(k.get("faiz_turu") or "yasal").strip().lower()
+        if ft not in ("yasal", "mevduat", "ticari_avans", "yok"):
+            ft = "yasal"
+        fb = tarih_tr(tarih_coz(k.get("faiz_baslangic"))) or ""
+        if not fb and kod in ("7188", "8709", "8732", "8960") and karar_tarihi and ft != "yok":
+            fb = karar_tarihi
+        kalemler.append({
+            "taraf": taraf, "tur_kodu": kod, "ad": ad, "tutar": tutar,
+            "brut_mu": bool(k.get("brut_mu")), "faiz_turu": ft,
+            "faiz_baslangic": fb, "aciklama": str(k.get("aciklama") or "").strip(),
+        })
+
+    kes = kesinlesme_kontrol(
+        dava_turu=dava_turu, mahkeme=mahkeme,
+        aciklama=" ".join([ozet_notlar, str(ham.get("kesinlesme_nedeni") or ""), " ".join(x["ad"] + " " + x["aciklama"] for x in kalemler)]),
+        kesinlesme_serhi_var=kes_serh, kesinlesme_tarihi=kes_tarih,
+        ai_gerektirir=bool(ham.get("kesinlesme_gerektirir")), ai_neden=str(ham.get("kesinlesme_nedeni") or ""),
+    )
+
+    return {
+        "mahkeme": mahkeme, "esas_no": esas_no, "karar_no": karar_no,
+        "karar_tarihi": karar_tarihi, "dava_tarihi": dava_tarihi, "dava_turu": dava_turu,
+        "kesinlesme_serhi_var": kes_serh, "kesinlesme_tarihi": kes_tarih, "kesinlesme": kes,
+        "davaci": _taraf_norm(ham.get("davaci")),
+        "davaci_vekilleri": _vekil_listesi_norm(ham.get("davaci_vekilleri")),
+        "davali": _taraf_norm(ham.get("davali")),
+        "davali_vekilleri": _vekil_listesi_norm(ham.get("davali_vekilleri")),
+        "kalemler": kalemler, "ozet_notlar": ozet_notlar,
+    }
+
+
+def pdf_metin_cikar(veri: bytes, dosya_adi: str = "") -> Tuple[str, List[Tuple[str, bytes]]]:
+    ext = Path(dosya_adi).suffix.lower()
+    metin = ""
+    gorseller: List[Tuple[str, bytes]] = []
+    if ext == ".pdf" or veri[:4] == b"%PDF":
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz
+            doc = fitz.open(stream=veri, filetype="pdf")
+            sayfalar = [doc[i].get_text("text") for i in range(min(len(doc), 15))]
+            metin = "\n".join(sayfalar).strip()
+            if len(metin) < 120:
+                for i in range(min(len(doc), 8)):
+                    pix = doc[i].get_pixmap(dpi=150)
+                    gorseller.append(("image/png", pix.tobytes("png")))
+            doc.close()
+        except Exception as e:
+            log.warning("PyMuPDF ilam okuma hatası: %s", e)
+            gorseller.append(("application/pdf", veri))
+    else:
+        mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+        gorseller.append((mime, veri))
+    return metin, gorseller
+
+
+def _ilam_metin_yedek(metin: str) -> Dict[str, Any]:
+    m_mah = re.search(r"([A-ZÇĞİÖŞÜ0-9.\s]{4,80}MAHKEMESİ)", metin)
+    m_esas = re.search(r"ESAS\s*NO\s*[:\-]?\s*(\d{4}\s*/\s*\d+)", metin, re.I)
+    m_karar = re.search(r"KARAR\s*NO\s*[:\-]?\s*(\d{4}\s*/\s*\d+)", metin, re.I)
+    m_kt = re.search(r"KARAR\s*TARİHİ\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{4})", metin, re.I)
+    m_dt = re.search(r"DAVA\s*TARİHİ\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{4})", metin, re.I)
+    m_tur = re.search(r"DAVA\s*[:\-]\s*([^\n]{3,100})", metin, re.I)
+    vekiller = re.findall(r"VEKİLİ\s*[:\-]\s*(?:Av\.?\s*)?([A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜa-zçğıöşü\s\.]{3,60})", metin)
+    dv_v = [{"ad_soyad": vekiller[0].strip(), "baro_sicil": "", "adres": ""}] if len(vekiller) >= 1 else []
+    dl_v = [{"ad_soyad": vekiller[1].strip(), "baro_sicil": "", "adres": ""}] if len(vekiller) >= 2 else []
+    k_txt = kesinlesme_kontrol(dava_turu=m_tur.group(1).strip() if m_tur else "", mahkeme=m_mah.group(1).strip() if m_mah else "", aciklama=metin[:8000])
+    return {
+        "mahkeme": m_mah.group(1).strip() if m_mah else "",
+        "esas_no": re.sub(r"\s+", "", m_esas.group(1)) if m_esas else "",
+        "karar_no": re.sub(r"\s+", "", m_karar.group(1)) if m_karar else "",
+        "karar_tarihi": m_kt.group(1).replace(".", "/") if m_kt else "",
+        "dava_tarihi": m_dt.group(1).replace(".", "/") if m_dt else "",
+        "dava_turu": m_tur.group(1).strip() if m_tur else "",
+        "kesinlesme_serhi_var": bool(re.search(r"kesinleşme\s+şerhi|kesinleşmiştir", metin, re.I)),
+        "kesinlesme_tarihi": "",
+        "kesinlesme_gerektirir": bool(k_txt["gerektirir"]),
+        "kesinlesme_nedeni": k_txt["neden"],
+        "davaci": {}, "davaci_vekilleri": dv_v,
+        "davali": {}, "davali_vekilleri": dl_v,
+        "kalemler": [],
+        "ozet_notlar": "Gemini anahtarı bulunamadığı için yalnızca temel başlık bilgileri metinden okundu; hüküm kalemlerini aşağıdan ekleyebilirsiniz.",
+    }
+
+
+def capraz_karsilastir(g: Dict[str, Any], q: Dict[str, Any]) -> Dict[str, Any]:
+    farklar: List[str] = []
+    norm = lambda s: re.sub(r"\s+", " ", str(s or "").strip().upper())
+    for alan, ad in [("esas_no", "Esas No"), ("karar_no", "Karar No"), ("karar_tarihi", "Karar Tarihi")]:
+        if norm(g.get(alan)) != norm(q.get(alan)) and (g.get(alan) or q.get(alan)):
+            farklar.append(f"{ad}: Gemini={g.get(alan) or '-'} | Qwen={q.get(alan) or '-'}")
+    gk = bool((g.get("kesinlesme") or {}).get("gerektirir"))
+    qk = bool((q.get("kesinlesme") or {}).get("gerektirir"))
+    if gk != qk:
+        farklar.append(f"Kesinleşme Şartı: Gemini={'Gerekli' if gk else 'Gerekmez'} | Qwen={'Gerekli' if qk else 'Gerekmez'}")
+    for tk, tad in [("davaci", "Davacı"), ("davali", "Davalı")]:
+        ga, qa = norm((g.get(tk) or {}).get("ad")), norm((q.get(tk) or {}).get("ad"))
+        if ga != qa and (ga or qa):
+            farklar.append(f"{tad}: Gemini={ga or '-'} | Qwen={qa or '-'}")
+    for vk, vad in [("davaci_vekilleri", "Davacı Vekili"), ("davali_vekilleri", "Davalı Vekili")]:
+        gv = ", ".join(norm(x.get("ad_soyad")) for x in (g.get(vk) or []))
+        qv = ", ".join(norm(x.get("ad_soyad")) for x in (q.get(vk) or []))
+        if gv != qv and (gv or qv):
+            farklar.append(f"{vad}: Gemini={gv or '-'} | Qwen={qv or '-'}")
+
+    gk_list = sorted(g.get("kalemler") or [], key=lambda x: (x.get("taraf", ""), x.get("tur_kodu", ""), round(float(x.get("tutar") or 0), 2)))
+    qk_list = sorted(q.get("kalemler") or [], key=lambda x: (x.get("taraf", ""), x.get("tur_kodu", ""), round(float(x.get("tutar") or 0), 2)))
+    if len(gk_list) != len(qk_list):
+        farklar.append(f"Kalem sayısı: Gemini={len(gk_list)} | Qwen={len(qk_list)}")
+    else:
+        for idx, (a, b) in enumerate(zip(gk_list, qk_list), start=1):
+            if a.get("taraf") != b.get("taraf") or abs(float(a.get("tutar", 0)) - float(b.get("tutar", 0))) > 0.01:
+                farklar.append(f"Kalem {idx} ({a.get('ad')}): Gemini={a.get('taraf')} {a.get('tutar')} TL | Qwen={b.get('taraf')} {b.get('tutar')} TL")
+            elif a.get("faiz_turu") != b.get("faiz_turu") or a.get("faiz_baslangic") != b.get("faiz_baslangic"):
+                farklar.append(f"Kalem {idx} ({a.get('ad')}) faiz: Gemini={a.get('faiz_turu')} {a.get('faiz_baslangic')} | Qwen={b.get('faiz_turu')} {b.get('faiz_baslangic')}")
+
+    if not farklar:
+        return {"durum": "mutabik", "rozet": "✅ Gemini ve Qwen tam mutabık", "farklar": []}
+    return {"durum": "farkli", "rozet": f"⚠️ Gemini ve Qwen arasında {len(farklar)} fark bulundu", "farklar": farklar}
+
+
+def qwen_capraz_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], str, str]:
+    if not qwen_ayar or not qwen_ayar.get("aktif") or not qwen_ayar.get("api_key"):
+        return None, "kapali", ""
+    if not metin or len(metin.strip()) < 40:
+        return None, "hata", "PDF metni çıkarılamadığı için metin tabanlı Qwen çapraz teyidi atlandı."
+    endpoint = str(qwen_ayar.get("endpoint") or "https://openrouter.ai/api/v1/chat/completions").strip()
+    model = str(qwen_ayar.get("model") or "qwen/qwen3-235b-a22b:free").strip()
+    api_key = str(qwen_ayar.get("api_key") or "").strip()
+    modeller = [model]
+    if "openrouter.ai" in endpoint and model == "qwen/qwen3-235b-a22b:free":
+        modeller.append("qwen/qwen-2.5-72b-instruct:free")
+
+    import requests
+    son_hata = ""
+    for m in modeller:
+        try:
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            if "openrouter.ai" in endpoint:
+                headers["HTTP-Referer"] = "https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/"
+                headers["X-Title"] = "UYAP-XML Kolay Icra Takip"
+            body = {
+                "model": m, "temperature": 0.0,
+                "messages": [
+                    {"role": "system", "content": ILAM_GEMINI_ISTEM},
+                    {"role": "user", "content": "MAHKEME KARARI METNİ:\n" + metin[:26000]},
+                ],
+            }
+            resp = requests.post(endpoint, headers=headers, json=body, timeout=60)
+            if resp.status_code == 200:
+                txt = resp.json()["choices"][0]["message"]["content"].strip()
+                fence = chr(96) * 3
+                txt = re.sub(r"^" + fence + r"(?:json)?\s*|\s*" + fence + r"$", "", txt)
+                m_json = re.search(r"\{[\s\S]*\}", txt)
+                if m_json:
+                    txt = m_json.group(0)
+                ham = json.loads(txt)
+                return ilam_sonuc_normalize(ham), f"qwen ({m})", ""
+            son_hata = f"HTTP {resp.status_code}"
+        except Exception as e:
+            son_hata = str(e)
+            log.warning("Qwen çapraz teyit hatası (%s): %s", m, e)
+    return None, "hata", f"Qwen çapraz teyidi tamamlanamadı ({son_hata})."
+
+
+def ilam_belge_oku(
+    veri: bytes,
+    dosya_adi: str,
+    gemini_anahtar: Optional[str] = None,
+    qwen_ayar: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    metin, gorseller = pdf_metin_cikar(veri, dosya_adi)
+    ham = None
+    kaynak = "metin_yedek"
+    if gemini_anahtar:
+        try:
+            import requests
+            parts: List[Dict[str, Any]] = [{"text": ILAM_GEMINI_ISTEM}]
+            if metin and len(metin) >= 120:
+                parts.append({"text": "MAHKEME KARARI METNİ:\n" + metin[:28000]})
+            else:
+                for mime, raw in gorseller:
+                    parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}})
+            for model in ("gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest"):
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_anahtar}"
+                resp = requests.post(
+                    url,
+                    json={"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}},
+                    timeout=60,
+                )
+                if resp.status_code == 200:
+                    txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    fence = chr(96) * 3
+                    txt = re.sub(r"^" + fence + r"(?:json)?\s*|\s*" + fence + r"$", "", txt)
+                    ham = json.loads(txt)
+                    kaynak = f"gemini ({model})"
+                    break
+        except Exception as e:
+            log.warning("Gemini ilam okuma hatası: %s", e)
+
+    if not isinstance(ham, dict):
+        ham = _ilam_metin_yedek(metin)
+    sonuc = ilam_sonuc_normalize(ham)
+    sonuc["okuma_kaynak"] = kaynak
+
+    q_sonuc, q_kaynak, q_hata = qwen_capraz_oku(metin, qwen_ayar)
+    if q_sonuc is not None:
+        teyit = capraz_karsilastir(sonuc, q_sonuc)
+        teyit["model"] = q_kaynak
+        sonuc["capraz_teyit"] = teyit
+    elif q_kaynak == "hata":
+        sonuc["capraz_teyit"] = {"durum": "hata", "rozet": "⚠️ Qwen çapraz teyidi yapılamadı", "farklar": [q_hata]}
+    else:
+        sonuc["capraz_teyit"] = {"durum": "kapali", "rozet": "", "farklar": []}
+
+    return sonuc
