@@ -234,7 +234,7 @@
         kurEl.value = String(d.doviz[state.para]).replace(".", ","); kurEl.dataset.tcmb = "1";
       }
     } catch (e) {}
-    try { renderEvraklar(); guncelleCanliOzet(); if (global.UYAP_ILAM) global.UYAP_ILAM.tcmbGuncelle(d); } catch (e) {}
+    try { renderEvraklar(); guncelleCanliOzet(); if (root.UYAP_ILAM) root.UYAP_ILAM.tcmbGuncelle(d); } catch (e) {}
   }
   async function tcmbHerAcilistaKontrol() {
     try { const k = JSON.parse(localStorage.getItem(LS_TCMB) || "null"); if (k) tcmbUygula(k, true); } catch (e) {}
@@ -966,7 +966,7 @@
         b0.tip = parsed.borclu.tip === "kurum" ? "kurum" : "kisi";
         ["ad","kimlik","mersis","adres","il","ilce"].forEach(function (k) { if (parsed.borclu[k]) b0[k] = parsed.borclu[k]; });
       }
-      if (global.UYAP_ILAM) global.UYAP_ILAM.sekmeDegisti(state.tur); if (global.UYAP_EK) global.UYAP_EK.sekmeDegisti(state.tur); if (global.UYAP_EK) global.UYAP_EK.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
+      if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan veya tereddütlü alanları mutlaka kontrol edin.</div>';
     } catch (err) {
       durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Belge okunamadı: ' + escHtml(err.message) + "</div>";
@@ -984,7 +984,7 @@
     const sonucEl = $("#sonucAlani"); sonucEl.innerHTML = "";
     let res;
     try {
-      res = (state.tur === "ilam" && global.UYAP_ILAM) ? global.UYAP_ILAM.xmlUret() : ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && global.UYAP_EK) ? global.UYAP_EK.xmlUret(state.tur) : xmlUret(formuTopla());
+      res = (state.tur === "ilam" && root.UYAP_ILAM) ? root.UYAP_ILAM.xmlUret() : ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) ? root.UYAP_EK.xmlUret(state.tur) : xmlUret(formuTopla());
     } catch (err) {
       sonucEl.innerHTML = '<div class="uyari-kutu kirmizi"><strong>Düzeltilmesi Gereken Hata:</strong> ' + escHtml(err.message) + "</div>";
       sonucEl.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1081,12 +1081,16 @@
     $("#takipTarihi").value = bugunStr();
     renderVekilRozet(); renderIbanSecici(); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
 
-    $$(".sekme-btn").forEach(function (btn) {
+    $$(".sekme-btn[data-tur]").forEach(function (btn) {
       btn.addEventListener("click", function () {
+        if (!btn.dataset.tur) return;
         state.tur = btn.dataset.tur;
-        $$(".sekme-btn").forEach(function (b) { b.classList.toggle("aktif", b === btn); });
-        $("#evrakEkleBtn").textContent = state.tur === "cek" ? "+ Ek Çek Ekle" : "+ Ek Bono / Senet Ekle";
-        $("#faizOrani").dataset.manuel = "";
+        $$(".sekme-btn[data-tur]").forEach(function (b) { b.classList.toggle("aktif", b === btn); });
+        const ekleBtn = $("#evrakEkleBtn");
+        if (ekleBtn) ekleBtn.textContent = state.tur === "cek" ? "+ Ek Çek Ekle" : "+ Ek Bono / Senet Ekle";
+        const fo = $("#faizOrani"); if (fo) fo.dataset.manuel = "";
+        try { if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); } catch (e) { console.warn("ilam sekme", e); }
+        try { if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); } catch (e) { console.warn("ek sekme", e); }
         renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       });
     });
@@ -1127,7 +1131,7 @@
         state.borclular.push(yeniBorclu("ciranta")); renderBorclular(); guncelleCanliOzet();
       }
     });
-    $("#belgeDosya").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) { if (state.tur === "ilam" && global.UYAP_ILAM) { global.UYAP_ILAM.belgeOku(e.target.files[0]); } else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && global.UYAP_EK) { global.UYAP_EK.belgeOku(state.tur, e.target.files[0]); } else { geminiBelgeOku(e.target.files[0]); } e.target.value = ""; } });
+    $("#belgeDosya").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) { if (state.tur === "ilam" && root.UYAP_ILAM) { root.UYAP_ILAM.belgeOku(e.target.files[0]); } else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) { root.UYAP_EK.belgeOku(state.tur, e.target.files[0]); } else { geminiBelgeOku(e.target.files[0]); } e.target.value = ""; } });
     const modal = $("#ayarlarModal");
     $("#ayarlarAcBtn").addEventListener("click", function () {
       const v = loadVekil();
@@ -1146,8 +1150,8 @@
       localStorage.setItem(LS_GEMINI, $("#ay_gemini").value.trim());
       renderVekilRozet(); renderEvraklar(); guncelleCanliOzet(); modal.style.display = "none";
     });
-    $("#xmlIndirBtn").addEventListener("click", function () { if (global.UYAP_EK && global.UYAP_EK.onizlemeAc) global.UYAP_EK.onizlemeAc(state.tur, false, function () { xmlSonucIsle(false); }); else xmlSonucIsle(false); });
-    $("#xmlPaylasBtn").addEventListener("click", function () { if (global.UYAP_EK && global.UYAP_EK.onizlemeAc) global.UYAP_EK.onizlemeAc(state.tur, true, function () { xmlSonucIsle(true); }); else xmlSonucIsle(true); });
+    $("#xmlIndirBtn").addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, false, function () { xmlSonucIsle(false); }); else xmlSonucIsle(false); });
+    $("#xmlPaylasBtn").addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, true, function () { xmlSonucIsle(true); }); else xmlSonucIsle(true); });
     kurulumArayuzuHazirla();
     tcmbHerAcilistaKontrol();
     if ("serviceWorker" in navigator) {
@@ -1165,7 +1169,7 @@
       }).catch(function () {});
     }
   }
-  global.UYAP_BRIDGE = {
+  root.UYAP_BRIDGE = {
     getTur: function () { return state.tur; },
     formuTopla: formuTopla,
     loadVekil: loadVekil,

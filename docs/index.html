@@ -73,6 +73,7 @@ header .alt{font-size:11px;opacity:.9}
 .alt-bar .btn-ana{flex:1;padding:13px;font-size:15.5px}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:40;display:none;align-items:center;justify-content:center;padding:14px}
 .modal{background:var(--kart);border-radius:16px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:16px}
+.dosya-gizli{position:absolute!important;width:1px!important;height:1px!important;opacity:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;padding:0;margin:-1px}
 .kamera-etiket{display:flex;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--ana2);border-radius:11px;padding:12px;background:#fdf8f0;color:var(--ana);font-weight:700;cursor:pointer;text-align:center;min-height:48px}
 .kart h2{flex-wrap:wrap}
 .kucuk{font-size:12px;color:var(--soluk)}
@@ -89,7 +90,7 @@ header .alt{font-size:11px;opacity:.9}
 <header>
   <div>
     <h1>UYAP-XML Kolay İcra Takip</h1>
-    <div class="alt">Bono, Çek &amp; İlam • 2026 UYAP Şeması • Mobil PWA v4</div>
+    <div class="alt">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · Mobil PWA v6</div>
   </div>
   <div class="baslik-sag">
     <button type="button" class="btn-kur" id="telefonaKurBtn" hidden>📲 Telefona Kur</button>
@@ -116,10 +117,10 @@ header .alt{font-size:11px;opacity:.9}
       <button type="button" class="sekme-btn" data-tur="nafaka">👨‍👩‍👧 Nafaka / ADM</button>
       <button type="button" class="sekme-btn" data-tur="genel">📄 Genel Haciz (7)</button>
     </div>
-    <label class="kamera-etiket">
+    <label class="kamera-etiket" for="belgeDosya">
       <span>Fotoğraf Çek veya PDF Yükle (Opsiyonel)</span>
-      <input type="file" id="belgeDosya" accept="image/*,application/pdf" capture="environment" style="display:none">
     </label>
+    <input type="file" id="belgeDosya" accept="application/pdf,image/*" class="dosya-gizli" aria-label="Fotoğraf Çek veya PDF Yükle">
     <div id="ocrDurum"></div>
 
     <div class="izgara2" id="paraKurSatir" style="margin-top:10px">
@@ -188,6 +189,8 @@ header .alt{font-size:11px;opacity:.9}
     <div id="m_ilam_karsi_kutu" class="uyari-kutu sari" style="display:none;margin-top:8px"></div>
     <div id="m_ilam_hazine_kutu" class="uyari-kutu bilgi" style="display:none;margin-top:8px"></div>
   </div>
+
+  <div id="ekTakiplerHost"></div>
 
   <div class="kart" id="evrakKart">
     <h2>2. Evrak Bilgileri <button type="button" class="btn-mini" id="evrakEkleBtn">+ Ek Bono / Senet Ekle</button></h2>
@@ -329,8 +332,8 @@ header .alt{font-size:11px;opacity:.9}
     </div>
   </div>
 </div>
-<script src="./app.js"></script>
-<script src="./ilam.js"></script>
-<script src="./ek_takipler.js"></script>
+<script src="./app.js?v=6"></script>
+<script src="./ilam.js?v=6"></script>
+<script src="./ek_takipler.js?v=6"></script>
 </body>
 </html>

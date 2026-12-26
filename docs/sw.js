@@ -1,33 +1,33 @@
-const CACHE = 'uyap-xml-pwa-v5';
-const ASSETS = ['./', './index.html', './app.js', './ilam.js', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'uyap-xml-pwa-v6';
+const ASSETS = ['./', './index.html', './app.js?v=6', './ilam.js?v=6', './ek_takipler.js?v=6', './manifest.json', './icon-192.png', './icon-512.png', './tcmb_guncel.json'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(ASSETS.map(a => c.add(a).catch(() => {})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
+// HTML / JS / CSS / JSON: ÖNCE AĞ (tarayıcı HTTP önbelleği de atlanır), yalnızca çevrimdışıyken önbellek.
+// Böylece yeni index.html ile eski app.js asla karışmaz.
+function agOnce(req) {
+  return fetch(req, { cache: 'no-store' }).then(res => {
+    if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+    return res;
+  }).catch(() => caches.match(req).then(hit => hit || caches.match(req, { ignoreSearch: true })).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)));
+}
+
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
-  if (url.pathname.endsWith('/tcmb_guncel.json')) {
-    // TCMB verisi asla eski önbellekten verilmez: önce ağ, yalnızca çevrimdışıysa önbellek
-    e.respondWith(
-      fetch(url.origin + url.pathname, { cache: 'no-store' }).then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put('./tcmb_guncel.json', copy));
-        return res;
-      }).catch(() => caches.match('./tcmb_guncel.json'))
-    );
-    return;
-  }
+  const p = url.pathname;
+  const belge = e.request.mode === 'navigate' || /\.(html|js|css|json)$/.test(p) || p.endsWith('/');
+  if (belge) { e.respondWith(agOnce(e.request)); return; }
   e.respondWith(
     fetch(e.request).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
+      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
       return res;
     }).catch(() => caches.match(e.request))
   );
