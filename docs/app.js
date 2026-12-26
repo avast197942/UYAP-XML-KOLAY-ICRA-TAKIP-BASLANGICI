@@ -966,7 +966,7 @@
         b0.tip = parsed.borclu.tip === "kurum" ? "kurum" : "kisi";
         ["ad","kimlik","mersis","adres","il","ilce"].forEach(function (k) { if (parsed.borclu[k]) b0[k] = parsed.borclu[k]; });
       }
-      if (global.UYAP_ILAM) global.UYAP_ILAM.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
+      if (global.UYAP_ILAM) global.UYAP_ILAM.sekmeDegisti(state.tur); if (global.UYAP_EK) global.UYAP_EK.sekmeDegisti(state.tur); if (global.UYAP_EK) global.UYAP_EK.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan veya tereddütlü alanları mutlaka kontrol edin.</div>';
     } catch (err) {
       durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Belge okunamadı: ' + escHtml(err.message) + "</div>";
@@ -984,7 +984,7 @@
     const sonucEl = $("#sonucAlani"); sonucEl.innerHTML = "";
     let res;
     try {
-      res = (state.tur === "ilam" && global.UYAP_ILAM) ? global.UYAP_ILAM.xmlUret() : xmlUret(formuTopla());
+      res = (state.tur === "ilam" && global.UYAP_ILAM) ? global.UYAP_ILAM.xmlUret() : ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && global.UYAP_EK) ? global.UYAP_EK.xmlUret(state.tur) : xmlUret(formuTopla());
     } catch (err) {
       sonucEl.innerHTML = '<div class="uyari-kutu kirmizi"><strong>Düzeltilmesi Gereken Hata:</strong> ' + escHtml(err.message) + "</div>";
       sonucEl.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1127,7 +1127,7 @@
         state.borclular.push(yeniBorclu("ciranta")); renderBorclular(); guncelleCanliOzet();
       }
     });
-    $("#belgeDosya").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) { if (state.tur === "ilam" && global.UYAP_ILAM) { global.UYAP_ILAM.belgeOku(e.target.files[0]); } else { geminiBelgeOku(e.target.files[0]); } e.target.value = ""; } });
+    $("#belgeDosya").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) { if (state.tur === "ilam" && global.UYAP_ILAM) { global.UYAP_ILAM.belgeOku(e.target.files[0]); } else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && global.UYAP_EK) { global.UYAP_EK.belgeOku(state.tur, e.target.files[0]); } else { geminiBelgeOku(e.target.files[0]); } e.target.value = ""; } });
     const modal = $("#ayarlarModal");
     $("#ayarlarAcBtn").addEventListener("click", function () {
       const v = loadVekil();
@@ -1146,8 +1146,8 @@
       localStorage.setItem(LS_GEMINI, $("#ay_gemini").value.trim());
       renderVekilRozet(); renderEvraklar(); guncelleCanliOzet(); modal.style.display = "none";
     });
-    $("#xmlIndirBtn").addEventListener("click", function () { xmlSonucIsle(false); });
-    $("#xmlPaylasBtn").addEventListener("click", function () { xmlSonucIsle(true); });
+    $("#xmlIndirBtn").addEventListener("click", function () { if (global.UYAP_EK && global.UYAP_EK.onizlemeAc) global.UYAP_EK.onizlemeAc(state.tur, false, function () { xmlSonucIsle(false); }); else xmlSonucIsle(false); });
+    $("#xmlPaylasBtn").addEventListener("click", function () { if (global.UYAP_EK && global.UYAP_EK.onizlemeAc) global.UYAP_EK.onizlemeAc(state.tur, true, function () { xmlSonucIsle(true); }); else xmlSonucIsle(true); });
     kurulumArayuzuHazirla();
     tcmbHerAcilistaKontrol();
     if ("serviceWorker" in navigator) {
@@ -1167,6 +1167,7 @@
   }
   global.UYAP_BRIDGE = {
     getTur: function () { return state.tur; },
+    formuTopla: formuTopla,
     loadVekil: loadVekil,
     alacakliTopla: function () { return { tip: $("#al_tip").value, ad: $("#al_ad").value.trim(), kimlik: $("#al_kimlik").value.trim(), adres: $("#al_adres").value.trim(), il: $("#al_il").value.trim(), ilce: $("#al_ilce").value.trim(), iban: $("#al_iban").value.trim() }; },
     borclularTopla: function () { return state.borclular.map(function (b) { return { tip: b.tip || "kisi", ad: (b.ad || "").trim(), kimlik: (b.kimlik || "").trim(), adres: (b.adres || "").trim(), il: (b.il || "").trim(), ilce: (b.ilce || "").trim() }; }); },

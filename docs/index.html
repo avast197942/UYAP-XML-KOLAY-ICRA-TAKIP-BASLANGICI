@@ -112,6 +112,9 @@ header .alt{font-size:11px;opacity:.9}
       <button type="button" class="sekme-btn" data-tur="cek">Çek</button>
       <button type="button" class="sekme-btn" data-tur="adi">Adi Senet</button>
       <button type="button" class="sekme-btn" data-tur="ilam">⚖️ İlam</button>
+      <button type="button" class="sekme-btn" data-tur="kira">🏠 Kira &amp; Tahliye</button>
+      <button type="button" class="sekme-btn" data-tur="nafaka">👨‍👩‍👧 Nafaka / ADM</button>
+      <button type="button" class="sekme-btn" data-tur="genel">📄 Genel Haciz (7)</button>
     </div>
     <label class="kamera-etiket">
       <span>Fotoğraf Çek veya PDF Yükle (Opsiyonel)</span>
@@ -312,7 +315,22 @@ header .alt{font-size:11px;opacity:.9}
   </div>
 </div>
 
+
+<div class="modal-bg" id="mobOnizlemeModal">
+  <div class="modal">
+    <h2 style="margin-top:0;color:var(--ana)">👁️ Takip Talebi Önizleme &amp; Kontrol</h2>
+    <div id="mobOnizlemeIcerik"></div>
+    <div id="mobOnizlemeKirmiziWrap" style="display:none;margin:10px 0;padding:8px;background:#fdecea;border:1px solid #b42318;border-radius:8px;font-size:13px">
+      <label><input type="checkbox" id="mobOnizlemeKirmiziChk"> Kırmızı hukuki uyarıları okudum, sorumluluk bende olarak XML üret.</label>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button type="button" class="btn btn-ikincil" id="mobOnizlemeKapatBtn" style="flex:1">✏️ Düzenlemeye Dön</button>
+      <button type="button" class="btn btn-ana" id="mobOnizlemeOnaylaBtn" style="flex:1">✅ Onayla &amp; XML İndir</button>
+    </div>
+  </div>
+</div>
 <script src="./app.js"></script>
 <script src="./ilam.js"></script>
+<script src="./ek_takipler.js"></script>
 </body>
 </html>

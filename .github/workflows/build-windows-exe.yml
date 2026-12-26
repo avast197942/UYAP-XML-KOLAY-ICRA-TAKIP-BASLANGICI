@@ -9,6 +9,7 @@ on:
       - "uyap_web.py"
       - "uyap_xml_uretici.py"
       - "uyap_ilam_motor.py"
+      - "uyap_ek_takipler.py"
       - "requirements.txt"
     tags:
       - "v*"
@@ -39,7 +40,7 @@ jobs:
 
       - name: Build single-file Windows EXE
         run: |
-          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici --hidden-import uyap_ilam_motor uyap_web.py
+          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici --hidden-import uyap_ilam_motor --hidden-import uyap_ek_takipler uyap_web.py
 
       - name: Smoke-test EXE on Windows (port 8766, no browser)
         shell: pwsh

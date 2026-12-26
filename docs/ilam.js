@@ -376,7 +376,7 @@
 
   // ==================== GEMINI + OPSİYONEL QWEN OKUMA ====================
   const ILAM_ISTEM = 'Sen bir Türk icra hukuku uzmanısın. Ekteki mahkeme kararını (ilam) incele ve YALNIZCA geçerli JSON döndür (ekstra metin/markdown yazma). ' +
-    'Kurallar: 1) Tahmin yapma. 2) Aile/kişiler hukuku, taşınmazın aynı, gemi, menfi tespit, menfi tespitten dönüşen istirdat, tenfiz/tanıma, ceza mahkumiyeti eklentisi, Sayıştay ise kesinlesme_gerektirir=true. ' +
+    'Kurallar: 1) ASLA tahmin/yorum yapma; okunamayan veya tereddütlü her alanı boş bırakıp okunamayan_alanlar ([{alan,etiket,neden}]) ve tereddut_sorulari ([soru]) dizilerine ekle. 2) Aile/kişiler hukuku, taşınmazın aynı, gemi, menfi tespit, menfi tespitten dönüşen istirdat, tenfiz/tanıma, ceza mahkumiyeti eklentisi, Sayıştay ise kesinlesme_gerektirir=true. ' +
     '3) davaci_vekilleri ve davali_vekilleri dizilerini eksiksiz çıkar (ad_soyad, baro_sicil, adres). 4) Her kalemde taraf="davaci"|"davali"|"hazine", tur_kodu (7172/8719/6664/8723/9220/8721/9984/12800/12032/7188/8709/8732), ad, tutar (noktalı sayı), brut_mu, faiz_turu ("mevduat"|"yasal"|"ticari_avans"|"yok"), faiz_baslangic ("GG/AA/YYYY"), aciklama. ' +
     'JSON şeması: {"mahkeme":"","esas_no":"","karar_no":"","karar_tarihi":"","dava_tarihi":"","dava_turu":"","kesinlesme_serhi_var":false,"kesinlesme_tarihi":"","kesinlesme_gerektirir":false,"kesinlesme_nedeni":"","davaci":{"tip":"kisi|kurum","ad":"","kimlik":"","adres":"","il":"","ilce":""},"davaci_vekilleri":[{"ad_soyad":"","baro_sicil":"","adres":""}],"davali":{"tip":"kisi|kurum","ad":"","kimlik":"","adres":"","il":"","ilce":""},"davali_vekilleri":[{"ad_soyad":"","baro_sicil":"","adres":""}],"kalemler":[],"ozet_notlar":""}';
 
