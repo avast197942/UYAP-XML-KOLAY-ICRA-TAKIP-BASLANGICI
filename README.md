@@ -2,44 +2,53 @@
 
 **Her hakkı saklıdır. Av. Mehmet ÜNVER tarafından geliştirilmiştir.**
 
-## Program hakkında
+---
 
-Bu program; senet ve çek bilgilerinin girilmesi ve diğer hususların (faiz hesabı, komisyon, döviz kuru, harca esas değer vb.) daha kolay ve pratik olarak yapılabilmesi amacıyla yazılmıştır. Bono, çek veya senet PDF/fotoğrafı yüklendiğinde okunabilen alanlar otomatik doldurulur; tereddütlü veya okunamayan alanlar işaretlenerek elle kontrol edilmesi istenir. Sonunda UYAP toplu icra takip açılışında kullanılabilen XML dosyası tek tıkla oluşturulur.
+## 📱 Cep Telefonundan Kullan (Mobil Web / PWA — Kurulumsuz & Ücretsiz)
+
+👉 **[UYAP-XML Mobil Uygulamasını Aç (GitHub Pages)](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/)**
+
+- **%100 Cihazda Çalışır (Gizlilik Öncelikli):** Müvekkil bilgileri, TC/VKN, IBAN ve üretilen XML dosyaları hiçbir sunucuya gönderilmez; her şey yalnızca kendi telefonunuzda işlenir.
+- **Telefonunuzun Ana Ekranına Uygulama Gibi Ekleyin:**
+  - **iPhone (Safari):** Linki Safari'de açın → alttaki **Paylaş** (kare-ok) simgesine dokunun → **Ana Ekrana Ekle**.
+  - **Android (Chrome):** Linki Chrome'da açın → sağ üst **⋮** menüsüne dokunun → **Ana ekrana ekle / Uygulamayı yükle**.
+
+---
+
+## 💻 Windows İçin Tek Tık Kurulumsuz `.exe` İndir (Python Gerekmez)
+
+👉 **[UYAP-XML-Kolay-Icra-Takip.exe İndir (v1.0.0 Release)](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.0.0/UYAP-XML-Kolay-Icra-Takip.exe)**
+
+- Python veya ek paket kurmadan doğrudan çift tıklayıp kullanabilirsiniz; tarayıcıda otomatik olarak `http://127.0.0.1:8765/` açılır.
+- **Windows SmartScreen Uyarısı:** İlk çalıştırmada Windows "Bilgisayarınız korundu" uyarısı gösterebilir (uygulama ücretsiz/açık kaynak olduğu için ücretli kod imzası içermez). **Ek bilgi → Yine de çalıştır** diyerek güvenle açabilirsiniz.
+- İlk açılışta **Diğer / Vekil Gir** alanından kendi vekil bilgilerinizi girip **Bu Vekili Kaydet** düğmesine basarsanız, bilgiler yalnızca kendi bilgisayarınızda `.exe` dosyasının yanındaki `vekil_ayarlari.json` dosyasına kaydedilir.
+
+---
+
+## Program Hakkında
+
+Bu program; bono ve çek icra takiplerinde faiz hesabı, çek tazminatı, komisyon, banka yasal sorumluluk bedeli, döviz kuru ve harca esas değer hesaplamalarının pratik ve hatasız yapılması ve 2026 UYAP şemasına uygun toplu icra takip XML dosyası üretilmesi amacıyla geliştirilmiştir.
 
 Başlıca özellikler:
 
-- PDF veya fotoğraftan bono/çek/senet bilgilerini okuma (isteğe bağlı ücretsiz Gemini API anahtarı ile)
-- Tek takipte bir veya birden fazla **bono (çoklu bono)** ve **çek (tekli/çoklu çek)**
-- Çek takibinde **%10 Çek Tazminatı (6102 s. TTK m. 783/3)**, **%0,3 Çek Komisyonu (TTK m. 818/1-k)**, bankanın ödediği kısmi tutarın düşülmesi (2026 TCMB sınırı: 16.350 TL), ibraz tarihinden itibaren faiz ve Yargıtay 12. HD uyarınca cirantalara çek tazminatı yansıtılmaması
-- TL, EUR ve USD takipler; TCMB faiz oranları ve döviz kuru
-- Ciro ile devredilen senetler için **Lehdar / Hamil** seçimi ve **ciranta** ekleme
-- Çekte **Banka Yasal Bedeli & Karşılıksız Kalan Miktar** bölümü: bankadan yasal sorumluluk bedeli alınıp alınmadığı seçilir (TCMB yıllık tutarı, 2026 için 16.350 TL, TCMB'nin resmi listesinden otomatik güncellenir); ödenen tutar veya karşılıksız kalan miktardan biri girilince diğeri otomatik hesaplanır
-- Alacaklı IBAN alanı ve kayıtlı IBAN listesi
-- Kurum taraflarında vergi no / MERSİS tutarlılık kontrolü ve MERSİS'teki tam unvan uyarısı
+- PDF veya fotoğraftan bono/çek/vekaletname okuma (isteğe bağlı ücretsiz Gemini API anahtarı ile)
+- Tek takipte tekli veya çoklu **Bono** ve **Çek** (TL, EUR, USD)
+- **Çek takibinde:**
+  - **%10 Çek Tazminatı (6102 s. TTK m. 783/3)** — Yargıtay 12. HD (*E. 2022/8302, K. 2023/1095*) gereği ciranta eklendiğinde XML'de `7176` kalemi yalnızca keşideciye bağlanır
+  - **%0,3 Çek Komisyonu (TTK m. 818/1-k & m. 725)**
+  - **Banka Yasal Bedeli & Karşılıksız Kalan Miktar** bölümü (2026 TCMB limiti: 16.350 TL, ödenen / karşılıksız kalan çift yönlü hesap)
+  - İbraz tarihinden itibaren işlemiş faiz ve 5941 s. Çek K. Geçici m. 3/5 ileri tarihli çek uyarısı
+- Ciro ile devredilen senetler için **Lehdar / Hamil** seçimi ve **"Başka ciranta var mı?"** alanı
+- Alacaklı IBAN (MOD-97 doğrulamalı) ve kayıtlı IBAN listesi
+- TC Kimlik (11 hane), VKN (10 hane), MERSİS (16 hane) doğrulama ve tek tık **MERSİS Tam Açılım** yardımcısı
 
-## Kurulum (Windows)
+## Kaynak Koddan Kurulum (Geliştiriciler İçin)
 
-1. [Python](https://www.python.org/downloads/) 3.10 veya üstünü kurun. Kurulumda **Add python.exe to PATH** seçeneğini işaretleyin.
-2. Bu depoyu indirin: GitHub sayfasında **Code → Download ZIP**, sonra ZIP'i bir klasöre çıkarın.
-3. Klasörde komut istemi açıp gerekli paketleri kurun:
-
-   ```
-   pip install -r requirements.txt
-   ```
-
-4. Vekil bilgilerinizi tanımlayın: `vekil_ayarlari.example.json` dosyasını kopyalayıp adını `vekil_ayarlari.json` yapın ve kendi bilgilerinizi yazın. İsterseniz program içindeki **Diğer** seçeneğiyle vekil girip **Bu vekili kaydet** düğmesine de basabilirsiniz.
-5. (İsteğe bağlı) Belge görüntülerinin otomatik okunması için ücretsiz bir `GEMINI_API_KEY` tanımlayın. Anahtar yoksa program PDF metninden okuma yapar ve alanları kontrol için işaretler.
-6. `uyap_xml_baslat.bat` dosyasına çift tıklayın. Tarayıcıda `http://127.0.0.1:8765` açılır.
+1. [Python](https://www.python.org/downloads/) 3.10+ kurun (**Add python.exe to PATH** işaretli).
+2. Depoyu indirin ve paketleri kurun: `pip install -r requirements.txt`
+3. `uyap_xml_baslat.bat` dosyasına çift tıklayın (`http://127.0.0.1:8765`).
 
 Ayrıntılı anlatım için `KURULUM_VE_KULLANIM.txt` dosyasına bakın.
-
-## Kullanım
-
-1. Belgeyi sürükleyip bırakın veya **Belge yoksa elle doldurmak için tıklayın** seçeneğini kullanın. Birden fazla bono için birden çok PDF seçebilirsiniz.
-2. Vekili seçin, senet bilgilerini ve tarafları kontrol edin. Sarı alanlar tereddütlü, kırmızı alanlar okunamamış demektir.
-3. Senet ciro edilmişse **Alacaklı Sıfatı** olarak **Hamil** seçin ve hamil bilgilerini elle girin. Başka cirantalar varsa borçlular bölümünde **Evet** seçip cirantaları elle girin.
-4. **UYAP XML Oluştur ve Kaydet** düğmesine basın. XML `cikti` klasörüne kaydedilir ve indirilir.
-5. XML'i UYAP toplu icra takip açma ekranından yükleyin ve bilgileri kontrol edin.
 
 ## Lisans
 

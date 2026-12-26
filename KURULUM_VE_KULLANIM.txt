@@ -1,10 +1,24 @@
 UYAP-XML KOLAY İCRA TAKİP BAŞLANGICI
 Her hakkı saklıdır. Av. Mehmet ÜNVER tarafından geliştirilmiştir.
 
-Bu program; senet ve çek bilgilerinin girilmesi ve diğer hususların (faiz hesabı,
-komisyon, döviz kuru, harca esas değer vb.) daha kolay ve pratik olarak
-yapılabilmesi amacı ile yazılmıştır.
+============================================================
+HIZLI KULLANIM SEÇENEKLERİ (EN KOLAY YOLLAR)
+============================================================
+A) CEP TELEFONUNDAN KULLAN (MOBİL WEB / PWA — KURULUMSUZ):
+   Adres: https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/
+   - Tüm veriler yalnızca telefonunuzda işlenir, sunucuya gitmez.
+   - iPhone (Safari): Paylaş -> Ana Ekrana Ekle
+   - Android (Chrome): Sağ üst menü (⋮) -> Ana ekrana ekle / Uygulamayı yükle
 
+B) WINDOWS TEK TIK KURULUMSUZ .EXE (PYTHON GEREKMEZ):
+   İndirme: https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.0.0/UYAP-XML-Kolay-Icra-Takip.exe
+   - Çift tıklayın; tarayıcıda http://127.0.0.1:8765 otomatik açılır.
+   - Windows SmartScreen uyarısı çıkarsa: "Ek bilgi" -> "Yine de çalıştır".
+   - İlk açılışta vekil bilgilerinizi girip "Bu Vekili Kaydet" düğmesine basın.
+
+============================================================
+KAYNAK KODDAN KURULUM (İSTEĞE BAĞLI)
+============================================================
 ------------------------------------------------------------
 1. GITHUB'DAN İNDİRME
 ------------------------------------------------------------

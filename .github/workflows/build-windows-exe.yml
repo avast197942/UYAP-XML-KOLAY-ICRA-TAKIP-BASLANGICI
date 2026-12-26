@@ -1,0 +1,83 @@
+name: Build & Publish Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build single-file Windows EXE
+        run: |
+          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici uyap_web.py
+
+      - name: Smoke-test EXE on Windows (port 8766, no browser)
+        shell: pwsh
+        run: |
+          $testDir = Join-Path $env:TEMP "uyap-exe-test"
+          New-Item -ItemType Directory -Force -Path $testDir | Out-Null
+          Copy-Item "dist\UYAP-XML-Kolay-Icra-Takip.exe" (Join-Path $testDir "UYAP-XML-Kolay-Icra-Takip.exe")
+          $env:UYAP_PORT = "8766"
+          $env:UYAP_NO_BROWSER = "1"
+          $proc = Start-Process -FilePath (Join-Path $testDir "UYAP-XML-Kolay-Icra-Takip.exe") -WorkingDirectory $testDir -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8766/" -UseBasicParsing -TimeoutSec 3
+                if ($resp.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+            }
+            if (-not $ready) { throw "EXE did not respond with HTTP 200 on port 8766" }
+            Write-Host "GET / HTTP 200 OK (length=$($resp.RawContentLength))"
+
+            $payload = @{
+              vekil_secim = "4"
+              vekil_diger = @{ adsoyad = "TEST AVUKAT"; tc = "10000000146"; buro = "AV. TEST"; adres = "ORNEK NO:1"; il = "ANTALYA"; ilce = "ALANYA" }
+              takip_tarihi = "26/12/2026"
+              senet = @{ tur = "cek"; para = "TL"; tutar = "500000"; tanzim = "01/11/2026"; ibraz_tarihi = "10/11/2026"; cek_no = "12345"; banka_adi = "ZIRAAT"; odeme_turu = "kismi"; karsiliksiz_kalan = "300000" }
+              alacakli = @{ tip = "kisi"; ad = "ALACAKLI DENEME"; kimlik = "10000000214"; adres = "ORNEK NO:2"; il = "ANTALYA"; ilce = "ALANYA" }
+              borclular = @(@{ tip = "kisi"; borclu_rolu = "kesideci"; ad = "BORCLU DENEME"; kimlik = "10000000382"; adres = "ORNEK NO:3"; il = "ANTALYA"; ilce = "ALANYA" })
+            } | ConvertTo-Json -Depth 6
+            $xmlResp = Invoke-RestMethod -Uri "http://127.0.0.1:8766/api/xml" -Method Post -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payload))
+            if (-not $xmlResp.ok -or -not ($xmlResp.xml -match "<exchangeData>")) {
+              throw "POST /api/xml failed: $($xmlResp | ConvertTo-Json -Compress)"
+            }
+            Write-Host "POST /api/xml OK: file=$($xmlResp.dosya_adi), xml_len=$($xmlResp.xml.Length)"
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Remove-Item -Recurse -Force $testDir -ErrorAction SilentlyContinue
+          }
+
+      - name: Publish GitHub Release v1.0.0 with EXE asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v1.0.0"
+          $exe = "dist\UYAP-XML-Kolay-Icra-Takip.exe"
+          $exists = gh release view $tag 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe --clobber
+          } else {
+            gh release create $tag $exe --title "v1.0.0 — Mobil Web (PWA) + Kurulumsuz Windows .exe" --notes "Python kurmadan tek tıkla çalışan Windows .exe paketi ve cep telefonu için Mobil Web / PWA sürümü. Tüm veriler yalnızca kendi cihazınızda işlenir."
+          }

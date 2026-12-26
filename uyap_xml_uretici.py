@@ -26,15 +26,18 @@ from pathlib import Path
 import shutil
 import sys
 
+# ==================== UYGULAMA KLASÖRÜ (FROZEN UYUMLU) ====================
+APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+
 # ==================== LOGGING ====================
-Path("logs").mkdir(exist_ok=True)
-Path("yedekler").mkdir(exist_ok=True)
+(APP_DIR / "logs").mkdir(exist_ok=True)
+(APP_DIR / "yedekler").mkdir(exist_ok=True)
 
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.FileHandler('logs/uyap_xml.log', encoding='utf-8'),
+        logging.FileHandler(APP_DIR / 'logs' / 'uyap_xml.log', encoding='utf-8'),
         logging.StreamHandler(sys.stdout)
     ]
 )
@@ -71,7 +74,7 @@ BANKA_CEK_SORUMLULUK_2026 = 16350.0
 # Bankanın Sorumlu Olduğu Tutar" (TCMB > Mevzuat > Ödeme Sistemleri > Tebliğler sayfasından bağlanır).
 TCMB_CEK_LISTE_SAYFA = "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Main+Menu/Banka+Hakkinda/Mevzuat/Odeme+Sistemleri/Teblig/Karsiliksiz+Cek+Yapragi+Icin+Bankanin+Sorumlu+Oldugu+Tutarr/"
 TCMB_CEK_LISTE_YEDEK_PDF = "https://www.tcmb.gov.tr/wps/wcm/connect/f04e05db-705c-49ce-a48b-862def9aac7e/5941_liste_2026.pdf?MOD=AJPERES"
-TCMB_CEK_CACHE = Path(__file__).resolve().parent / "logs" / "tcmb_cek_sorumluluk_cache.json"
+TCMB_CEK_CACHE = APP_DIR / "logs" / "tcmb_cek_sorumluluk_cache.json"
 TCMB_CEK_CACHE_GUN = 7
 # Doğrulanmış yedek satırlar: (yürürlük GG.AA.YYYY, tutar TL, RG)
 TCMB_CEK_YEDEK_SATIRLAR = [
@@ -83,7 +86,7 @@ TCMB_CEK_YEDEK_SATIRLAR = [
 # Vekil bilgileri kişisel veridir; kod içine yazılmaz.
 # Programın bulunduğu klasördeki vekil_ayarlari.json dosyasından okunur.
 # Örnek dosya: vekil_ayarlari.example.json (kopyalayıp vekil_ayarlari.json adıyla kaydedin).
-VEKIL_AYAR_DOSYASI = Path(__file__).resolve().parent / "vekil_ayarlari.json"
+VEKIL_AYAR_DOSYASI = APP_DIR / "vekil_ayarlari.json"
 
 
 def vekilleri_yukle() -> Dict[str, Dict[str, str]]:
@@ -138,7 +141,7 @@ TCMB_FAIZ_YEDEK_SATIRLAR = [
 ]
 TCMB_FAIZ_URL_TR = "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Main+Menu/Temel+Faaliyetler/Para+Politikasi/Reeskont+ve+Avans+Faiz+Oranlari"
 TCMB_FAIZ_URL_EN = "https://www.tcmb.gov.tr/wps/wcm/connect/EN/TCMB+EN/Main+Menu/Core+Functions/Monetary+Policy/Rediscount+and+Advance+Interest+Rates"
-TCMB_FAIZ_CACHE = Path(__file__).resolve().parent / "logs" / "tcmb_faiz_cache.json"
+TCMB_FAIZ_CACHE = APP_DIR / "logs" / "tcmb_faiz_cache.json"
 
 # Geriye dönük uyumluluk için (canlı hesap başarısız olursa son çare)
 VARSAYILAN_REESKONT_FAIZ = 39.75

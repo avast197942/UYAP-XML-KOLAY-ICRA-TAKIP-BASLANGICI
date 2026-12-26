@@ -23,9 +23,10 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 os.chdir(BASE)
-sys.path.insert(0, str(BASE))
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(BASE))
 
 import requests  # noqa: E402
 import uyap_xml_uretici as U  # noqa: E402
@@ -36,7 +37,7 @@ except ImportError:  # eski ad
     import fitz  # noqa: E402
 
 HOST = "127.0.0.1"
-PORT = int(os.environ.get("UYAP_WEB_PORT", "8765"))
+PORT = int(os.environ.get("UYAP_PORT") or os.environ.get("UYAP_WEB_PORT") or "8765")
 CIKTI = BASE / "cikti"
 MAX_BOYUT = 30 * 1024 * 1024
 MAX_SAYFA = 2
@@ -1237,6 +1238,31 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/kur":
                 para = (q.get("para") or ["EUR"])[0].upper()
                 return self._gonder(200, kur_bilgisi(para, tarih_normalize((q.get("takip") or [""])[0])))
+            if u.path == "/api/vekil-kaydet":
+                v = json.loads(self._govde().decode("utf-8") or "{}")
+                adsoyad = _metin(v.get("adsoyad"))
+                if not adsoyad:
+                    raise ValueError("Vekil ad soyad girin")
+                p = adsoyad.split()
+                tc = re.sub(r"\D", "", _metin(v.get("tc")))
+                if tc and not tc_gecerli(tc):
+                    raise ValueError("Vekil TC kimlik numarası geçersiz")
+                il = _buyuk(v.get("il") or "ANTALYA")
+                ilce = _buyuk(v.get("ilce") or "")
+                il_kodu = str(il_kodu_bul(il) or "")
+                ilce_kodu = "3" if (il == "ANTALYA" and ilce == "ALANYA") else ""
+                anahtar = U.vekil_kaydet({
+                    "ad": _buyuk(p[0]),
+                    "soyad": _buyuk(" ".join(p[1:])),
+                    "tc": tc,
+                    "buro": _buyuk(v.get("buro") or adsoyad),
+                    "adres": _metin(v.get("adres")),
+                    "il": il, "ilce": ilce,
+                    "il_kodu": il_kodu, "ilce_kodu": ilce_kodu,
+                })
+                U.VEKILLER = U.vekilleri_yukle()
+                vekiller = [{"secim": k, "ad": f"Av. {x['ad'].capitalize()} {x['soyad']}"} for k, x in U.VEKILLER.items()]
+                return self._gonder(200, {"ok": True, "secim": anahtar, "vekiller": vekiller})
             if u.path == "/api/ibanlar":
                 return self._gonder(200, {"ok": True, "liste": kayitli_ibanlar()})
             if u.path == "/api/kapat":
@@ -1299,15 +1325,21 @@ def _port_acik_mi():
         return s.connect_ex((HOST, PORT)) == 0
 
 
+def _tarayici_acilsin_mi():
+    if "--no-browser" in sys.argv:
+        return False
+    return str(os.environ.get("UYAP_NO_BROWSER", "")).strip().lower() not in ("1", "true", "yes", "evet")
+
+
 def main():
     url = f"http://{HOST}:{PORT}/"
     if _port_acik_mi():
-        if "--no-browser" not in sys.argv:
+        if _tarayici_acilsin_mi():
             webbrowser.open(url)
         return
     sunucu = ThreadingHTTPServer((HOST, PORT), Istek)
     log.info("UYAP web başladı: %s", url)
-    if "--no-browser" not in sys.argv:
+    if _tarayici_acilsin_mi():
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         sunucu.serve_forever()
@@ -1464,7 +1496,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
           <div class="alan"><label>Büro Adı</label><input id="dv_buro"></div>
           <div class="alan genis"><label>Adres</label><input id="dv_adres"></div>
           <div class="alan"><label>İl</label><input id="dv_il" value="ANTALYA"></div>
-          <div class="alan"><label>İlçe</label><input id="dv_ilce" value="ALANYA"></div>
+          <div class="alan"><label>İlçe</label><input id="dv_ilce" value=""></div><div class="alan" style="align-self:end"><button type="button" class="btn ikincil" id="vekil_kaydet_btn" onclick="vekilKaydet()">Bu Vekili Kaydet</button></div>
         </div>
       </div>
 
@@ -1607,12 +1639,20 @@ async function baslangic(){
     $("#takip").value = j.bugun;
     if(j.cek_banka_limiti && j.cek_banka_limiti.tutar){ cekBankaLimitiAyarla(j.cek_banka_limiti); }
     const v=$("#vekiller"); v.innerHTML="";
-    const liste = [{secim:"2",ad:"Av. Mehmet ÜNVER"}].concat(j.vekiller.filter(x=>x.secim!=="2")).concat([{secim:"4",ad:"Diğer"}]);
-    liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim==="2"){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
+    const liste = (j.vekiller || []).concat([{secim:"4",ad:"Diğer / Vekil Gir"}]);
+    const varsayilan = liste[0].secim;
+    liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===varsayilan){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
+    $("#digerVekil").style.display = (varsayilan==="4")?"grid":"none";
     v.querySelectorAll("input").forEach(i=>i.onchange=()=>{ v.querySelectorAll("label").forEach(l=>l.classList.toggle("secili", l.querySelector("input").checked)); $("#digerVekil").style.display = (vekilSecim()==="4")?"grid":"none"; });
   }catch(e){ $("#faizRozet").textContent="Sunucuya ulaşılamadı"; }
 }
-function vekilSecim(){ const s=document.querySelector("input[name=vekil]:checked"); return s?s.value:"2"; }
+function vekilSecim(){ const s=document.querySelector("input[name=vekil]:checked"); return s?s.value:"4"; }
+async function vekilKaydet(){
+  const r = await fetch("/api/vekil-kaydet",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({adsoyad:$("#dv_adsoyad").value,tc:$("#dv_tc").value,buro:$("#dv_buro").value,adres:$("#dv_adres").value,il:$("#dv_il").value,ilce:$("#dv_ilce").value})});
+  const j = await r.json();
+  if(!j.ok){ alert(j.hata||"Kaydedilemedi"); return; }
+  location.reload();
+}
 
 const birak=$("#birak"), dosya=$("#dosya");
 birak.onclick=()=>dosya.click();

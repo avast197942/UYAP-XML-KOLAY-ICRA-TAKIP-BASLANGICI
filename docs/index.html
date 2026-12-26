@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#8a4b2a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<title>UYAP-XML Kolay İcra Takip (Mobil)</title>
+<style>
+:root{--bg:#f7f3ec;--kart:#fffdf9;--cizgi:#e6dccb;--yazi:#2b2620;--soluk:#7a6f60;--ana:#8a4b2a;--ana2:#a85d36;
+--yesil:#1f7a4d;--yesilb:#e6f4ec;--sari:#9a6b00;--sarib:#fff4d1;--saric:#e0b040;--kirmizi:#b42318;--kirmizib:#fdecea;--kirmizic:#e58a80;--bilgib:#eef4fb;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--yazi);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;padding-bottom:92px}
+header{position:sticky;top:0;z-index:20;background:var(--ana);color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+header h1{margin:0;font-size:16px;line-height:1.25}
+header .alt{font-size:11px;opacity:.9}
+.kap{max-width:780px;margin:0 auto;padding:12px}
+.gizlilik{background:var(--yesilb);color:var(--yesil);border:1px solid #b8dfc8;border-radius:10px;padding:8px 12px;font-size:12.5px;margin-bottom:12px}
+.kart{background:var(--kart);border:1px solid var(--cizgi);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.kart h2{margin:0 0 10px;font-size:15px;color:var(--ana);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sekmeler{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.sekme-btn{border:1.5px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:10px;padding:10px 6px;font-weight:600;font-size:14px;cursor:pointer}
+.sekme-btn.aktif{background:var(--ana);color:#fff;border-color:var(--ana)}
+.izgara2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:560px){.izgara2{grid-template-columns:1fr}}
+.alan{display:flex;flex-direction:column;gap:4px}
+.alan label{font-size:12px;font-weight:600;color:var(--soluk)}
+.alan input,.alan select{width:100%;padding:10px;border:1.5px solid var(--cizgi);border-radius:9px;font-size:15px;background:#fff;color:var(--yazi)}
+.alan input:focus,.alan select:focus{outline:none;border-color:var(--ana)}
+.satir-btn{display:flex;gap:6px}
+.satir-btn input{flex:1}
+.alt-kart{background:#faf7f1;border:1px solid var(--cizgi);border-radius:11px;padding:11px;margin-bottom:10px}
+.alt-baslik{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13.5px;margin-bottom:8px;color:var(--ana)}
+.cek-limit-kutu{margin-top:10px;background:#fff;border:1.5px dashed var(--saric);border-radius:10px;padding:10px}
+.cek-limit-baslik{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:13px}
+.mini-etiket{background:var(--sarib);color:var(--sari);padding:2px 8px;border-radius:99px;font-size:11.5px;font-weight:600}
+.secenek-satir{display:flex;flex-direction:column;gap:6px}
+.hap{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid var(--cizgi);border-radius:9px;background:#fff;font-size:13.5px;cursor:pointer}
+.hap.aktif{border-color:var(--ana);background:#fdf3e7;font-weight:600}
+.btn{border:none;border-radius:10px;padding:11px 14px;font-weight:700;font-size:14.5px;cursor:pointer}
+.btn-ana{background:var(--ana);color:#fff}
+.btn-ikincil{background:#efe7da;color:var(--yazi)}
+.btn-mini{border:1px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn-mini.kirmizi{color:var(--kirmizi);border-color:var(--kirmizic);background:var(--kirmizib)}
+.rozet{display:inline-block;padding:4px 9px;border-radius:99px;font-size:12px;font-weight:600}
+.rozet.ok{background:var(--yesilb);color:var(--yesil)}
+.rozet.uyari{background:var(--sarib);color:var(--sari)}
+.uyari-kutu{border-radius:10px;padding:9px 11px;font-size:13px;margin-top:8px;line-height:1.4}
+.uyari-kutu.ok{background:var(--yesilb);color:var(--yesil);border:1px solid #b8dfc8}
+.uyari-kutu.sari{background:var(--sarib);color:var(--sari);border:1px solid var(--saric)}
+.uyari-kutu.kirmizi{background:var(--kirmizib);color:var(--kirmizi);border:1px solid var(--kirmizic)}
+.uyari-kutu.bilgi{background:var(--bilgib);color:#1d4ed8;border:1px solid #bfdbfe}
+.ozet-satir{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--cizgi);font-size:14px}
+.ozet-satir.toplam{border-bottom:none;font-size:16px;color:var(--ana);padding-top:8px}
+.alt-bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,253,249,.96);backdrop-filter:blur(8px);border-top:1px solid var(--cizgi);padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:25}
+.alt-bar-ic{max-width:780px;margin:0 auto;display:flex;gap:8px}
+.alt-bar .btn-ana{flex:1;padding:13px;font-size:15.5px}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:40;display:none;align-items:center;justify-content:center;padding:14px}
+.modal{background:var(--kart);border-radius:16px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:16px}
+.kamera-etiket{display:flex;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--ana2);border-radius:11px;padding:12px;background:#fdf8f0;color:var(--ana);font-weight:700;cursor:pointer;text-align:center}
+.kucuk{font-size:12px;color:var(--soluk)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>UYAP-XML Kolay İcra Takip</h1>
+    <div class="alt">Bono &amp; Çek • 2026 UYAP Şeması • Mobil PWA</div>
+  </div>
+  <button type="button" class="btn-mini" id="ayarlarAcBtn">Ayarlar / Vekil</button>
+</header>
+
+<div class="kap">
+  <div class="gizlilik">
+    <strong>%100 Cihazda Çalışır:</strong> Müvekkil, TC/VKN, IBAN ve XML verileri hiçbir sunucuya gönderilmez; tamamen telefonunuzda işlenir.
+  </div>
+
+  <div style="margin-bottom:10px" id="vekilOzet"></div>
+
+  <div class="kart">
+    <h2>1. Evrak Türü ve Kamera / PDF (Opsiyonel)</h2>
+    <div class="sekmeler">
+      <button type="button" class="sekme-btn aktif" data-tur="bono">Bono</button>
+      <button type="button" class="sekme-btn" data-tur="cek">Çek</button>
+      <button type="button" class="sekme-btn" data-tur="adi">Adi Senet</button>
+    </div>
+    <label class="kamera-etiket">
+      <span>Fotoğraf Çek veya PDF Yükle (Opsiyonel)</span>
+      <input type="file" id="belgeDosya" accept="image/*,application/pdf" capture="environment" style="display:none">
+    </label>
+    <div id="ocrDurum"></div>
+
+    <div class="izgara2" style="margin-top:10px">
+      <div class="alan">
+        <label>Para Birimi</label>
+        <select id="paraBirimi">
+          <option value="TL">TL - Türk Lirası</option>
+          <option value="EUR">EUR - Euro</option>
+          <option value="USD">USD - ABD Doları</option>
+          <option value="GBP">GBP - İngiliz Sterlini</option>
+        </select>
+      </div>
+      <div class="alan">
+        <label>Takip Tarihi (GG/AA/YYYY)</label>
+        <input type="text" id="takipTarihi" inputmode="numeric" placeholder="GG/AA/YYYY">
+      </div>
+      <div class="alan">
+        <label>Yıllık Faiz Oranı (%)</label>
+        <input type="text" id="faizOrani" inputmode="decimal">
+      </div>
+      <div class="alan" id="kurAlani" style="display:none">
+        <label>TCMB Döviz Kuru (TL) *</label>
+        <input type="text" id="dovizKuru" inputmode="decimal" placeholder="Örn: 38,4500">
+      </div>
+    </div>
+    <div class="kucuk" id="faizBilgi" style="margin-top:6px"></div>
+  </div>
+
+  <div class="kart">
+    <h2>2. Evrak Bilgileri <button type="button" class="btn-mini" id="evrakEkleBtn">+ Ek Bono / Senet Ekle</button></h2>
+    <div id="evrakListesi"></div>
+  </div>
+
+  <div class="kart">
+    <h2>3. Alacaklı Bilgileri</h2>
+    <div class="secenek-satir" style="flex-direction:row;margin-bottom:10px">
+      <label class="hap" style="flex:1"><input type="radio" name="al_sifat" value="lehdar" checked> Lehdar</label>
+      <label class="hap" style="flex:1"><input type="radio" name="al_sifat" value="hamil"> Hamil (Ciro ile)</label>
+    </div>
+    <div class="izgara2">
+      <div class="alan">
+        <label>Alacaklı Türü</label>
+        <select id="al_tip">
+          <option value="kisi">Gerçek Kişi (TC)</option>
+          <option value="kurum">Şirket / Kurum (VKN + MERSİS)</option>
+        </select>
+      </div>
+      <div class="alan">
+        <label id="al_kimlik_lbl">TC Kimlik (11 Hane) *</label>
+        <input type="text" id="al_kimlik" inputmode="numeric" maxlength="11">
+      </div>
+    </div>
+    <div class="alan" style="margin-top:8px">
+      <label id="al_ad_lbl">Ad Soyad *</label>
+      <div class="satir-btn">
+        <input type="text" id="al_ad" placeholder="Alacaklı Ad Soyad veya Tam Ünvan">
+        <button type="button" class="btn-mini al-kurum-alan" id="al_acilim_btn" style="display:none">Tam Açılım</button>
+      </div>
+    </div>
+    <div class="izgara2 al-kurum-alan" style="display:none;margin-top:8px">
+      <div class="alan"><label>MERSİS No (16 Hane)</label><input type="text" id="al_mersis" inputmode="numeric" maxlength="16"></div>
+      <div class="alan"><label>Vergi Dairesi</label><input type="text" id="al_vd"></div>
+    </div>
+    <div class="izgara2" style="margin-top:8px">
+      <div class="alan"><label>İl</label><input type="text" id="al_il" placeholder="Örn: ANTALYA"></div>
+      <div class="alan"><label>İlçe</label><input type="text" id="al_ilce" placeholder="Örn: ALANYA"></div>
+    </div>
+    <div class="alan" style="margin-top:8px"><label>Adres</label><input type="text" id="al_adres" placeholder="Mahalle, Cadde, No..."></div>
+    <div class="alan" style="margin-top:8px">
+      <label>Alacaklı IBAN (TR... 26 Hane)</label>
+      <select id="al_iban_kayitli" style="margin-bottom:6px"></select>
+      <div class="satir-btn">
+        <input type="text" id="al_iban" placeholder="TR00 0000 0000 0000 0000 0000 00" maxlength="32">
+        <button type="button" class="btn-mini" id="al_iban_kaydet">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="kart">
+    <h2>4. Borçlular <button type="button" class="btn-mini" id="borcluEkleBtn">+ Borçlu Ekle</button></h2>
+    <label class="hap" style="margin-bottom:8px">
+      <input type="checkbox" id="baskaCirantaChk"> Bonoda / çekte başka ciranta var mı?
+    </label>
+    <div id="baskaCirantaUyari" class="uyari-kutu sari" style="display:none">
+      Ciranta bilgilerini aşağıdaki borçlu kartından "Ciranta" rolüyle eksiksiz girin.
+    </div>
+    <div id="cirantaTazminatUyari" class="uyari-kutu kirmizi" style="display:none">
+      <strong>Yargıtay 12. HD (E. 2022/8302, K. 2023/1095):</strong> %10 çek tazminatından yalnızca keşideci sorumludur, cirantalar sorumlu tutulamaz. XML'de 7176 (Çek Tazminatı) kalemi otomatik olarak yalnızca keşideciye bağlanacaktır.
+    </div>
+    <div id="borcluListesi" style="margin-top:8px"></div>
+  </div>
+
+  <div class="kart">
+    <h2>5. Canlı Hesap Özeti</h2>
+    <div id="canliOzet"></div>
+    <div id="sonucAlani"></div>
+  </div>
+
+  <div class="kucuk" style="text-align:center;padding:8px 0">
+    Copyright (c) 2026 Av. Mehmet ÜNVER. Her hakkı saklıdır. • Ücretsiz &amp; Açık Kaynak
+  </div>
+</div>
+
+<div class="alt-bar">
+  <div class="alt-bar-ic">
+    <button type="button" class="btn btn-ana" id="xmlIndirBtn">UYAP XML Oluştur ve İndir</button>
+  </div>
+</div>
+
+<div class="modal-bg" id="ayarlarModal">
+  <div class="modal">
+    <h2 style="margin-top:0;color:var(--ana)">Ayarlar (Yalnızca Bu Cihazda Saklanır)</h2>
+    <div class="alan"><label>Vekil Ad Soyad *</label><input type="text" id="vk_adsoyad" placeholder="Ad Soyad"></div>
+    <div class="izgara2" style="margin-top:8px">
+      <div class="alan"><label>Vekil TC Kimlik (11 Hane) *</label><input type="text" id="vk_tc" inputmode="numeric" maxlength="11"></div>
+      <div class="alan"><label>Hukuk Bürosu Adı</label><input type="text" id="vk_buro" placeholder="Av. Ad Soyad"></div>
+      <div class="alan"><label>İl</label><input type="text" id="vk_il" placeholder="ANTALYA"></div>
+      <div class="alan"><label>İlçe</label><input type="text" id="vk_ilce" placeholder="ALANYA"></div>
+    </div>
+    <div class="alan" style="margin-top:8px"><label>Büro Adresi</label><input type="text" id="vk_adres"></div>
+    <hr style="border:none;border-top:1px solid var(--cizgi);margin:12px 0">
+    <div class="alan">
+      <label>Banka Çek Yasal Sorumluluk Limiti (TL) — 2026: 16350</label>
+      <input type="text" id="ay_cek_limit" inputmode="decimal">
+    </div>
+    <div class="alan" style="margin-top:8px">
+      <label>Google Gemini API Anahtarı (Opsiyonel — Yalnızca Kamera OCR İçin)</label>
+      <input type="password" id="ay_gemini" placeholder="İsteğe bağlı — boş bırakılabilir">
+      <span class="kucuk">Anahtar yalnızca tarayıcınızın localStorage alanında saklanır.</span>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button type="button" class="btn btn-ana" id="ayarlarKaydetBtn" style="flex:1">Kaydet</button>
+      <button type="button" class="btn btn-ikincil" id="ayarlarKapatBtn">Kapat</button>
+    </div>
+  </div>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>
