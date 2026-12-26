@@ -1,0 +1,2199 @@
+# -*- coding: utf-8 -*-
+"""
+UYAP e-İcra XML Üretici - PDF Öncelikli Yerel Web Uygulaması
+=============================================================
+PDF / JPG / PNG / WEBP senedi yükle -> sistem okunabilen alanları doldurur ->
+tereddütlü / okunamayan alanlar SARI / KIRMIZI uyarıyla gösterilir (ASLA tahmin yapılmaz)
+-> tek tıkla UYAP XML.
+
+Çalıştırma:  python uyap_web.py        (tarayıcıda http://127.0.0.1:8765 açılır)
+Yalnızca 127.0.0.1 dinler; dışarıya açılmaz. Ücretli servis kullanmaz.
+"""
+import base64
+import json
+import logging
+import os
+import re
+import sys
+import threading
+import time
+import webbrowser
+from datetime import datetime, timedelta
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs, unquote
+
+BASE = Path(__file__).resolve().parent
+os.chdir(BASE)
+sys.path.insert(0, str(BASE))
+
+import requests  # noqa: E402
+import uyap_xml_uretici as U  # noqa: E402
+
+try:
+    import pymupdf as fitz  # noqa: E402
+except ImportError:  # eski ad
+    import fitz  # noqa: E402
+
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("UYAP_WEB_PORT", "8765"))
+CIKTI = BASE / "cikti"
+MAX_BOYUT = 30 * 1024 * 1024
+MAX_SAYFA = 2
+GEMINI_MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]
+
+(BASE / "logs").mkdir(exist_ok=True)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    handlers=[logging.FileHandler(BASE / "logs" / "uyap_web.log", encoding="utf-8")],
+)
+log = logging.getLogger("uyap_web")
+
+IZINLI_UZANTI = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+SENET_ALANLARI = ["tur", "tutar", "para", "vade", "tanzim", "tanzim_yeri"]
+TARAF_ALANLARI = ["tip", "ad", "kimlik", "adres", "vergi_dairesi", "mersis", "il", "ilce", "iban"]
+
+
+# =====================================================================
+#  ANAHTAR (asla yazdırılmaz / loglanmaz)
+# =====================================================================
+def _gemini_anahtari():
+    k = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if k:
+        return k
+    for p in (BASE / ".env", Path.home() / "kaya" / "futbol" / ".env"):
+        try:
+            if p.exists():
+                for satir in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    m = re.match(r"^\s*(?:export\s+)?GEMINI_API_KEY\s*=\s*(.+?)\s*$", satir)
+                    if m:
+                        v = m.group(1).strip().strip('"').strip("'")
+                        if v:
+                            return v
+        except Exception:
+            pass
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as hk:
+                v, _ = winreg.QueryValueEx(hk, "GEMINI_API_KEY")
+                if v and str(v).strip():
+                    return str(v).strip()
+        except Exception:
+            pass
+    return ""
+
+
+# =====================================================================
+#  DOĞRULAMA
+# =====================================================================
+def tc_gecerli(tc: str) -> bool:
+    if not re.fullmatch(r"\d{11}", tc or "") or tc[0] == "0":
+        return False
+    d = [int(c) for c in tc]
+    d10 = ((d[0] + d[2] + d[4] + d[6] + d[8]) * 7 - (d[1] + d[3] + d[5] + d[7])) % 10
+    d11 = sum(d[:10]) % 10
+    return d10 == d[9] and d11 == d[10]
+
+
+def vkn_gecerli(v: str) -> bool:
+    """10 haneli VKN kontrol basamağı (GİB algoritması)"""
+    if not re.fullmatch(r"\d{10}", v or ""):
+        return False
+    d = [int(c) for c in v]
+    toplam = 0
+    for i in range(9):
+        tmp = (d[i] + (9 - i)) % 10
+        if tmp == 0:
+            katki = 0
+        else:
+            katki = (tmp * (2 ** (9 - i))) % 9
+            if katki == 0:
+                katki = 9
+        toplam += katki
+    return (10 - (toplam % 10)) % 10 == d[9]
+
+
+def tarih_normalize(s: str):
+    s = (s or "").strip()
+    m = re.fullmatch(r"(\d{1,2})[./\-\s](\d{1,2})[./\-\s](\d{4})", s)
+    if m:
+        g, a, y = m.groups()
+    else:
+        m2 = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)
+        if not m2:
+            return None
+        y, a, g = m2.groups()
+    try:
+        dt = datetime(int(y), int(a), int(g))
+    except ValueError:
+        return None
+    return dt.strftime("%d/%m/%Y")
+
+
+def tutar_normalize(v):
+    """'25.000,00 TL' / '25000.00' / 25000 -> float veya None"""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v) if v > 0 else None
+    s = str(v).strip()
+    s = re.sub(r"(?i)(tl|try|eur|usd|gbp|₺|€|\$|£|euro|dolar)", "", s)
+    s = re.sub(r"\s+", "", s)
+    if not s or not re.fullmatch(r"[\d.,]+", s):
+        return None
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        parca = s.split(",")
+        if len(parca) == 2 and len(parca[1]) in (1, 2):
+            s = s.replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "." in s:
+        parca = s.split(".")
+        if len(parca) > 2 or (len(parca) == 2 and len(parca[1]) == 3):
+            s = s.replace(".", "")
+    try:
+        f = float(s)
+    except ValueError:
+        return None
+    return f if f > 0 else None
+
+
+def _alan(deger=None, durum="okunamadi", neden=""):
+    return {"deger": deger, "durum": durum, "neden": neden}
+
+
+def _metin(v):
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def _ham_alan(x):
+    if isinstance(x, dict) and ("deger" in x or "durum" in x):
+        durum = str(x.get("durum") or "").strip().lower()
+        if durum not in ("kesin", "supheli", "okunamadi"):
+            durum = "supheli" if _metin(x.get("deger")) else "okunamadi"
+        return _alan(x.get("deger"), durum, _metin(x.get("neden")))
+    if x is None or _metin(x) == "":
+        return _alan(None, "okunamadi", "Belgede bulunamadı")
+    return _alan(x, "supheli", "Okuma kesinliği bildirilmedi, kontrol edin")
+
+
+BELIRSIZ_ISARET = re.compile(r"[*?]|…|\.{3}|[xX_]{3,}|okunam|silik|belirsiz", re.I)
+
+
+def dogrula_alan(ad, a, taraf_tip=None):
+    """Deterministik güvenlik ağı: 'kesin' denen alan doğrulamadan geçmezse düşürülür."""
+    deger = a.get("deger")
+    durum = a.get("durum", "okunamadi")
+    neden = a.get("neden", "")
+    s = _metin(deger)
+
+    if durum != "okunamadi" and (s == "" or s.lower() in ("null", "none", "-", "yok")):
+        return _alan(None, "okunamadi", neden or "Belgede bulunamadı")
+    if durum == "okunamadi":
+        ipucu = f" (kısmen görülen: {s})" if s and s.lower() not in ("null", "none") else ""
+        return _alan(None, "okunamadi", (neden or "Okunamadı") + ipucu)
+
+    if BELIRSIZ_ISARET.search(s):
+        if ad in ("kimlik", "mersis"):
+            return _alan(None, "okunamadi", "Numara eksik veya kısmen kapalı; belgeden bakıp elle girin")
+        return _alan(s, "supheli", "Değer eksik veya kısmen kapalı; belgeden kontrol edin")
+
+    def dusur(yeni_neden):
+        return _alan(s, "supheli", yeni_neden)
+
+    if ad == "tur":
+        t = s.lower().replace("ç", "c").replace("â", "a")
+        esle = {"bono": "bono", "cek": "cek", "adi": "adi", "adi senet": "adi", "senet": "adi"}
+        if t in esle:
+            return _alan(esle[t], durum, neden)
+        return dusur("Senet türü anlaşılamadı (bono/çek/adi olmalı)")
+
+    if ad == "para":
+        p = s.upper().replace("₺", "TL").replace("TRY", "TL").replace("EURO", "EUR").replace("€", "EUR")
+        p = p.replace("DOLAR", "USD").replace("$", "USD").replace("STERLİN", "GBP").replace("STERLIN", "GBP")
+        if p in U.PARA_BIRIMLERI:
+            return _alan(p, durum, neden)
+        return dusur("Para birimi anlaşılamadı (TL/EUR/USD/GBP)")
+
+    if ad == "tutar":
+        f = tutar_normalize(deger)
+        if f is None:
+            return dusur("Tutar sayı olarak okunamadı")
+        return _alan(f, durum, neden)
+
+    if ad in ("vade", "tanzim"):
+        t = tarih_normalize(s)
+        if not t:
+            return dusur("Tarih GG/AA/YYYY biçiminde değil veya geçersiz")
+        return _alan(t, durum, neden)
+
+    if ad == "tip":
+        t = s.lower().replace("ş", "s").replace("ı", "i")
+        if t in ("kisi", "gercek", "gercek kisi", "sahis"):
+            return _alan("kisi", durum, neden)
+        if t in ("kurum", "tuzel", "tuzel kisi", "sirket", "firma"):
+            return _alan("kurum", durum, neden)
+        return dusur("Kişi mi kurum mu anlaşılamadı")
+
+    if ad == "kimlik":
+        rakam = re.sub(r"\s", "", s)
+        if not rakam.isdigit():
+            return _alan(None, "okunamadi", "Kimlik numarasında rakam dışı / okunamayan karakter var; elle girin")
+        if len(rakam) == 11:
+            if taraf_tip == "kurum":
+                return _alan(rakam, "supheli", "Kurum için 11 haneli numara okundu (VKN 10 hane olmalı)")
+            if not tc_gecerli(rakam):
+                return dusur("TC kimlik no kontrol basamağı tutmuyor; rakam yanlış okunmuş olabilir")
+            return _alan(rakam, durum, neden)
+        if len(rakam) == 10:
+            if taraf_tip == "kisi":
+                return _alan(rakam, "supheli", "Kişi için 10 haneli numara okundu (TC 11 hane olmalı)")
+            if not vkn_gecerli(rakam):
+                return _alan(rakam, "supheli", "Vergi no kontrol basamağı tutmuyor; kontrol edin")
+            return _alan(rakam, durum, neden)
+        return _alan(None, "okunamadi", f"Kimlik numarası eksik okundu ({len(rakam)} hane; TC 11, VKN 10 hane olmalı); elle girin")
+
+    if ad == "mersis":
+        rakam = re.sub(r"\D", "", s)
+        if len(rakam) != 16:
+            return dusur("MERSİS 16 haneli olmalı")
+        return _alan(rakam, durum, neden)
+
+    if ad == "iban":
+        ok, n, neden = iban_gecerli(s)
+        if not ok:
+            return _alan(n or s, "supheli", "IBAN okunamadı/hatalı: " + neden)
+        return _alan(n, durum, neden)
+
+    if ad == "ad":
+        if len(s) < 3:
+            return dusur("Ad çok kısa, kontrol edin")
+        return _alan(s, durum, neden)
+
+    return _alan(s, durum, neden)
+
+
+def bos_taraf():
+    return {k: _alan(None, "okunamadi", "Belgede bulunamadı") for k in TARAF_ALANLARI}
+
+
+def sonuc_dogrula(ham):
+    ham = ham if isinstance(ham, dict) else {}
+    senet_h = ham.get("senet") if isinstance(ham.get("senet"), dict) else {}
+    senet = {k: dogrula_alan(k, _ham_alan(senet_h.get(k))) for k in SENET_ALANLARI}
+
+    def taraf_isle(th):
+        th = th if isinstance(th, dict) else {}
+        t = {k: _ham_alan(th.get(k)) for k in TARAF_ALANLARI}
+        tip_a = dogrula_alan("tip", t["tip"])
+        tip = tip_a["deger"] if tip_a["durum"] != "okunamadi" else None
+        kim = re.sub(r"\D", "", _metin(t["kimlik"].get("deger")))
+        if tip is None:
+            if len(kim) == 11:
+                tip_a, tip = _alan("kisi", "supheli", "Kişi/kurum belgede açık değil; TC uzunluğuna göre kişi varsayıldı"), "kisi"
+            elif len(kim) == 10:
+                tip_a, tip = _alan("kurum", "supheli", "Kişi/kurum belgede açık değil; VKN uzunluğuna göre kurum varsayıldı"), "kurum"
+            else:
+                ad_s = _metin(t["ad"].get("deger")).upper()
+                if re.search(r"(LTD|A\.Ş|ŞTİ|STI|ANONİM|LİMİTED|TİC|SAN\.|KOOP|BANK|ŞİRKET)", ad_s):
+                    tip_a, tip = _alan("kurum", "supheli", "Unvandan kurum olduğu anlaşıldı; kontrol edin"), "kurum"
+                elif ad_s:
+                    tip_a, tip = _alan("kisi", "supheli", "Kişi/kurum belgede açık değil; kontrol edin"), "kisi"
+        t["tip"] = tip_a
+        for k in TARAF_ALANLARI:
+            if k != "tip":
+                t[k] = dogrula_alan(k, t[k], tip)
+        if tip == "kisi":
+            for k in ("vergi_dairesi", "mersis"):
+                if t[k]["durum"] == "okunamadi":
+                    t[k] = _alan(None, "gerekmez", "")
+        # Kurumda vergi no yoksa/okunamadıysa ve MERSİS geçerliyse VKN = MERSİS'in 2.-11. hanesi (sarı, kontrol edin)
+        mer0 = re.sub(r"\D", "", _metin(t["mersis"].get("deger")))
+        if tip == "kurum" and t["kimlik"]["durum"] == "okunamadi" and len(mer0) == 16 and mer0.startswith("0") and vkn_gecerli(mer0[1:11]):
+            t["kimlik"] = _alan(mer0[1:11], "supheli", "Vergi no belgede net okunamadı; MERSİS numarasından alındı. Kontrol edin")
+        # MERSİS = 0 + VKN(10) + 5 hane. VKN ile uyuşmuyorsa VKN'yi MERSİS'ten düzelt ama kesin sayma.
+        mer = re.sub(r"\D", "", _metin(t["mersis"].get("deger")))
+        if tip == "kurum" and len(mer) == 16 and mer.startswith("0"):
+            mvkn = mer[1:11]
+            kvkn = re.sub(r"\D", "", _metin(t["kimlik"].get("deger")))
+            if kvkn != mvkn and vkn_gecerli(mvkn):
+                t["kimlik"] = _alan(mvkn, "supheli",
+                                    f"Vergi no MERSİS ile uyuşmuyor (okunan: {kvkn or 'yok'}); MERSİS'e göre {mvkn} olmalı. Kontrol edin")
+            elif kvkn == mvkn and t["kimlik"]["durum"] == "supheli" and vkn_gecerli(mvkn) and "MERSİS numarasından alındı" not in (t["kimlik"].get("neden") or ""):
+                t["kimlik"] = _alan(mvkn, "kesin" if t["mersis"]["durum"] == "kesin" else "supheli",
+                                    "MERSİS numarası ile doğrulandı" if t["mersis"]["durum"] == "kesin" else "Kontrol edin")
+        return t
+
+    alacakli = taraf_isle(ham.get("alacakli"))
+    if True:
+        _taraflar = [("Alacaklı", alacakli)]
+    if alacakli["iban"]["durum"] == "okunamadi":
+        alacakli["iban"] = _alan(None, "okunamadi", "Belgede IBAN yok. İsterseniz girin veya kayıtlı IBAN'lardan seçin; boş bırakılırsa XML'e boş IBAN alanı yazılır")
+    borclular_h = ham.get("borclular") if isinstance(ham.get("borclular"), list) else []
+    borclular = []
+    for b in borclular_h[:10]:
+        if not isinstance(b, dict):
+            continue
+        t = taraf_isle(b)
+        rol = b.get("rol")
+        if isinstance(rol, dict):
+            rol = rol.get("deger")
+        t["rol"] = "kefil" if "kefil" in _metin(rol).lower() else "borclu"
+        t["iban"] = _alan(None, "gerekmez", "")
+        if all(t[k]["durum"] in ("okunamadi", "gerekmez") and not t[k].get("deger") for k in ("ad", "kimlik", "adres")):
+            if not any("kısmen" in (t[k].get("neden") or "") for k in ("ad", "kimlik", "adres")):
+                continue
+        borclular.append(t)
+    if not borclular:
+        t = bos_taraf()
+        t["rol"] = "borclu"
+        t["iban"] = _alan(None, "gerekmez", "")
+        for k in ("vergi_dairesi", "mersis"):
+            t[k] = _alan(None, "gerekmez", "")
+        t["tip"] = _alan("kisi", "supheli", "Borçlu okunamadı; elle girin")
+        borclular.append(t)
+
+    try:
+        if senet["vade"]["deger"] and senet["tanzim"]["deger"] and senet["vade"]["durum"] != "okunamadi" and senet["tanzim"]["durum"] != "okunamadi":
+            v = datetime.strptime(senet["vade"]["deger"], "%d/%m/%Y")
+            tz = datetime.strptime(senet["tanzim"]["deger"], "%d/%m/%Y")
+            if tz > v:
+                for k in ("vade", "tanzim"):
+                    if senet[k]["durum"] == "kesin":
+                        senet[k]["durum"] = "supheli"
+                    senet[k]["neden"] = "Tanzim tarihi vade tarihinden sonra görünüyor; kontrol edin"
+    except Exception:
+        pass
+    # Aynı TC/VKN birden fazla tarafta ise (ör. borçlunun vergi nosu alacaklıya yazılmışsa) sarı uyar
+    gorulen = {}
+    for etiket, t in [("Alacaklı", alacakli)] + [(f"Borçlu {i+1}", b) for i, b in enumerate(borclular)]:
+        kim = re.sub(r"\D", "", _metin(t["kimlik"].get("deger")))
+        if kim:
+            gorulen.setdefault(kim, []).append((etiket, t))
+    for kim, lst in gorulen.items():
+        if len(lst) > 1:
+            adlar = ", ".join(e for e, _ in lst)
+            for _, t in lst:
+                t["kimlik"]["durum"] = "supheli"
+                t["kimlik"]["neden"] = f"Aynı kimlik/vergi no birden fazla tarafta ({adlar}): {kim}. Karışmış olabilir, kontrol edin"
+    # Kurumda MERSİS içindeki VKN ile vergi no uyuşmuyorsa MERSİS'i de sarı yap
+    for _, t in [("Alacaklı", alacakli)] + [(f"Borçlu {i+1}", b) for i, b in enumerate(borclular)]:
+        mer = re.sub(r"\D", "", _metin(t["mersis"].get("deger")))
+        kim = re.sub(r"\D", "", _metin(t["kimlik"].get("deger")))
+        if len(mer) == 16 and mer.startswith("0") and len(kim) == 10 and mer[1:11] != kim and t["mersis"]["durum"] != "gerekmez":
+            t["mersis"]["durum"] = "supheli"
+            t["mersis"]["neden"] = f"MERSİS içindeki vergi no ({mer[1:11]}) vergi no ({kim}) ile uyuşmuyor; kontrol edin"
+    return {"senet": senet, "alacakli": alacakli, "borclular": borclular}
+
+
+# =====================================================================
+#  BELGE OKUYUCU
+# =====================================================================
+ISTEM = """Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki görüntü bir kambiyo senedi (bono/çek) veya adi senet olabilir; birden fazla sayfa olabilir.
+Görevin: belgede YAZAN bilgileri aşağıdaki JSON şemasına göre çıkarmak.
+
+ÇOK ÖNEMLİ KURAL:
+ASLA TAHMİN YAPMA. En ufak tereddüt, silik/bulanık yazı, okunaksız el yazısı, kesik rakam, yıldızla/karalanarak kapatılmış karakter veya eksik bilgi varsa kesinlikle "durum": "supheli" veya "okunamadi" işaretle ve kısa Türkçe nedenini yaz. Sadece %100 net, tartışmasız okuduğun alanlara "kesin" ver.
+- Belgede hiç yazmayan bir bilgiyi başka bilgiden türetme (ör. adres yoksa il/ilçe yazma, TC yoksa uydurma). Böyle alanlar: {"deger": null, "durum": "okunamadi", "neden": "Belgede yazmıyor"}.
+- Kısmen görünen değeri tamamlama; görünen kısmı "deger" olarak yaz, durum "supheli" veya "okunamadi" olsun.
+- Rakamları tek tek kontrol et (TC 11 hane, tutar, tarihler).
+
+TARAF KURALLARI:
+- Bono: "alacakli" = lehtar (ödeme yapılacak kişi/kurum; "işbu bono mukabilinde ... ödeyeceğim" kısmındaki isim). "borclular" = bonoyu düzenleyen/imzalayan borçlu(lar) ve varsa kefil(ler) ("kefil", "müteselsil kefil", "aval").
+- Çek: "alacakli" = lehtar/hamil (belgede yazılıysa), "borclular" = keşideci ve varsa cirantalar/aval.
+- Adi senet: alacaklı = lehtar, borçlu = borçlanan.
+- Borçlu ile alacaklıyı karıştırma. İmzaların yanındaki/altındaki isimler genellikle borçlu/kefildir.
+
+JSON ŞEMASI (başka metin yazma, sadece JSON). Her alan {"deger": ..., "durum": "kesin" | "supheli" | "okunamadi", "neden": "..."} biçiminde olmalı:
+{
+  "senet": {
+    "tur":        {"deger": "bono" | "cek" | "adi" | null, "durum": "...", "neden": "..."},
+    "tutar":      {"deger": "rakam olarak, ör. 25000.00" | null, "durum": "...", "neden": "..."},
+    "para":       {"deger": "TL" | "EUR" | "USD" | "GBP" | null, "durum": "...", "neden": "..."},
+    "vade":       {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
+    "tanzim":     {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
+    "tanzim_yeri":{"deger": null, "durum": "...", "neden": "..."}
+  },
+  "alacakli": {
+    "tip": {"deger": "kisi" | "kurum" | null, "durum": "...", "neden": "..."}, "ad": {"deger": null, "durum": "...", "neden": "..."},
+    "kimlik": {"deger": "TC veya VKN, sadece rakam", "durum": "...", "neden": "..."},
+    "adres": {"deger": null, "durum": "...", "neden": "..."}, "vergi_dairesi": {"deger": null, "durum": "...", "neden": "..."},
+    "mersis": {"deger": null, "durum": "...", "neden": "..."}, "il": {"deger": null, "durum": "...", "neden": "..."}, "ilce": {"deger": null, "durum": "...", "neden": "..."},
+    "iban": {"deger": "TR ile başlayan IBAN, belgede yazıyorsa", "durum": "...", "neden": "..."}
+  },
+  "borclular": [
+    {"rol": "borclu" | "kefil", "tip": {"deger": null, "durum": "...", "neden": "..."}, "ad": {"deger": null, "durum": "...", "neden": "..."},
+     "kimlik": {"deger": null, "durum": "...", "neden": "..."}, "adres": {"deger": null, "durum": "...", "neden": "..."},
+     "vergi_dairesi": {"deger": null, "durum": "...", "neden": "..."}, "mersis": {"deger": null, "durum": "...", "neden": "..."},
+     "il": {"deger": null, "durum": "...", "neden": "..."}, "ilce": {"deger": null, "durum": "...", "neden": "..."}}
+  ]
+}
+Vade "görüldüğünde" gibi bir ibare ise vade için durum "supheli" yaz ve nedenini belirt.
+"""
+
+
+class BelgeOkuyucu:
+    @staticmethod
+    def sayfalari_hazirla(veri: bytes, dosya_adi: str):
+        uz = Path(dosya_adi or "").suffix.lower()
+        if uz not in IZINLI_UZANTI:
+            raise ValueError("Desteklenmeyen dosya türü. PDF, JPG, PNG veya WEBP yükleyin.")
+        tip = "pdf" if uz == ".pdf" else uz.lstrip(".")
+        if tip == "jpg":
+            tip = "jpeg"
+        try:
+            doc = fitz.open(stream=veri, filetype=tip)
+        except Exception:
+            raise ValueError("Dosya açılamadı; bozuk olabilir.")
+        if doc.needs_pass:
+            raise ValueError("PDF şifreli; şifresini kaldırıp tekrar yükleyin.")
+        toplam = doc.page_count
+        if toplam == 0:
+            raise ValueError("Belgede sayfa yok.")
+        onizleme, gorseller, metinler = [], [], []
+        for i in range(min(toplam, MAX_SAYFA)):
+            sayfa = doc.load_page(i)
+            try:
+                metinler.append(sayfa.get_text("text") or "")
+            except Exception:
+                metinler.append("")
+            gorseller.append(sayfa.get_pixmap(dpi=200, alpha=False).tobytes("png"))
+            onizleme.append("data:image/png;base64," + base64.b64encode(
+                sayfa.get_pixmap(dpi=130, alpha=False).tobytes("png")).decode("ascii"))
+        doc.close()
+        return {"onizleme": onizleme, "gorseller": gorseller, "metin": "\n".join(metinler), "toplam_sayfa": toplam}
+
+    @staticmethod
+    def gemini_oku(gorseller, metin, istem=None):
+        anahtar = _gemini_anahtari()
+        if not anahtar:
+            return None, "Gemini anahtarı bulunamadı"
+        parcalar = [{"text": istem or ISTEM}]
+        if metin and len(metin.strip()) > 30:
+            parcalar.append({"text": "PDF içindeki gömülü metin katmanı (yardımcı; görüntüyle çelişirse görüntüye bak ve tereddüt varsa supheli işaretle):\n" + metin[:6000]})
+        for g in gorseller:
+            parcalar.append({"inline_data": {"mime_type": "image/png", "data": base64.b64encode(g).decode("ascii")}})
+        govde = {"contents": [{"role": "user", "parts": parcalar}],
+                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
+        son_hata = ""
+        for model in GEMINI_MODELLER:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            for _ in range(2):
+                try:
+                    r = requests.post(url, json=govde, headers={"x-goog-api-key": anahtar}, timeout=90)
+                except requests.RequestException as e:
+                    son_hata = f"bağlantı hatası: {type(e).__name__}"
+                    time.sleep(1.5)
+                    continue
+                if r.status_code == 200:
+                    try:
+                        j = r.json()
+                        txt = "".join(p.get("text", "") for p in j["candidates"][0]["content"]["parts"]).strip()
+                        cit = chr(96) * 3
+                        if txt.startswith(cit):
+                            txt = txt[3:]
+                            txt = re.sub(r"^json\s*", "", txt)
+                        if txt.endswith(cit):
+                            txt = txt[:-3]
+                        return json.loads(txt.strip()), model
+                    except Exception:
+                        son_hata = f"{model}: yanıt çözümlenemedi"
+                        break
+                if r.status_code in (429, 500, 503):
+                    son_hata = f"{model}: HTTP {r.status_code}, kota veya yoğunluk"
+                    time.sleep(2)
+                    continue
+                son_hata = f"{model}: HTTP {r.status_code}"
+                break
+        log.warning("Gemini okuma başarısız: %s", son_hata)
+        return None, son_hata or "Gemini yanıt vermedi"
+
+    @staticmethod
+    def metin_yedek(metin):
+        """Gemini yoksa PDF gömülü metninden basit okuma; bulunan her şey 'supheli'."""
+        ham = {"senet": {}, "alacakli": {}, "borclular": []}
+        t = metin or ""
+        if len(t.strip()) < 20:
+            return ham
+        up = t.upper()
+
+        def S(v):
+            return _alan(v, "supheli", "PDF metin katmanından okundu; kontrol edin")
+
+        if re.search(r"\bBONO\b", up):
+            ham["senet"]["tur"] = S("bono")
+        elif re.search(r"\bÇEK\b", up):
+            ham["senet"]["tur"] = S("cek")
+        m = list(re.finditer(r"#\s*([\d.,]+)\s*#", t)) or list(re.finditer(
+            r"([\d]{1,3}(?:\.\d{3})+(?:,\d{2})?|\d+(?:,\d{2}))\s*(TL|TRY|EUR|USD|GBP|EURO|DOLAR)", t, re.I))
+        if len(m) == 1:
+            ham["senet"]["tutar"] = S(m[0].group(1))
+        elif len(m) > 1:
+            ham["senet"]["tutar"] = _alan(None, "okunamadi", "Birden fazla tutar bulundu; elle girin")
+        for p, kod in ((r"\bTL\b|TÜRK LİRASI|₺", "TL"), (r"\bEUR\b|EURO", "EUR"), (r"\bUSD\b|DOLAR", "USD"), (r"\bGBP\b|STERL", "GBP")):
+            if re.search(p, up):
+                ham["senet"]["para"] = S(kod)
+                break
+        for alan, etiket in (("vade", r"VADE(?:\s*TARİHİ)?"), ("tanzim", r"TANZ[İI]M(?:\s*TARİHİ)?")):
+            mm = list(re.finditer(etiket + r"\s*[:\-]?\s*(\d{1,2}[./\-]\d{1,2}[./\-]\d{4})", t, re.I))
+            if len(mm) == 1:
+                ham["senet"][alan] = S(mm[0].group(1))
+        mm = list(re.finditer(r"TANZ[İI]M\s*YER[İI]\s*[:\-]?\s*([^\n\d]{2,30})", t, re.I))
+        if len(mm) == 1:
+            ham["senet"]["tanzim_yeri"] = S(mm[0].group(1).strip())
+
+        def taraf_metin(etiketler):
+            out = {}
+            for alan, desen in etiketler.items():
+                bb = list(re.finditer(desen, t, re.I))
+                if len(bb) == 1:
+                    out[alan] = S(bb[0].group(1).strip())
+            return out
+
+        ham["alacakli"] = taraf_metin({
+            "ad": r"(?:Lehtar\s*\(Alacakl[ıi]\)|Alacakl[ıi]|Lehtar)\s*[:\-]\s*([^\n]{3,80})",
+            "kimlik": r"(?:Lehtar|Alacakl[ıi])\s*(?:TC\s*Kimlik\s*No|TC|VKN|Vergi\s*No)\s*[:\-]?\s*([0-9*xX ]{5,20})",
+            "adres": r"(?:Lehtar|Alacakl[ıi])\s*Adres[i]?\s*[:\-]\s*([^\n]{5,160})",
+        })
+        b = taraf_metin({
+            "ad": r"(?:Ödeyecek\s*\(Borçlu\)|Borçlu|Keşideci)\s*[:\-]\s*([^\n]{3,80})",
+            "kimlik": r"(?:Borçlu|Keşideci)\s*(?:TC\s*Kimlik\s*No|TC|VKN|Vergi\s*No)\s*[:\-]?\s*([0-9*xX ]{5,20})",
+            "adres": r"(?:Borçlu|Keşideci)\s*Adres[i]?\s*[:\-]\s*([^\n]{5,160})",
+        })
+        if b:
+            b["rol"] = "borclu"
+            ham["borclular"] = [b]
+        return ham
+
+    @classmethod
+    def oku(cls, veri: bytes, dosya_adi: str):
+        h = cls.sayfalari_hazirla(veri, dosya_adi)
+        ham, model = cls.gemini_oku(h["gorseller"], h["metin"])
+        mesaj = ""
+        if ham is not None:
+            sonuc = sonuc_dogrula(ham)
+            kaynak = "gemini"
+        else:
+            sonuc = sonuc_dogrula(cls.metin_yedek(h["metin"]))
+            kaynak = "metin" if len(h["metin"].strip()) >= 20 else "yok"
+            if kaynak == "metin":
+                mesaj = (f"Görsel okuma yapılamadı ({model}). Yalnızca PDF'in metin katmanı okundu; "
+                         "bulunan alanlar kontrol için SARI işaretlendi, diğerlerini elle girin.")
+            else:
+                mesaj = (f"Görsel okuma yapılamadı ({model}) ve belgede okunabilir metin yok. "
+                         "Tüm alanları soldaki önizlemeye bakarak elle girin.")
+        sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "",
+                      "mesaj": mesaj, "onizleme": h["onizleme"], "toplam_sayfa": h["toplam_sayfa"],
+                      "dosya_adi": dosya_adi})
+        return sonuc
+
+
+# =====================================================================
+#  FAİZ / KUR / XML
+# =====================================================================
+_IL_PLAKA = {
+    "ADANA": 1, "ADIYAMAN": 2, "AFYONKARAHİSAR": 3, "AFYON": 3, "AĞRI": 4, "AMASYA": 5, "ANKARA": 6,
+    "ANTALYA": 7, "ARTVİN": 8, "AYDIN": 9, "BALIKESİR": 10, "BİLECİK": 11, "BİNGÖL": 12, "BİTLİS": 13,
+    "BOLU": 14, "BURDUR": 15, "BURSA": 16, "ÇANAKKALE": 17, "ÇANKIRI": 18, "ÇORUM": 19, "DENİZLİ": 20,
+    "DİYARBAKIR": 21, "EDİRNE": 22, "ELAZIĞ": 23, "ERZİNCAN": 24, "ERZURUM": 25, "ESKİŞEHİR": 26,
+    "GAZİANTEP": 27, "GİRESUN": 28, "GÜMÜŞHANE": 29, "HAKKARİ": 30, "HATAY": 31, "ISPARTA": 32,
+    "MERSİN": 33, "İÇEL": 33, "İSTANBUL": 34, "İZMİR": 35, "KARS": 36, "KASTAMONU": 37, "KAYSERİ": 38,
+    "KIRKLARELİ": 39, "KIRŞEHİR": 40, "KOCAELİ": 41, "KONYA": 42, "KÜTAHYA": 43, "MALATYA": 44,
+    "MANİSA": 45, "KAHRAMANMARAŞ": 46, "MARDİN": 47, "MUĞLA": 48, "MUŞ": 49, "NEVŞEHİR": 50,
+    "NİĞDE": 51, "ORDU": 52, "RİZE": 53, "SAKARYA": 54, "SAMSUN": 55, "SİİRT": 56, "SİNOP": 57,
+    "SİVAS": 58, "TEKİRDAĞ": 59, "TOKAT": 60, "TRABZON": 61, "TUNCELİ": 62, "ŞANLIURFA": 63,
+    "UŞAK": 64, "VAN": 65, "YOZGAT": 66, "ZONGULDAK": 67, "AKSARAY": 68, "BAYBURT": 69, "KARAMAN": 70,
+    "KIRIKKALE": 71, "BATMAN": 72, "ŞIRNAK": 73, "BARTIN": 74, "ARDAHAN": 75, "IĞDIR": 76,
+    "YALOVA": 77, "KARABÜK": 78, "KİLİS": 79, "OSMANİYE": 80, "DÜZCE": 81,
+}
+
+
+def _buyuk(s):
+    return (s or "").strip().replace("i", "İ").replace("ı", "I").upper()
+
+
+def il_kodu_bul(il):
+    return _IL_PLAKA.get(_buyuk(il))
+
+
+def faiz_bilgisi():
+    try:
+        o = U.FaizSecici.oranlari_hesapla()
+        return {"ticari": o["ticari"], "kanuni": o["kanuni"], "kaynak": o["tablo_kaynak"],
+                "ticari_dayanak": o["ticari_dayanak"], "kanuni_dayanak": o["kanuni_dayanak"]}
+    except Exception as e:
+        log.warning("Faiz bilgisi alınamadı: %s", e)
+        return {"ticari": None, "kanuni": None, "kaynak": "alınamadı"}
+
+
+def kur_bilgisi(para, takip=None):
+    if para == "TL" or para not in U.PARA_BIRIMLERI:
+        return {"kur": None}
+    d = U.TCMB_API.doviz_kuru_cek(para, takip)
+    if not d:
+        return {"kur": None, "hata": "TCMB kuru alınamadı; elle girin"}
+    return {"kur": d.kur, "tarih": d.tarih}
+
+
+def _sayi(v, ad, zorunlu=True, sifir_olur=False):
+    if v is None or str(v).strip() == "":
+        if zorunlu:
+            raise ValueError(f"{ad} boş")
+        return 0.0
+    s = re.sub(r"\s+", "", str(v))
+    if "," in s and "." in s:
+        s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    elif "." in s:
+        p = s.split(".")
+        if len(p) > 2 or (len(p) == 2 and len(p[1]) == 3 and ad in ("Tutar", "Komisyon", "Kısmi ödeme")):
+            s = s.replace(".", "")
+    try:
+        f = float(s)
+    except ValueError:
+        raise ValueError(f"{ad} sayı değil")
+    if f < 0 or (f == 0 and not sifir_olur):
+        raise ValueError(f"{ad} pozitif olmalı")
+    return f
+
+
+def _taraf_yap(d, etiket):
+    ad = _metin(d.get("ad"))
+    if not ad:
+        raise ValueError(f"{etiket} adı boş")
+    tip = d.get("tip") if d.get("tip") in ("kisi", "kurum") else "kisi"
+    il, ilce = _buyuk(d.get("il")), _buyuk(d.get("ilce"))
+    kod = il_kodu_bul(il)
+    ilce_kodu = "3" if (il == "ANTALYA" and ilce == "ALANYA") else ""
+    return U.Taraf(
+        tip=tip, ad=ad, kimlik=re.sub(r"\s", "", _metin(d.get("kimlik"))), adres=_metin(d.get("adres")),
+        il=il, ilce=ilce, il_kodu=str(kod) if kod else "", ilce_kodu=ilce_kodu,
+        vergi_dairesi=_buyuk(d.get("vergi_dairesi")), mersis=re.sub(r"\s", "", _metin(d.get("mersis"))),
+    )
+
+
+# =====================================================================
+#  IBAN (alacaklı) - UYAP takip açılışında alacaklı IBAN bilgisini arar
+# =====================================================================
+IBAN_KAYIT = BASE / "logs" / "kayitli_ibanlar.json"
+
+
+def iban_normalize(v):
+    s = re.sub(r"[\s\-\.]", "", str(v or "")).upper()
+    if re.fullmatch(r"\d{24}", s):
+        s = "TR" + s
+    return s
+
+
+def iban_gecerli(v):
+    """TR + 24 rakam (26 karakter) ve ISO 13616 MOD-97 kontrolü. (gecerli, normalize, neden)"""
+    s = iban_normalize(v)
+    if not s:
+        return False, "", "IBAN boş"
+    if not s.startswith("TR"):
+        return False, s, "IBAN 'TR' ile başlamalı"
+    if len(s) != 26:
+        return False, s, f"IBAN 26 karakter olmalı (TR + 24 rakam); şu an {len(s)} karakter"
+    if not s[2:].isdigit():
+        return False, s, "TR'den sonra yalnızca rakam olmalı"
+    yeniden = s[4:] + s[:4]
+    sayi = "".join(str(int(c, 36)) for c in yeniden)
+    if int(sayi) % 97 != 1:
+        return False, s, "IBAN kontrol basamakları tutmuyor; numarayı kontrol edin"
+    return True, s, ""
+
+
+def kayitli_ibanlar():
+    try:
+        if IBAN_KAYIT.exists():
+            veri = json.loads(IBAN_KAYIT.read_text(encoding="utf-8"))
+            return [x for x in veri if isinstance(x, dict) and x.get("iban")]
+    except Exception:
+        pass
+    return []
+
+
+def kayitli_iban_ekle(ad, iban):
+    ok, s, neden = iban_gecerli(iban)
+    if not ok:
+        raise ValueError("Kaydedilemedi: " + neden)
+    ad = (ad or "").strip() or s
+    liste = [x for x in kayitli_ibanlar() if x.get("iban") != s]
+    liste.append({"ad": ad, "iban": s})
+    IBAN_KAYIT.parent.mkdir(exist_ok=True)
+    IBAN_KAYIT.write_text(json.dumps(liste, ensure_ascii=False, indent=2), encoding="utf-8")
+    return liste
+
+
+def kayitli_iban_sil(iban):
+    s = iban_normalize(iban)
+    liste = [x for x in kayitli_ibanlar() if x.get("iban") != s]
+    IBAN_KAYIT.parent.mkdir(exist_ok=True)
+    IBAN_KAYIT.write_text(json.dumps(liste, ensure_ascii=False, indent=2), encoding="utf-8")
+    return liste
+
+
+def xml_uret(form):
+    uyarilar = []
+    vs = str(form.get("vekil_secim") or "2")
+    if vs in U.VEKILLER:
+        vekil = U.Vekil(**U.VEKILLER[vs])
+    elif vs == "4":
+        v = form.get("vekil_diger") or {}
+        adsoyad = _metin(v.get("adsoyad"))
+        if not adsoyad:
+            raise ValueError("Diğer vekil için ad soyad girin")
+        p = adsoyad.split()
+        vekil = U.Vekil(ad=_buyuk(p[0]), soyad=_buyuk(" ".join(p[1:])), tc=re.sub(r"\D", "", _metin(v.get("tc"))),
+                        buro=_buyuk(v.get("buro") or adsoyad), adres=_metin(v.get("adres")),
+                        il=_buyuk(v.get("il") or "ANTALYA"), ilce=_buyuk(v.get("ilce") or "ALANYA"))
+        if not (vekil.il == "ANTALYA" and vekil.ilce == "ALANYA"):
+            kod = il_kodu_bul(vekil.il)
+            vekil.il_kodu, vekil.ilce_kodu = (str(kod) if kod else ""), ""
+    else:
+        raise ValueError("Vekil seçimi geçersiz")
+
+    s = form.get("senet") or {}
+    tur = s.get("tur")
+    if tur not in ("bono", "cek", "adi"):
+        raise ValueError("Senet türü seçilmedi")
+    para = (s.get("para") or "").upper()
+    if para not in U.PARA_BIRIMLERI:
+        raise ValueError("Para birimi seçilmedi")
+    takip = tarih_normalize(_metin(form.get("takip_tarihi"))) or datetime.now().strftime("%d/%m/%Y")
+
+    ek_senetler = form.get("senetler") or []
+    if not isinstance(ek_senetler, list):
+        raise ValueError("Ek bono listesi geçersiz")
+    girdiler = [s] + [x for x in ek_senetler if isinstance(x, dict)]
+    senetler = []
+    for i, g in enumerate(girdiler):
+        etk = "" if len(girdiler) == 1 else f"{i+1}. bono: "
+        g_para = (g.get("para") or para).upper()
+        if g_para != para:
+            raise ValueError(f"{etk}para birimi ({g_para}) takipteki para biriminden ({para}) farklı. Aynı takipteki bonoların para birimi aynı olmalıdır.")
+        tutar_i = _sayi(g.get("tutar"), etk + "Tutar")
+        vade_i = tarih_normalize(_metin(g.get("vade")))
+        tanzim_i = tarih_normalize(_metin(g.get("tanzim")))
+        if not vade_i:
+            raise ValueError(etk + "Vade tarihi geçersiz (GG/AA/YYYY)")
+        if not tanzim_i:
+            raise ValueError(etk + "Tanzim tarihi geçersiz (GG/AA/YYYY)")
+        if g.get("faiz_orani") not in (None, ""):
+            faiz_i, faiz_kaynak = _sayi(g.get("faiz_orani"), etk + "Faiz oranı", sifir_olur=True), "Formdan"
+        else:
+            faiz_i, faiz_kaynak = U.FaizSecici.sec(tur, para)
+        if g.get("komisyon_tutari") not in (None, ""):
+            komisyon_i = _sayi(g.get("komisyon_tutari"), etk + "Komisyon", zorunlu=False, sifir_olur=True)
+        elif g.get("komisyon_var") is False:
+            komisyon_i = 0.0
+        else:
+            komisyon_i = U.KomisyonHesaplayici.hesapla(tutar_i) if tur == "bono" else 0.0
+        odeme_i = _sayi(g.get("odeme_tutari"), etk + "Kısmi ödeme", zorunlu=False, sifir_olur=True)
+        if odeme_i > tutar_i:
+            raise ValueError(etk + "Kısmi ödeme senet tutarından büyük olamaz")
+        senetler.append(U.Senet(tur=tur, tutar=tutar_i, para=para, vade=vade_i, tanzim=tanzim_i,
+                                tanzim_yeri=_buyuk(g.get("tanzim_yeri") or s.get("tanzim_yeri")), faiz_orani=faiz_i,
+                                faiz_kaynagi=faiz_kaynak, komisyon_tutari=komisyon_i, odeme_tutari=odeme_i))
+    senet = senetler[0]
+    tutar, vade, faiz, komisyon, odeme = senet.tutar, senet.vade, senet.faiz_orani, senet.komisyon_tutari, senet.odeme_tutari
+
+    alacakli = _taraf_yap(form.get("alacakli") or {}, "Alacaklı")
+    # IBAN boş olabilir (UYAP'a yüklenmiş örnek XML'de de no="" idi); girildiyse geçerli olmalı.
+    iban_ham = (form.get("alacakli") or {}).get("iban")
+    if str(iban_ham or "").strip():
+        iban_ok, iban_norm, iban_neden = iban_gecerli(iban_ham)
+        if not iban_ok:
+            raise ValueError("Alacaklı IBAN hatalı: " + iban_neden)
+        alacakli.iban = iban_norm
+    else:
+        alacakli.iban = ""
+    bl = form.get("borclular") or []
+    if not bl:
+        raise ValueError("En az bir borçlu girin")
+    borclular = [_taraf_yap(b, f"Borçlu {i+1}") for i, b in enumerate(bl)]
+
+    # TC / VKN / MERSİS kesin kontrol: geçersiz numara UYAP'ta "Girilen TC Kimlik No Değeri Geçersizdir" hatası verir.
+    kimlik_hatalari = []
+    for etiket, t in [("Alacaklı", alacakli)] + [(f"Borçlu {i+1}", b) for i, b in enumerate(borclular)]:
+        k = t.kimlik or ""
+        if t.tip == "kisi":
+            if not k:
+                kimlik_hatalari.append(f"{etiket} ({t.ad}): TC Kimlik No boş")
+            elif not re.fullmatch(r"\d+", k):
+                kimlik_hatalari.append(f"{etiket} ({t.ad}): TC Kimlik No yalnızca 11 rakamdan oluşmalıdır; yazılan: '{k}'")
+            elif not tc_gecerli(k):
+                kimlik_hatalari.append(f"{etiket} ({t.ad}): Geçersiz TC Kimlik No ({k}); 11 rakam ve geçerli kontrol hanesi olmalı")
+        else:
+            if k and not re.fullmatch(r"\d+", k):
+                kimlik_hatalari.append(f"{etiket} ({t.ad}): Vergi No yalnızca 10 rakamdan oluşmalıdır; yazılan: '{k}'")
+            elif k and not vkn_gecerli(k):
+                kimlik_hatalari.append(f"{etiket} ({t.ad}): Geçersiz Vergi No ({k}); 10 rakam ve geçerli kontrol hanesi olmalı")
+            elif not k:
+                uyarilar.append(f"{etiket} vergi no boş bırakıldı.")
+            m = t.mersis or ""
+            if m and not re.fullmatch(r"\d{16}", m):
+                kimlik_hatalari.append(f"{etiket} ({t.ad}): MERSİS No 16 rakamdan oluşmalıdır; yazılan: '{m}'")
+    if vs == "4":
+        vtc = re.sub(r"\s", "", _metin((form.get("vekil_diger") or {}).get("tc")))
+        if vtc and not tc_gecerli(vtc):
+            kimlik_hatalari.append(f"Vekil (Diğer): Geçersiz TC Kimlik No ({vtc}); 11 rakam ve geçerli kontrol hanesi olmalı")
+    if kimlik_hatalari:
+        raise ValueError("Kimlik/vergi numarası geçersiz, UYAP 'Girilen TC Kimlik No Değeri Geçersizdir' hatası verir: " + "; ".join(kimlik_hatalari) + ". Lütfen düzeltin.")
+        if not t.il_kodu:
+            uyarilar.append(f"{etiket} il kodu belirlenemedi (il: {t.il or 'boş'}); XML'de il kodu boş.")
+        elif not t.ilce_kodu:
+            uyarilar.append(f"{etiket} ilçe kodu yalnızca Alanya için biliniyor; XML'de ilçe kodu boş, UYAP/Sinerji'de kontrol edin.")
+
+    # Kurum kimlik tutarlılığı: UYAP vergi no / MERSİS ile kurumu bulur; uyuşmazsa "Kurum bulunamadı" hatası verir.
+    kurum_hatalari = []
+    taraflar_k = [("Alacaklı", alacakli)] + [(f"Borçlu {i+1}", b) for i, b in enumerate(borclular)]
+    for etiket, t in taraflar_k:
+        if t.tip == "kurum" and t.mersis and len(t.mersis) == 16 and t.mersis.startswith("0") and t.kimlik and t.mersis[1:11] != t.kimlik:
+            kurum_hatalari.append(f"{etiket} ({t.ad}): vergi no {t.kimlik}, MERSİS {t.mersis} içindeki vergi no {t.mersis[1:11]} ile uyuşmuyor")
+    kimlik_sahibi = {}
+    for etiket, t in taraflar_k:
+        if t.kimlik:
+            if t.kimlik in kimlik_sahibi:
+                kurum_hatalari.append(f"{kimlik_sahibi[t.kimlik]} ile {etiket} aynı kimlik/vergi numarasını taşıyor ({t.kimlik})")
+            else:
+                kimlik_sahibi[t.kimlik] = etiket
+    if kurum_hatalari and not form.get("kimlik_uyusmazligina_ragmen"):
+        raise ValueError("Kurum bilgileri tutarsız, UYAP 'Kurum bulunamadı' hatası verebilir: " + "; ".join(kurum_hatalari) + ". Lütfen düzeltin.")
+
+    doviz = None
+    if para != "TL":
+        kur = _sayi(s.get("kur"), "Döviz kuru")
+        doviz = U.DovizBilgisi(kur=kur, harca_esas_deger_tl=0)
+        toplam_doviz = 0.0
+        for sn in senetler:
+            faiz_bas = (datetime.strptime(sn.vade, "%d/%m/%Y") + timedelta(days=1)) if tur in ("bono", "cek") else datetime.strptime(takip, "%d/%m/%Y")
+            gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
+            islemis = round(sn.tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+            toplam_doviz += sn.tutar - sn.odeme_tutari + sn.komisyon_tutari + islemis
+        doviz.harca_esas_deger_tl = round(toplam_doviz * kur, 2)
+
+    xml = U.UyapXmlOlusturucu().olustur(vekil, alacakli, borclular, senetler, doviz, takip)
+    CIKTI.mkdir(exist_ok=True)
+    ad = f"UYAP_{tur.upper()}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xml"
+    yol = CIKTI / ad
+    yol.write_text(xml, encoding="utf-8")
+    yedek = BASE / "yedekler" / datetime.now().strftime("%Y") / datetime.now().strftime("%m")
+    yedek.mkdir(parents=True, exist_ok=True)
+    (yedek / ad).write_text(xml, encoding="utf-8")
+    log.info("XML oluşturuldu: %s", yol)
+    return {"ok": True, "xml": xml, "dosya_adi": ad, "yol": str(yol), "yedek": str(yedek / ad),
+            "uyarilar": uyarilar, "faiz": faiz, "harca_esas": doviz.harca_esas_deger_tl if doviz else None}
+
+
+# =====================================================================
+#  HTTP SUNUCU
+# =====================================================================
+# =====================================================================
+#  VEKALETNAME OKUMA (alacaklının vekaletnamesi)
+# =====================================================================
+VEKALETNAME_ISTEM = """Sen bir Türk noter vekaletnamesi okuma asistanısın. Ekteki görüntü (ve varsa metin) bir vekaletnamedir.
+
+GÖREV: YALNIZCA VEKİL EDEN (müvekkil) bilgilerini çıkar. Bu kişi/kurum icra takibinde ALACAKLI olacaktır.
+KESİN KURALLAR:
+- VEKİL (atanan avukat/avukatlar) bilgilerini ASLA alma. Vekilin adı, T.C. kimlik no ve adresini kullanma.
+- Noterin, noter çalışanının, tanıkların veya tercümanın bilgilerini alma.
+- VEKİL EDEN bir gerçek kişi ise: tip "kisi", ad = adı soyadı, kimlik = 11 haneli T.C. Kimlik No.
+- VEKİL EDEN bir şirket/kurum ise (ör. "... LİMİTED ŞİRKETİ adına ..." veya "... yetkilisi"): tip "kurum", ad = şirketin tam unvanı, kimlik = şirketin 10 haneli Vergi Kimlik No, mersis = 16 haneli MERSİS No (varsa). Şirket adına imza atan temsilcinin/yetkilinin kişisel T.C. kimlik numarası şirketin vergi numarası DEĞİLDİR; onu kimlik olarak yazma. Şirketin vergi no/MERSİS numarası belgede açıkça yoksa kimlik için durum "okunamadi" yaz.
+- adres = VEKİL EDENİN adresi (ikametgah veya işyeri). Vekilin büro adresini veya noterin adresini yazma. il ve ilce adresin içindeki il ve ilçedir.
+- TAHMİN YAPMA. Bir alan belgede açıkça ve tam okunamıyorsa (silik, kesik, kapalı, eksik hane) o alan için deger null, durum "okunamadi" yaz ve nedenini belirt. En ufak tereddütte durum "supheli" yaz.
+- T.C. kimlik no 11 hane, vergi no 10 hane, MERSİS 16 hane olmalıdır; eksik veya fazla hane okunduysa okunamadi yaz.
+
+JSON ŞEMASI (yalnızca JSON döndür):
+{
+  "tip": {"deger": "kisi" | "kurum" | null, "durum": "kesin" | "supheli" | "okunamadi", "neden": "..."},
+  "ad": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "kimlik": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "mersis": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "adres": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "il": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "ilce": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "vekil_eden_sayisi": 1
+}
+"""
+
+
+def _vk_alan(ham, k):
+    return _ham_alan(ham.get(k)) if isinstance(ham, dict) else _alan(None, "okunamadi", "Vekaletnameden okunamadı")
+
+
+def _vk_tr_upper(s):
+    return (s or "").replace("i", "İ").replace("ı", "I").upper()
+
+
+def vekaletname_dogrula(ham):
+    ham = ham if isinstance(ham, dict) else {}
+    if isinstance(ham.get("vekil_eden"), dict):
+        ham = ham["vekil_eden"]
+    t = {k: _vk_alan(ham, k) for k in ("tip", "ad", "kimlik", "mersis", "adres", "il", "ilce")}
+
+    def okunamadi(k, neden):
+        t[k] = _alan(None, "okunamadi", neden)
+
+    # tip
+    tip = _metin(t["tip"]["deger"]).lower()
+    tip = "kurum" if tip in ("kurum", "tuzel", "şirket", "sirket") else ("kisi" if tip in ("kisi", "kişi", "gerçek kişi") else "")
+    kim_rakam = re.sub(r"\D", "", _metin(t["kimlik"]["deger"]))
+    if not tip:
+        if len(kim_rakam) == 11:
+            tip = "kisi"
+        elif len(kim_rakam) == 10:
+            tip = "kurum"
+        t["tip"] = _alan(tip or None, "supheli" if tip else "okunamadi", "Kişi/kurum vekaletnameden kesin anlaşılamadı; kontrol edin" if tip else "Kişi mi kurum mu anlaşılamadı")
+    else:
+        t["tip"] = _alan(tip, t["tip"]["durum"] if t["tip"]["durum"] in ("kesin", "supheli") else "supheli", t["tip"]["neden"])
+
+    # ad
+    ad = _metin(t["ad"]["deger"])
+    if not ad or t["ad"]["durum"] == "okunamadi" or BELIRSIZ_ISARET.search(ad):
+        okunamadi("ad", "Vekaletnameden okunamadı — lütfen elle doldurunuz")
+    else:
+        t["ad"] = _alan(ad, t["ad"]["durum"], t["ad"]["neden"])
+
+    # kimlik
+    if not kim_rakam or t["kimlik"]["durum"] == "okunamadi":
+        okunamadi("kimlik", "Vekaletnameden okunamadı — lütfen elle doldurunuz")
+    elif tip == "kisi" or (not tip and len(kim_rakam) == 11):
+        if not tc_gecerli(kim_rakam):
+            okunamadi("kimlik", f"Vekaletnameden okunan T.C. kimlik no doğrulanamadı ({len(kim_rakam)} hane veya kontrol basamağı tutmuyor) — lütfen elle doldurunuz")
+        else:
+            t["kimlik"] = _alan(kim_rakam, t["kimlik"]["durum"], t["kimlik"]["neden"])
+    elif tip == "kurum":
+        if len(kim_rakam) == 11 and tc_gecerli(kim_rakam):
+            okunamadi("kimlik", "Okunan numara 11 haneli T.C. kimlik no; şirket temsilcisinin numarası olabilir. Şirketin 10 haneli vergi numarasını elle giriniz")
+        elif not vkn_gecerli(kim_rakam):
+            okunamadi("kimlik", f"Vekaletnameden okunan vergi no doğrulanamadı ({len(kim_rakam)} hane) — lütfen elle doldurunuz")
+        else:
+            t["kimlik"] = _alan(kim_rakam, t["kimlik"]["durum"], t["kimlik"]["neden"])
+    else:
+        okunamadi("kimlik", "Vekaletnameden okunamadı — lütfen elle doldurunuz")
+
+    # mersis
+    mer = re.sub(r"\D", "", _metin(t["mersis"]["deger"]))
+    if tip != "kurum":
+        t["mersis"] = _alan(None, "gerekmez", "")
+    elif not mer or t["mersis"]["durum"] == "okunamadi":
+        t["mersis"] = _alan(None, "okunamadi", "MERSİS vekaletnamede bulunamadı; varsa elle girin")
+    elif len(mer) != 16:
+        t["mersis"] = _alan(None, "okunamadi", f"MERSİS 16 haneli olmalı ({len(mer)} hane okundu); elle girin")
+    else:
+        if t["kimlik"]["deger"] and mer.startswith("0") and mer[1:11] != t["kimlik"]["deger"]:
+            t["mersis"] = _alan(mer, "supheli", "MERSİS içindeki vergi no, okunan vergi no ile uyuşmuyor; kontrol edin")
+        else:
+            t["mersis"] = _alan(mer, t["mersis"]["durum"], t["mersis"]["neden"])
+
+    # adres
+    adres = re.sub(r"\s+", " ", _metin(t["adres"]["deger"])).strip()
+    if not adres or t["adres"]["durum"] == "okunamadi" or BELIRSIZ_ISARET.search(adres) or len(adres) < 8:
+        okunamadi("adres", "Vekaletnameden okunamadı — lütfen elle doldurunuz")
+        adres = ""
+    else:
+        t["adres"] = _alan(adres, t["adres"]["durum"], t["adres"]["neden"])
+
+    # il / ilce: yoksa adresten çıkar
+    il = _metin(t["il"]["deger"])
+    ilce = _metin(t["ilce"]["deger"])
+    if adres:
+        A = _vk_tr_upper(adres)
+        if not il:
+            bulunan = [(A.rfind(_vk_tr_upper(x)), x) for x in _IL_PLAKA if re.search(r"\b" + re.escape(_vk_tr_upper(x)) + r"\b", A)]
+            if bulunan:
+                il = max(bulunan)[1]
+                t["il"] = _alan(il, "supheli", "Adresten alındı; kontrol edin")
+        if not ilce:
+            m = None
+            if il:
+                m = re.search(r"([A-ZÇĞİÖŞÜ]+)\s*[/\-]\s*" + re.escape(_vk_tr_upper(il)) + r"\b", A)
+            if m:
+                ilce = m.group(1)
+                t["ilce"] = _alan(ilce, "supheli", "Adresten alındı; kontrol edin")
+    for k, v in (("il", il), ("ilce", ilce)):
+        if v and t[k]["durum"] != "okunamadi":
+            t[k] = _alan(_vk_tr_upper(v), t[k]["durum"] if t[k]["durum"] in ("kesin", "supheli") else "supheli", t[k]["neden"])
+        else:
+            t[k] = _alan(None, "okunamadi", f"{k.capitalize()} vekaletnameden belirlenemedi; elle girin")
+    if adres and t["il"]["deger"]:
+        try:
+            temiz = U.adres_ilce_il_temizle(adres, t["ilce"]["deger"] or "", t["il"]["deger"])
+            if temiz:
+                t["adres"]["deger"] = temiz
+        except Exception:
+            pass
+    try:
+        sayi = int(ham.get("vekil_eden_sayisi") or 1)
+    except Exception:
+        sayi = 1
+    return t, sayi
+
+
+def vekaletname_metin_yedek(metin):
+    """Gemini yoksa PDF metin katmanından VEKİL EDEN bölümünü kaba olarak okur; bulunanlar supheli işaretlenir."""
+    ham = {}
+    if not metin:
+        return ham
+    M = metin
+    bas = re.search(r"VEK[İI]L\s+EDEN(LER)?", M, re.I)
+    if not bas:
+        return ham
+    bolum = M[bas.start():]
+    son = re.search(r"\n\s*(VEK[İI]L\s*:|VEK[İI]LLER|VEK[İI]L[İI]N\b)", bolum[10:], re.I)
+    if son:
+        bolum = bolum[:son.start() + 10]
+    tcs = re.findall(r"\b[1-9]\d{10}\b", bolum)
+    tcs = [x for x in tcs if tc_gecerli(x)]
+    vkns = [x for x in re.findall(r"\b\d{10}\b", bolum) if vkn_gecerli(x)]
+    if len(set(tcs)) == 1:
+        ham["tip"] = {"deger": "kisi", "durum": "supheli", "neden": "Metin katmanından"}
+        ham["kimlik"] = {"deger": tcs[0], "durum": "supheli", "neden": "PDF metin katmanından okundu; kontrol edin"}
+    elif len(set(vkns)) == 1:
+        ham["tip"] = {"deger": "kurum", "durum": "supheli", "neden": "Metin katmanından"}
+        ham["kimlik"] = {"deger": vkns[0], "durum": "supheli", "neden": "PDF metin katmanından okundu; kontrol edin"}
+    m = re.search(r"(?:Adres|ADRES|adres)\s*[:\-]\s*(.{8,200})", bolum)
+    if m:
+        ham["adres"] = {"deger": m.group(1).split("\n")[0].strip(), "durum": "supheli", "neden": "PDF metin katmanından okundu; kontrol edin"}
+    m = re.search(r"VEK[İI]L\s+EDEN(?:LER)?\s*[:\-]\s*([^,\n]{3,120})", bolum, re.I)
+    if m:
+        ham["ad"] = {"deger": m.group(1).strip(), "durum": "supheli", "neden": "PDF metin katmanından okundu; kontrol edin"}
+    return ham
+
+
+def vekaletname_oku(veri: bytes, dosya_adi: str):
+    h = BelgeOkuyucu.sayfalari_hazirla(veri, dosya_adi)
+    anahtar_var = bool(_gemini_anahtari())
+    ham, model = (None, "Gemini anahtarı bulunamadı")
+    if anahtar_var:
+        eski = globals().get("ISTEM")
+        ham, model = _gemini_istemli(h["gorseller"], h["metin"], VEKALETNAME_ISTEM)
+    mesaj = ""
+    if ham is not None:
+        kaynak = "gemini"
+    else:
+        ham = vekaletname_metin_yedek(h["metin"])
+        kaynak = "metin" if ham else "yok"
+        mesaj = (f"Görsel okuma yapılamadı ({model}). " + ("Yalnızca PDF metin katmanı okundu; bulunan alanlar sarı işaretlendi. " if ham else "")
+                 + "Okunamayan alanları elle doldurunuz.")
+    alanlar, sayi = vekaletname_dogrula(ham)
+    eksik = [ad for k, ad in (("kimlik", "TC/VKN"), ("adres", "adres")) if alanlar[k]["durum"] == "okunamadi"]
+    if eksik:
+        ozet = "Bazı alanlar okunamadı (" + ", ".join(eksik) + ") — kırmızı alanları elle doldurunuz."
+    else:
+        ozet = "Vekaletname okundu: TC/VKN ve adres dolduruldu. Kontrol ediniz."
+    if sayi > 1:
+        ozet += f" Vekaletnamede {sayi} vekil eden görünüyor; alacaklı olanı kontrol edin."
+    sonuc = dict(alanlar)
+    sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "", "mesaj": mesaj,
+                  "okuma_ozeti": ozet, "toplam_sayfa": h["toplam_sayfa"], "dosya_adi": dosya_adi})
+    return sonuc
+
+
+def _gemini_istemli(gorseller, metin, istem):
+    return BelgeOkuyucu.gemini_oku(gorseller, metin, istem)
+
+
+class Istek(BaseHTTPRequestHandler):
+    server_version = "UyapWeb/1.0"
+
+    def log_message(self, fmt, *args):
+        log.info("%s - %s", self.address_string(), fmt % args)
+
+    def _gonder(self, kod, govde, tip="application/json; charset=utf-8"):
+        if isinstance(govde, (dict, list)):
+            govde = json.dumps(govde, ensure_ascii=False).encode("utf-8")
+        elif isinstance(govde, str):
+            govde = govde.encode("utf-8")
+        self.send_response(kod)
+        self.send_header("Content-Type", tip)
+        self.send_header("Content-Length", str(len(govde)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(govde)
+
+    def _govde(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BOYUT:
+            raise ValueError("Dosya çok büyük (en fazla 30 MB)")
+        return self.rfile.read(n) if n > 0 else b""
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        try:
+            if u.path in ("/", "/index.html"):
+                return self._gonder(200, SAYFA, "text/html; charset=utf-8")
+            if u.path == "/api/durum":
+                vekiller = [{"secim": k, "ad": f"Av. {v['ad'].capitalize()} {v['soyad']}"} for k, v in U.VEKILLER.items()]
+                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "vekiller": vekiller,
+                                          "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
+            if u.path == "/api/faiz":
+                tur = (q.get("tur") or ["bono"])[0]
+                para = (q.get("para") or ["TL"])[0].upper()
+                f, k = U.FaizSecici.sec(tur if tur in ("bono", "cek", "adi") else "bono", para if para in U.PARA_BIRIMLERI else "TL")
+                return self._gonder(200, {"oran": f, "kaynak": k})
+            if u.path == "/api/kur":
+                para = (q.get("para") or ["EUR"])[0].upper()
+                return self._gonder(200, kur_bilgisi(para, tarih_normalize((q.get("takip") or [""])[0])))
+            if u.path == "/api/ibanlar":
+                return self._gonder(200, {"ok": True, "liste": kayitli_ibanlar()})
+            if u.path == "/api/kapat":
+                self._gonder(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            return self._gonder(404, {"ok": False, "hata": "Bulunamadı"})
+        except Exception as e:
+            log.exception("GET hatası")
+            return self._gonder(500, {"ok": False, "hata": str(e)})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        try:
+            if u.path == "/api/oku":
+                veri = self._govde()
+                if not veri:
+                    raise ValueError("Dosya boş")
+                ad = unquote(self.headers.get("X-Dosya-Adi") or "belge.pdf")
+                return self._gonder(200, BelgeOkuyucu.oku(veri, ad))
+            if u.path == "/api/vekaletname-oku":
+                veri = self._govde()
+                if not veri:
+                    raise ValueError("Dosya boş")
+                ad = unquote(self.headers.get("X-Dosya-Adi") or "vekaletname.pdf")
+                return self._gonder(200, vekaletname_oku(veri, ad))
+            if u.path == "/api/xml":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, xml_uret(form))
+            if u.path == "/api/ibanlar":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                if veri.get("sil"):
+                    liste = kayitli_iban_sil(veri.get("iban"))
+                else:
+                    liste = kayitli_iban_ekle(veri.get("ad"), veri.get("iban"))
+                return self._gonder(200, {"ok": True, "liste": liste})
+            if u.path == "/api/vekil":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                adsoyad = _metin(veri.get("adsoyad"))
+                if not adsoyad:
+                    raise ValueError("Vekil ad soyad girin")
+                p = adsoyad.split()
+                il = _buyuk(veri.get("il") or "ANTALYA")
+                ilce = _buyuk(veri.get("ilce") or "ALANYA")
+                kod = "7" if il == "ANTALYA" else (str(il_kodu_bul(il)) if il_kodu_bul(il) else "")
+                no = U.vekil_kaydet({"ad": _buyuk(p[0]), "soyad": _buyuk(" ".join(p[1:])), "tc": re.sub(r"\D", "", _metin(veri.get("tc"))),
+                                      "buro": _buyuk(veri.get("buro") or adsoyad), "adres": _metin(veri.get("adres")),
+                                      "il": il, "ilce": ilce, "il_kodu": kod, "ilce_kodu": "3" if (il == "ANTALYA" and ilce == "ALANYA") else ""})
+                liste = [{"secim": k, "ad": f"Av. {v['ad'].capitalize()} {v['soyad']}"} for k, v in U.VEKILLER.items()]
+                return self._gonder(200, {"ok": True, "secim": no, "vekiller": liste})
+            if u.path == "/api/klasor":
+                hedef = CIKTI if CIKTI.exists() else BASE
+                try:
+                    if os.name == "nt":
+                        os.startfile(str(hedef))  # noqa
+                    else:
+                        import subprocess
+                        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(hedef)])
+                except Exception as e:
+                    return self._gonder(200, {"ok": False, "hata": str(e)})
+                return self._gonder(200, {"ok": True})
+            return self._gonder(404, {"ok": False, "hata": "Bulunamadı"})
+        except ValueError as e:
+            return self._gonder(400, {"ok": False, "hata": str(e)})
+        except Exception as e:
+            log.exception("POST hatası")
+            return self._gonder(500, {"ok": False, "hata": f"Beklenmeyen hata: {e}"})
+
+
+def _port_acik_mi():
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((HOST, PORT)) == 0
+
+
+def main():
+    url = f"http://{HOST}:{PORT}/"
+    if _port_acik_mi():
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(url)
+        return
+    sunucu = ThreadingHTTPServer((HOST, PORT), Istek)
+    log.info("UYAP web başladı: %s", url)
+    if "--no-browser" not in sys.argv:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        sunucu.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sunucu.server_close()
+
+
+SAYFA = r"""<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UYAP e-İcra XML Üretici</title>
+<style>
+:root{--bg:#f7f3ec;--kart:#fffdf9;--cizgi:#e6dccb;--yazi:#2b2620;--soluk:#7a6f60;--ana:#8a4b2a;--ana2:#a85d36;
+--yesil:#1f7a4d;--yesilb:#e6f4ec;--sari:#9a6b00;--sarib:#fff4d1;--saric:#e0b040;--kirmizi:#b42318;--kirmizib:#fdecea;--kirmizic:#e58a80;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--yazi);font-family:"Segoe UI",Arial,sans-serif;font-size:15px}
+header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:#fff;border-bottom:1px solid var(--cizgi);position:sticky;top:0;z-index:20}
+header h1{font-size:20px;margin:0;color:var(--ana);flex:0 0 auto}
+.rozet{background:#f1e9dc;border:1px solid var(--cizgi);border-radius:20px;padding:5px 12px;font-size:13px;color:#4d4338}
+.bosluk{flex:1}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--cizgi);background:#fff;padding:7px 13px}
+button:hover{background:#faf5ec}
+button.ana{background:var(--ana);color:#fff;border-color:var(--ana);font-size:17px;padding:13px 22px;font-weight:600}
+button.ana:hover{background:var(--ana2)}
+button.ana:disabled{opacity:.6;cursor:wait}
+main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
+#birak{border:3px dashed #c9b596;border-radius:16px;background:var(--kart);padding:34px;text-align:center;transition:.15s;cursor:pointer}
+#birak.uzerinde{border-color:var(--ana);background:#fdf3e7}
+#birak h2{margin:0 0 6px;font-size:22px}
+#birak p{margin:4px 0;color:var(--soluk)}
+#calisma{display:none;grid-template-columns:minmax(340px,44%) 1fr;gap:18px;margin-top:18px}
+#sol{position:sticky;top:70px;align-self:start;background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;padding:10px}
+#sol .arac{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+#onizlemeKutu{overflow:auto;max-height:calc(100vh - 140px);background:#eee;border-radius:8px;text-align:center}
+#onizlemeKutu img{width:100%;display:block}
+.kart{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.kart h3{margin:0 0 10px;font-size:17px;color:var(--ana);display:flex;align-items:center;gap:8px}
+.izgara{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px}
+.izgara .genis{grid-column:span 3}
+.alan label{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#4d4338;margin-bottom:3px;gap:6px}
+.alan input,.alan select{width:100%;font:inherit;padding:7px 9px;border:1.5px solid #d8ccb8;border-radius:7px;background:#fff}
+.alan .neden{font-size:12px;margin-top:3px;display:none}
+.alan.kesin input,.alan.kesin select{border-color:#7fbf9c;background:#fbfffc}
+.alan.supheli input,.alan.supheli select{border-color:var(--saric);background:var(--sarib)}
+.alan.supheli .neden{display:block;color:var(--sari)}
+.alan.okunamadi input,.alan.okunamadi select{border-color:var(--kirmizic);background:var(--kirmizib)}
+.alan.okunamadi .neden{display:block;color:var(--kirmizi);font-weight:600}
+.alan.elle input,.alan.elle select{border-color:#7a9cc6;background:#f5f9ff}
+.durum{font-size:11px;border-radius:10px;padding:1px 7px;white-space:nowrap}
+.durum.kesin{background:var(--yesilb);color:var(--yesil)}
+.durum.supheli{background:var(--sarib);color:var(--sari);border:1px solid var(--saric)}
+.durum.okunamadi{background:var(--kirmizib);color:var(--kirmizi);border:1px solid var(--kirmizic)}
+.durum.elle{background:#e8f0fb;color:#2d5586}
+.onayla{font-size:11px;padding:1px 6px;margin-left:4px}
+#uyariKutu{display:none;border-radius:10px;padding:11px 14px;margin-bottom:14px;border:1px solid}
+#uyariKutu.kotu{display:block;background:var(--kirmizib);border-color:var(--kirmizic);color:#7a1a12}
+#uyariKutu.orta{display:block;background:var(--sarib);border-color:var(--saric);color:#6b4a00}
+#uyariKutu.iyi{display:block;background:var(--yesilb);border-color:#7fbf9c;color:#155c39}
+#uyariKutu ul{margin:6px 0 0 18px;padding:0}
+#uyariKutu a{color:inherit;cursor:pointer;text-decoration:underline}
+.vekiller{display:flex;gap:8px;flex-wrap:wrap}
+.vekiller label{border:1.5px solid var(--cizgi);border-radius:8px;padding:7px 12px;cursor:pointer;background:#fff}
+.vekiller input{margin-right:6px}
+.vekiller label.secili{border-color:var(--ana);background:#fdf3e7;font-weight:600}
+.borcluKart{border:1px solid var(--cizgi);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+.borcluKart .bas{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}
+.kucuk{font-size:12px;color:var(--soluk)}
+#sonuc{display:none;margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--yesilb);border:1px solid #7fbf9c}
+#sonuc.hata{background:var(--kirmizib);border-color:var(--kirmizic)}
+#yukleniyor{display:none;position:fixed;inset:0;background:rgba(255,255,255,.7);z-index:50;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:20px}
+.donen{width:54px;height:54px;border:6px solid #e6dccb;border-top-color:var(--ana);border-radius:50%;animation:d 1s linear infinite}
+@keyframes d{to{transform:rotate(360deg)}}
+#digerVekil{display:none;margin-top:10px}
+.ipucu{font-size:12px;color:var(--soluk);margin-top:4px}
+.ibanKutu{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--cizgi)}
+.ibanSatir{display:flex;gap:6px;align-items:center}
+.ibanSatir select{flex:1;font:inherit;padding:7px 9px;border:1.5px solid #d8ccb8;border-radius:7px;background:#fff}
+#ibanGiris{font-family:Consolas,"Courier New",monospace;letter-spacing:.5px}
+.mersisUnvanUyari{display:none;margin-top:5px;padding:6px 8px;border:1px solid var(--saric);background:var(--sarib);color:var(--sari);border-radius:6px;font-size:12.5px;font-weight:600}
+.mersisUnvanUyari button{margin-top:5px;font-size:12px;padding:3px 8px}
+.toplamOzet{margin-top:10px;padding:8px 10px;border:1px solid #d8ccb8;border-radius:8px;background:#fbf8f2;font-size:13px}
+.bonoKart{border:1px solid var(--cizgi);border-radius:10px;padding:10px 12px;margin-top:10px;background:#fff}
+.bonoKart .bas{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}
+.sifatKutu{margin:4px 0 10px;padding:8px 10px;border:1px solid #d8ccb8;border-radius:8px;background:#fbf8f2;font-size:13px}
+.sifatKutu label{margin-left:12px;cursor:pointer}
+.hamilBanner{margin-top:8px;padding:7px 9px;border:1px solid #7a9cc6;background:#f5f9ff;border-radius:6px;font-weight:600}
+.cirantaUyari{margin-top:8px;padding:7px 9px;border:1px solid var(--saric);background:var(--sarib);color:var(--sari);border-radius:6px;font-weight:600}
+.sifatKutu button{margin-left:8px;font-size:12px;padding:3px 8px}
+.vekaletKutu{margin:8px 0 10px;padding:8px 10px;border:1px dashed #7a9cc6;border-radius:8px;background:#f5f9ff;font-size:13px}
+.vekaletKutu summary{cursor:pointer}
+.vekaletSatir{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>UYAP e-İcra XML Üretici</h1>
+  <span class="rozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
+  <span class="rozet" id="geminiRozet" style="display:none"></span>
+  <span class="bosluk"></span>
+  <button onclick="yeniBelge()">Yeni Belge</button>
+</header>
+<main>
+  <div id="birak">
+    <h2>📄 Bono / Çek / Senet PDF veya fotoğrafını buraya sürükleyin</h2>
+    <p>veya tıklayıp dosya seçin (PDF, JPG, PNG, WEBP). Birden fazla bono için birden çok dosya seçebilirsiniz.</p>
+    <p>Okunabilen alanlar otomatik dolar. En ufak tereddütte sistem tahmin yapmaz, sizi uyarır.</p>
+    <p style="margin-top:12px"><button type="button" onclick="event.stopPropagation();belgesizBasla()">Belge yoksa elle doldurmak için tıklayın</button></p>
+    <input type="file" id="dosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+  </div>
+
+  <div id="calisma">
+    <div id="sol">
+      <div class="arac">
+        <button onclick="sayfaDegis(-1)">‹</button><span id="sayfaBilgi">Sayfa 1/1</span><button onclick="sayfaDegis(1)">›</button>
+        <span class="bosluk"></span>
+        <button onclick="yakinlas(-0.25)">−</button><span id="zoomBilgi">100%</span><button onclick="yakinlas(0.25)">+</button>
+        <button onclick="document.getElementById('dosya').click()">Başka belge</button>
+      </div>
+      <div id="onizlemeKutu"><img id="onizleme" alt="Belge önizleme"><div id="onizlemeYok" class="kucuk" style="padding:30px">Önizleme yok (belgesiz giriş)</div></div>
+    </div>
+    <div id="sag">
+      <div id="uyariKutu"></div>
+
+      <div class="kart">
+        <h3>1. Vekil</h3>
+        <div class="vekiller" id="vekiller"></div>
+        <div class="izgara" id="digerVekil">
+          <div class="alan"><label>Ad Soyad</label><input id="dv_adsoyad"></div>
+          <div class="alan"><label>TC Kimlik No</label><input id="dv_tc"></div>
+          <div class="alan"><label>Büro Adı</label><input id="dv_buro"></div>
+          <div class="alan genis"><label>Adres</label><input id="dv_adres"></div>
+          <div class="alan"><label>İl</label><input id="dv_il" value="ANTALYA"></div>
+          <div class="alan"><label>İlçe</label><input id="dv_ilce" value="ALANYA"></div>
+          <div class="alan genis"><button type="button" onclick="vekilKaydet()">Bu vekili kaydet (sonraki kullanımlarda listeden seçilir)</button> <span class="ipucu" id="vekilKayitNot"></span></div>
+        </div>
+      </div>
+
+      <div class="kart">
+        <h3>2. Senetler (Bonolar) <span class="bosluk"></span><button type="button" onclick="bonoEkle()">+ Yeni Bono Ekle</button> <button type="button" onclick="pdfBonoSec()">+ PDF'ten Bono Ekle</button></h3>
+        <div class="kucuk" id="bono1Bas" style="font-weight:600;margin-bottom:6px;display:none">Bono 1</div>
+        <div class="izgara">
+          <div class="alan" id="a_senet_tur"><label>Senet Türü <span></span></label><select data-alan="senet.tur"><option value="">— seçin —</option><option value="bono">Bono</option><option value="cek">Çek</option><option value="adi">Adi Senet</option></select><div class="neden"></div></div>
+          <div class="alan" id="a_senet_tutar"><label>Tutar <span></span></label><input data-alan="senet.tutar" inputmode="decimal"><div class="neden"></div></div>
+          <div class="alan" id="a_senet_para"><label>Para Birimi <span></span></label><select data-alan="senet.para"><option value="">— seçin —</option><option>TL</option><option>EUR</option><option>USD</option><option>GBP</option></select><div class="neden"></div></div>
+          <div class="alan" id="a_senet_vade"><label>Vade (GG/AA/YYYY) <span></span></label><input data-alan="senet.vade" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
+          <div class="alan" id="a_senet_tanzim"><label>Tanzim (GG/AA/YYYY) <span></span></label><input data-alan="senet.tanzim" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
+          <div class="alan" id="a_senet_tanzim_yeri"><label>Tanzim Yeri <span></span></label><input data-alan="senet.tanzim_yeri"><div class="neden"></div></div>
+          <div class="alan"><label>Faiz Oranı (%)</label><input id="faiz" inputmode="decimal"><div class="ipucu" id="faizKaynak">TCMB'den otomatik; değiştirebilirsiniz.</div></div>
+          <div class="alan"><label>Komisyon <span class="kucuk">bonoda %0,3</span></label><input id="komisyon" inputmode="decimal"></div>
+          <div class="alan"><label>Kısmi Ödeme</label><input id="odeme" inputmode="decimal" value="0"></div>
+          <div class="alan"><label>Takip Tarihi (GG/AA/YYYY)</label><input id="takip" placeholder="GG/AA/YYYY"></div>
+          <div class="alan doviz" style="display:none"><label>TCMB Döviz Kuru (1 birim = TL)</label><input id="kur" inputmode="decimal"><div class="ipucu" id="kurBilgi"></div></div>
+          <div class="alan doviz" style="display:none"><label>Harca Esas Değer (TL, yaklaşık)</label><input id="harca" readonly></div>
+        </div>
+        <div id="ekBonolar"></div>
+        <div id="toplamOzet" class="toplamOzet"></div>
+        <input type="file" id="ekDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+      </div>
+
+      <div class="kart">
+        <h3>3. Alacaklı (Lehtar)</h3>
+        <div class="sifatKutu" id="sifatKutu">
+          <b>Alacaklı Sıfatı:</b>
+          <label><input type="radio" name="alacakliSifat" value="lehdar" checked onchange="sifatSec('lehdar')"> Lehdar (Senetteki Alacaklı)</label>
+          <label><input type="radio" name="alacakliSifat" value="hamil" onchange="sifatSec('hamil')"> Hamil (Ciro ile Devralan — Alacaklıyı Elle Gir)</label>
+          <div class="hamilBanner" id="hamilBanner" style="display:none">Hamil seçildi: Alacaklı (hamil) bilgilerini aşağıya elle giriniz.
+            <button type="button" onclick="lehdariCirantaEkle(false)">+ Lehdarı Ciranta Olarak Borçlulara Ekle</button>
+            <div class="ipucu" id="cirantaNot"></div>
+          </div>
+        </div>
+        <details class="vekaletKutu" id="vekaletKutu">
+          <summary><b>Vekaletname (İsteğe Bağlı — Alacaklı TC/VKN ve Adresini Otomatik Al)</b></summary>
+          <div class="kucuk" style="margin:6px 0">Vekaletname var ise yüklemek isterseniz: alacaklının vekaletnamesini buraya PDF veya fotoğraf olarak yükleyebilirsiniz; vekil edenin (alacaklının) TC/VKN ve adres bilgileri otomatik doldurulur. Okunamayan alanlar kırmızı işaretlenir, elle doldurabilirsiniz.</div>
+          <div class="vekaletSatir">
+            <input type="file" id="vekaletDosya" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*">
+            <button type="button" id="vekaletBtn" onclick="vekaletnameYukle()">Vekaletnameyi Oku</button>
+          </div>
+          <div id="vekaletDurum" class="ipucu" style="margin-top:6px"></div>
+        </details>
+        <div class="izgara" id="alacakliAlan"></div>
+        <div class="ibanKutu" id="ibanKutu">
+          <div class="alan" id="a_alacakli_iban">
+            <label>Alacaklı IBAN <span class="kucuk">(isteğe bağlı — boş bırakılırsa XML'e boş IBAN alanı yazılır)</span> <span></span></label>
+            <input data-alan="alacakli.iban" id="ibanGiris" placeholder="TR__ ____ ____ ____ ____ ____ __" autocomplete="off" spellcheck="false">
+            <div class="neden"></div>
+          </div>
+          <div class="ibanYardim">
+            <label class="kucuk">Kayıtlı IBAN'lar</label>
+            <div class="ibanSatir">
+              <select id="ibanKayitli"><option value="">— kayıtlı IBAN seç —</option></select>
+              <button type="button" onclick="ibanKaydet()">Bu IBAN'ı kaydet</button>
+              <button type="button" onclick="ibanSil()">Seçileni sil</button>
+            </div>
+            <div class="ipucu">Sık kullandığınız alacaklı/büro IBAN'larını bir kez kaydedin, sonra tek tıkla seçin.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kart">
+        <h3>4. Borçlular (ve Kefiller) <span class="bosluk"></span><button type="button" onclick="borcluEkle()">+ Borçlu Ekle</button></h3>
+        <div class="sifatKutu" id="cirantaSoru">
+          <b>Bonoda / çekte başka ciranta var mı?</b>
+          <label><input type="radio" name="baskaCiranta" value="hayir" checked onchange="cirantaSorusu('hayir')"> Hayır</label>
+          <label><input type="radio" name="baskaCiranta" value="evet" onchange="cirantaSorusu('evet')"> Evet</label>
+          <div class="cirantaUyari" id="cirantaUyari" style="display:none">⚠ Uyarı: Bonoda/çekte yer alan diğer cirantaları borçlu olarak aşağıya elle giriniz.
+            <button type="button" onclick="cirantaEkle()">+ Ciranta (Borçlu) Ekle</button>
+          </div>
+        </div>
+        <div id="borclular"></div>
+      </div>
+
+      <div style="display:flex;gap:12px;align-items:center">
+        <button class="ana" id="xmlBtn" onclick="xmlOlustur()">UYAP XML Oluştur ve Kaydet</button>
+        <span class="kucuk">XML, cikti klasörüne ve yedeklere kaydedilir, ayrıca indirilir.</span>
+      </div>
+      <div id="sonuc"></div>
+    </div>
+  </div>
+</main>
+<div id="yukleniyor"><div class="donen"></div><div>Belge okunuyor…</div><div class="kucuk">Genellikle 10–30 saniye sürer.</div></div>
+<script>
+const $ = s => document.querySelector(s);
+let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
+let borcluVeri = [];
+const TARAF_ALAN = [["iban","IBAN"],["tip","Kişi / Kurum"],["ad","Ad / Unvan"],["kimlik","TC / Vergi No"],["adres","Adres"],["il","İl"],["ilce","İlçe"],["vergi_dairesi","Vergi Dairesi"],["mersis","MERSİS"]];
+const ZORUNLU = ["senet.tur","senet.tutar","senet.para","senet.vade","senet.tanzim"];
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function trSayi(x, b){ if(b===undefined) b=2; if(x===null||x===undefined||x==="") return ""; return Number(x).toLocaleString("tr-TR",{minimumFractionDigits:b,maximumFractionDigits:b}); }
+function sayiOku(s){ if(s===null||s===undefined) return null; s=String(s).trim().replace(/\s/g,""); if(!s) return null;
+  if(s.includes(",")&&s.includes(".")){ s = s.lastIndexOf(",")>s.lastIndexOf(".") ? s.replace(/\./g,"").replace(",",".") : s.replace(/,/g,""); }
+  else if(s.includes(",")) s=s.replace(",",".");
+  else if(s.includes(".")){ const p=s.split("."); if(p.length>2||(p.length===2&&p[1].length===3)) s=s.replace(/\./g,""); }
+  const f=parseFloat(s); return isNaN(f)?null:f; }
+
+async function baslangic(){
+  try{
+    const r = await fetch("/api/durum"); const j = await r.json();
+    const f=j.faiz;
+    $("#faizRozet").textContent = (f.ticari!=null) ? ("TCMB: Ticari (TL bono/çek) %" + trSayi(f.ticari) + " · Adi %" + trSayi(f.kanuni) + "  (" + f.kaynak + ")") : "TCMB faiz oranları alınamadı";
+    $("#faizRozet").title = (f.ticari_dayanak||"") + " | " + (f.kanuni_dayanak||"");
+    if(!j.gemini){ const g=$("#geminiRozet"); g.style.display=""; g.textContent="Görsel okuma kapalı (Gemini anahtarı yok)"; }
+    $("#takip").value = j.bugun;
+    const v=$("#vekiller"); v.innerHTML="";
+    const liste = (j.vekiller||[]).concat([{secim:"4",ad:"Diğer"}]);
+    liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===liste[0].secim){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
+    v.querySelectorAll("input").forEach(i=>i.onchange=()=>{ v.querySelectorAll("label").forEach(l=>l.classList.toggle("secili", l.querySelector("input").checked)); $("#digerVekil").style.display = (vekilSecim()==="4")?"grid":"none"; });
+  }catch(e){ $("#faizRozet").textContent="Sunucuya ulaşılamadı"; }
+}
+function vekilSecim(){ const s=document.querySelector("input[name=vekil]:checked"); return s?s.value:"4"; }
+
+const birak=$("#birak"), dosya=$("#dosya");
+birak.onclick=()=>dosya.click();
+dosya.onchange=()=>{ if(dosya.files.length) dosyalariYukle(Array.from(dosya.files)); dosya.value=""; };
+["dragenter","dragover"].forEach(e=>{ document.addEventListener(e, ev=>{ev.preventDefault(); birak.classList.add("uzerinde");}); });
+document.addEventListener("dragleave", ev=>{ev.preventDefault(); birak.classList.remove("uzerinde");});
+document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const fs=Array.from(ev.dataTransfer.files||[]); if(fs.length) dosyalariYukle(fs); });
+
+async function yukle(f){
+  $("#yukleniyor").style.display="flex";
+  try{
+    const r = await fetch("/api/oku",{method:"POST", headers:{"X-Dosya-Adi":encodeURIComponent(f.name),"Content-Type":"application/octet-stream"}, body:f});
+    const j = await r.json();
+    if(!r.ok || !j.ok) throw new Error(j.hata||"Okuma başarısız");
+    formuDoldur(j);
+  }catch(e){ alert("Belge okunamadı: "+e.message); }
+  finally{ $("#yukleniyor").style.display="none"; }
+}
+
+function belgesizBasla(){
+  const bos = () => ({deger:null,durum:"okunamadi",neden:"Elle girin"});
+  const t = () => ({tip:{deger:"kisi",durum:"elle",neden:""},ad:bos(),kimlik:bos(),adres:bos(),il:bos(),ilce:bos(),vergi_dairesi:{deger:null,durum:"gerekmez"},mersis:{deger:null,durum:"gerekmez"},rol:"borclu"});
+  formuDoldur({senet:{tur:bos(),tutar:bos(),para:bos(),vade:bos(),tanzim:bos(),tanzim_yeri:bos()}, alacakli:t(), borclular:[t()], onizleme:[], kaynak:"elle", mesaj:"Belgesiz giriş: tüm alanları elle doldurun."});
+}
+function yeniBelge(){ location.reload(); }
+
+function alanHtml(yol, etiket, tip){
+  const id = "a_" + yol.replace(/\./g,"_");
+  const girdi = (tip==="tip") ? '<select data-alan="'+yol+'"><option value="kisi">Kişi</option><option value="kurum">Kurum</option></select>' : '<input data-alan="'+yol+'">';
+  const ek = (tip==="ad") ? '<div class="mersisUnvanUyari">⚠ Uyarı: UYAP için MERSİS\'teki tam tanımlama (tam resmi unvan, büyük harf, kısaltmasız — örn. LİMİTED ŞİRKETİ / ANONİM ŞİRKETİ) yazılması gerekmektedir.<br><button type="button" onclick="mersisUnvanDuzelt(\''+yol+'\')">Büyük Harf + Tam Açılım</button></div>' : "";
+  return '<div class="alan '+(tip==="adres"||tip==="iban"||tip==="ad"?"genis":"")+'" id="'+id+'"><label>'+etiket+' <span></span></label>'+girdi+'<div class="neden"></div>'+ek+'</div>';
+}
+function tarafHtml(onek){ return TARAF_ALAN.map(x=>alanHtml(onek+"."+x[0], x[1], x[0])).join(""); }
+function girdiBul(yol){ return document.querySelector('[data-alan="'+yol+'"]'); }
+
+function alanAyarla(yol, a, etiket){
+  const el = girdiBul(yol); if(!el) return;
+  const kap = el.closest(".alan");
+  let d = a ? a.durum : "okunamadi";
+  let v = a && a.deger!==null && a.deger!==undefined ? a.deger : "";
+  if(yol.endsWith(".tutar") && v!=="") v = trSayi(v);
+  if(el.tagName==="SELECT" && d!=="okunamadi" && v==="") v = el.value;
+  el.value = v;
+  if(el.tagName==="SELECT" && el.selectedIndex < 0) el.selectedIndex = 0;
+  kap.style.display = (d==="gerekmez") ? "none" : "";
+  kap.dataset.durum = d;
+  kap.dataset.etiket = etiket || yol;
+  durumGoster(kap, d, a ? a.neden : "");
+}
+function durumGoster(kap, d, neden){
+  kap.classList.remove("kesin","supheli","okunamadi","elle");
+  const sp = kap.querySelector("label span");
+  const nd = kap.querySelector(".neden");
+  if(d==="gerekmez"){ sp.innerHTML=""; nd.textContent=""; return; }
+  kap.classList.add(d);
+  const ad = {kesin:"Net okundu", supheli:"Tereddütlü — kontrol edin", okunamadi:"Okunamadı — elle girin", elle:"Kontrol edildi / elle girildi"}[d] || "";
+  sp.innerHTML = ad ? ('<span class="durum '+d+'">'+ad+'</span>' + (d==="supheli" ? '<button type="button" class="onayla" onclick="onayla(this)">Doğru ✓</button>' : "")) : "";
+  nd.textContent = (d==="supheli"||d==="okunamadi") ? (neden || (d==="okunamadi"?"Belgede okunamadı; elle girin":"Kontrol edin")) : "";
+}
+function onayla(btn){ const kap=btn.closest(".alan"); kap.dataset.durum="elle"; durumGoster(kap,"elle",""); ozetGuncelle(); }
+
+document.addEventListener("input", ev=>{
+  const el = ev.target; const yol = el.dataset ? el.dataset.alan : null;
+  if(yol){
+    const kap = el.closest(".alan");
+    if(kap && kap.dataset.durum!=="gerekmez"){
+      if(el.value.trim()){ kap.dataset.durum="elle"; durumGoster(kap,"elle",""); }
+      else { kap.dataset.durum="okunamadi"; durumGoster(kap,"okunamadi","Boş bırakıldı; elle girin"); }
+    }
+    if(yol.endsWith(".tip")) tipDegisti(yol);
+    if(yol==="senet.tur"||yol==="senet.para"){ faizGuncelle(); kurGuncelle(); komisyonGuncelle(); }
+    if(yol==="senet.tutar") komisyonGuncelle();
+    ozetGuncelle();
+  }
+  if(el.id==="faiz") durum.faizElle=true;
+  if(el.id==="komisyon") durum.komisyonElle=true;
+  if(el.id==="kur") durum.kurElle=true;
+  if(["odeme","faiz","komisyon","kur"].includes(el.id)) harcaHesapla();
+});
+document.addEventListener("change", ev=>{ if(ev.target.id==="takip"){ durum.kurElle=false; kurGuncelle(); } });
+
+function tipDegisti(yol){
+  const onek = yol.slice(0,-4); const tip = girdiBul(yol).value;
+  ["vergi_dairesi","mersis"].forEach(k=>{
+    const el=girdiBul(onek+"."+k); if(!el) return; const kap=el.closest(".alan");
+    if(tip==="kurum"){ if(kap.dataset.durum==="gerekmez"){ kap.style.display=""; kap.dataset.durum = el.value.trim()?"elle":"okunamadi"; durumGoster(kap, kap.dataset.durum, "Belgede okunamadı; varsa elle girin"); } }
+    else { if(!el.value.trim()){ kap.style.display="none"; kap.dataset.durum="gerekmez"; } }
+  });
+  mersisUnvanGoster();
+  ozetGuncelle();
+}
+
+function borcluCiz(t, i){
+  const d=document.createElement("div"); d.className="borcluKart"; d.dataset.i=i;
+  const kefil = t && t.rol==="kefil";
+  const ciranta = t && t.rol==="ciranta";
+  d.innerHTML = '<div class="bas"><span>'+(kefil?"Kefil":"Borçlu")+" "+(i+1)+(kefil?' <span class="durum supheli">kefil olarak okundu</span>':"")+(ciranta?' <span class="durum elle">'+esc(t.cirantaEtiket||"Ciranta")+'</span>':"")+'</span><button type="button" onclick="borcluSil('+i+')">Sil</button></div><div class="izgara">'+tarafHtml("borclu"+i)+"</div>";
+  $("#borclular").appendChild(d);
+  TARAF_ALAN.forEach(x=>alanAyarla("borclu"+i+"."+x[0], t?t[x[0]]:null, (kefil?"Kefil ":"Borçlu ")+(i+1)+" "+x[1]));
+}
+function borclulariCiz(){ $("#borclular").innerHTML=""; borcluVeri.forEach((t,i)=>borcluCiz(t,i)); }
+function borcluDegerleriTopla(){ return borcluVeri.map((b,i)=>{ const o={rol:b.rol||"borclu", cirantaEtiket:b.cirantaEtiket||""}; TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("borclu"+i+"."+k); const kap=el.closest(".alan"); o[k]={deger:el.value, durum:kap.dataset.durum, neden:kap.querySelector(".neden").textContent}; }); return o; }); }
+function borcluEkle(){ borcluVeri = borcluDegerleriTopla(); const bos={deger:null,durum:"okunamadi",neden:"Elle girin"};
+  borcluVeri.push({rol:"borclu",tip:{deger:"kisi",durum:"elle"},ad:bos,kimlik:bos,adres:bos,il:bos,ilce:bos,vergi_dairesi:{durum:"gerekmez"},mersis:{durum:"gerekmez"}}); borclulariCiz(); ozetGuncelle(); }
+function borcluSil(i){ borcluVeri = borcluDegerleriTopla(); if(borcluVeri.length<=1){alert("En az bir borçlu olmalı");return;} borcluVeri.splice(i,1); borclulariCiz(); ozetGuncelle(); }
+
+function formuDoldur(j){
+  $("#calisma").style.display="grid"; birak.style.display = "none";
+  $("#sonuc").style.display="none";
+  durum.onizleme = j.onizleme||[]; durum.sayfa=0; durum.zoom=1; durum.faizElle=false; durum.komisyonElle=false; durum.kurElle=false;
+  onizlemeGoster();
+  if(j.toplam_sayfa>2) alert("Belge "+j.toplam_sayfa+" sayfa; ilk 2 sayfa okundu.");
+  const s=j.senet||{};
+  [["tur","Senet türü"],["tutar","Tutar"],["para","Para birimi"],["vade","Vade tarihi"],["tanzim","Tanzim tarihi"],["tanzim_yeri","Tanzim yeri"]].forEach(x=>alanAyarla("senet."+x[0], s[x[0]], "Senet: "+x[1]));
+  $("#alacakliAlan").innerHTML = tarafHtml("alacakli");
+  TARAF_ALAN.forEach(x=>alanAyarla("alacakli."+x[0], (j.alacakli||{})[x[0]], "Alacaklı "+x[1]));
+  borcluVeri = (j.borclular && j.borclular.length) ? j.borclular : []; borclulariCiz();
+  ekBonolar = []; ekBonolariCiz();
+  ciroSifirla();
+  mersisUnvanGoster();
+  $("#komisyon").value=""; $("#odeme").value="0";
+  durum.mesaj = j.mesaj||""; durum.kaynak = j.kaynak;
+  faizGuncelle(); komisyonGuncelle(); kurGuncelle();
+  ozetGuncelle();
+  window.scrollTo(0,0);
+}
+
+function onizlemeGoster(){
+  const img=$("#onizleme");
+  if(!durum.onizleme.length){ img.style.display="none"; $("#onizlemeYok").style.display=""; $("#sayfaBilgi").textContent="—"; return; }
+  img.style.display=""; $("#onizlemeYok").style.display="none";
+  img.src = durum.onizleme[durum.sayfa];
+  img.style.width = (durum.zoom*100)+"%";
+  $("#sayfaBilgi").textContent = "Sayfa "+(durum.sayfa+1)+"/"+durum.onizleme.length;
+  $("#zoomBilgi").textContent = Math.round(durum.zoom*100)+"%";
+}
+function sayfaDegis(d){ const n=durum.sayfa+d; if(n>=0&&n<durum.onizleme.length){durum.sayfa=n; onizlemeGoster();} }
+function yakinlas(d){ durum.zoom=Math.min(4, Math.max(0.5, durum.zoom+d)); onizlemeGoster(); }
+
+async function faizGuncelle(){
+  if(durum.faizElle) return;
+  const tur=girdiBul("senet.tur").value||"bono", para=girdiBul("senet.para").value||"TL";
+  try{ const r=await fetch("/api/faiz?tur="+tur+"&para="+para); const j=await r.json(); $("#faiz").value=trSayi(j.oran); $("#faizKaynak").textContent = j.kaynak || "TCMB'den otomatik"; $("#faizKaynak").title=j.kaynak||""; }catch(e){}
+  harcaHesapla();
+}
+function komisyonGuncelle(){
+  if(durum.komisyonElle) { harcaHesapla(); return; }
+  const tur=girdiBul("senet.tur").value, t=sayiOku(girdiBul("senet.tutar").value);
+  $("#komisyon").value = (tur==="bono" && t) ? trSayi(Math.round(t*0.003*100)/100) : "0";
+  harcaHesapla();
+}
+async function kurGuncelle(){
+  const para=girdiBul("senet.para").value;
+  const doviz = para && para!=="TL";
+  document.querySelectorAll(".doviz").forEach(e=>e.style.display = doviz?"":"none");
+  if(!doviz || durum.kurElle) { harcaHesapla(); return; }
+  $("#kurBilgi").textContent="TCMB'den çekiliyor…";
+  try{ const r=await fetch("/api/kur?para="+para+"&takip="+encodeURIComponent($("#takip").value)); const j=await r.json();
+    if(j.kur){ $("#kur").value=String(j.kur).replace(".",","); $("#kurBilgi").textContent="TCMB efektif satış ("+j.tarih+")"; }
+    else { $("#kur").value=""; $("#kurBilgi").textContent=j.hata||"Kur alınamadı; elle girin"; }
+  }catch(e){ $("#kurBilgi").textContent="Kur alınamadı; elle girin"; }
+  harcaHesapla();
+}
+function harcaHesapla(){
+  const pe=girdiBul("senet.para"); const para= pe ? pe.value : "TL"; if(!para || para==="TL") return;
+  const t=sayiOku(girdiBul("senet.tutar").value)||0, k=sayiOku($("#kur").value)||0, kom=sayiOku($("#komisyon").value)||0, od=sayiOku($("#odeme").value)||0;
+  $("#harca").value = (t&&k) ? trSayi((t-od+kom)*k) : "";
+}
+
+function sorunluAlanlar(){
+  const liste=[];
+  document.querySelectorAll("#sag .alan").forEach(kap=>{
+    if(kap.closest("#digerVekil")) return;
+    const d=kap.dataset.durum; if(!d || d==="gerekmez") return;
+    const el=kap.querySelector("input,select");
+    if(!el || !el.dataset.alan) return;
+    const bos = !String(el.value||"").trim();
+    const yol = el.dataset.alan;
+    if(yol==="alacakli.iban" && !bos && !ibanGecerliJs(el.value)){ liste.push({kap, tip:"kirmizi"}); }
+    else if(yol==="alacakli.iban" && bos) { /* IBAN isteğe bağlı */ }
+    else if(d==="okunamadi" && (bos || ZORUNLU.includes(yol) || /\.ad$/.test(yol))) liste.push({kap, tip:"kirmizi"});
+    else if(bos && (ZORUNLU.includes(yol) || /\.ad$/.test(yol))) liste.push({kap, tip:"kirmizi"});
+    else if(d==="supheli") liste.push({kap, tip:"sari"});
+  });
+  return liste;
+}
+function ozetGuncelle(){
+  const k=$("#uyariKutu"); const l=sorunluAlanlar();
+  const kir=l.filter(x=>x.tip==="kirmizi"), sar=l.filter(x=>x.tip==="sari");
+  const link = x => '<li><a onclick="git(\''+x.kap.id+'\')">'+esc(x.kap.dataset.etiket||"")+'</a></li>';
+  let html = durum.mesaj ? ("<div><b>"+esc(durum.mesaj)+"</b></div>") : "";
+  k.className = kir.length ? "kotu" : (sar.length ? "orta" : "iyi");
+  if(kir.length) html += "<b>⛔ "+kir.length+" alan okunamadı veya boş — elle girin:</b><ul>"+kir.map(link).join("")+"</ul>";
+  if(sar.length) html += "<b>⚠️ "+sar.length+' alan tereddütlü okundu — soldaki belgeyle karşılaştırıp kontrol edin (doğruysa "Doğru ✓"):</b><ul>'+sar.map(link).join("")+"</ul>";
+  if(!kir.length && !sar.length) html += "<b>✅ Kontrol bekleyen alan yok.</b> Yine de bilgileri soldaki belgeyle karşılaştırın.";
+  k.innerHTML = html;
+  toplamOzetGuncelle();
+}
+function git(id){ const e=document.getElementById(id); if(!e) return; e.scrollIntoView({behavior:"smooth",block:"center"}); const g=e.querySelector("input,select"); if(g) g.focus(); }
+
+function tarafTopla(onek){ const o={}; TARAF_ALAN.forEach(x=>{ const el=girdiBul(onek+"."+x[0]); o[x[0]]= el ? el.value.trim() : ""; }); return o; }
+
+async function xmlOlustur(){
+  const ibanEl = girdiBul("alacakli.iban");
+  if(ibanEl && ibanEl.value.trim() && !ibanGecerliJs(ibanEl.value)){
+    const kap = ibanEl.closest(".alan");
+    kap.dataset.durum="okunamadi"; durumGoster(kap, "okunamadi", "IBAN geçersiz: TR + 24 rakam olmalı ve kontrol basamakları tutmalı");
+    ozetGuncelle();
+    alert("Alacaklı IBAN geçersiz. TR + 24 rakam olmalı ve kontrol basamakları tutmalı. Düzeltin veya boş bırakın.");
+    git(kap.id);
+    return;
+  }
+  const kimlikSorun = kimlikKontrol();
+  if(kimlikSorun.length){
+    ozetGuncelle();
+    alert("Kimlik/vergi numarası geçersiz. UYAP bu durumda 'Girilen TC Kimlik No Değeri Geçersizdir' hatası verir:\n\n- " + kimlikSorun.join("\n- ") + "\n\nLütfen kırmızı işaretli alanları düzeltin.");
+    if(kimlikSorun[0].id) git(kimlikSorun[0].id);
+    return;
+  }
+  const kurumSorun = kurumTutarlilik();
+  if(kurumSorun.length){
+    ozetGuncelle();
+    alert("Kurum bilgileri tutarsız. UYAP bu durumda 'Kurum bulunamadı' hatası verir:\n\n- " + kurumSorun.join("\n- ") + "\n\nLütfen vergi no ve MERSİS numaralarını düzeltin.");
+    return;
+  }
+  const unvanSorun = mersisUnvanKontrol();
+  if(unvanSorun.length){
+    ozetGuncelle();
+    if(!confirm("Kurum unvanı MERSİS'teki tam tanımlama ile aynı olmayabilir. UYAP, MERSİS'teki tam tanımlama (tam resmi unvan, büyük harf, kısaltmasız) yazılmasını ister:\n\n- " + unvanSorun.join("\n- ") + "\n\nUnvanları MERSİS ile karşılaştırdınız mı? Yine de XML oluşturulsun mu?")) return;
+  }
+  const l=sorunluAlanlar(); const kir=l.filter(x=>x.tip==="kirmizi"), sar=l.filter(x=>x.tip==="sari");
+  if(kir.length){ ozetGuncelle(); if(!confirm(kir.length+" alan okunamadı/boş. Yine de XML oluşturulsun mu?")) { git(kir[0].kap.id); return; } }
+  if(sar.length){ if(!confirm(sar.length+" tereddütlü (sarı) alan var. Belgeyle karşılaştırıp kontrol ettiniz mi?")) { git(sar[0].kap.id); return; } }
+  const form = {
+    vekil_secim: vekilSecim(),
+    vekil_diger: {adsoyad:$("#dv_adsoyad").value, tc:$("#dv_tc").value, buro:$("#dv_buro").value, adres:$("#dv_adres").value, il:$("#dv_il").value, ilce:$("#dv_ilce").value},
+    senet: {tur:girdiBul("senet.tur").value, tutar:girdiBul("senet.tutar").value, para:girdiBul("senet.para").value,
+            vade:girdiBul("senet.vade").value, tanzim:girdiBul("senet.tanzim").value, tanzim_yeri:girdiBul("senet.tanzim_yeri").value,
+            faiz_orani:$("#faiz").value, komisyon_tutari:$("#komisyon").value, odeme_tutari:$("#odeme").value, kur:$("#kur").value},
+    senetler: ekBonoTopla(),
+    takip_tarihi: $("#takip").value,
+    alacakli: tarafTopla("alacakli"),
+    borclular: borcluVeri.map((_,i)=>tarafTopla("borclu"+i))
+  };
+  const btn=$("#xmlBtn"); btn.disabled=true;
+  const s=$("#sonuc");
+  try{
+    const r=await fetch("/api/xml",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)});
+    const j=await r.json();
+    s.style.display="block";
+    if(!r.ok||!j.ok){ s.className="hata"; s.innerHTML="<b>❌ XML oluşturulamadı:</b> "+esc(j.hata||""); return; }
+    const blob=new Blob([j.xml],{type:"application/xml"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=j.dosya_adi; document.body.appendChild(a); a.click(); a.remove();
+    s.className="";
+    s.innerHTML = "<b>✅ XML oluşturuldu ve indirildi.</b><br>Kaydedilen yer: <code>"+esc(j.yol)+"</code><br>Yedek: <code>"+esc(j.yedek)+"</code><br>Faiz oranı: %"+trSayi(j.faiz) +
+      (j.harca_esas ? ("<br>Harca esas değer: "+trSayi(j.harca_esas)+" TL") : "") +
+      (j.uyarilar && j.uyarilar.length ? ("<ul>"+j.uyarilar.map(u=>"<li>⚠️ "+esc(u)+"</li>").join("")+"</ul>") : "") +
+      '<div style="margin-top:8px"><button onclick="fetch(\'/api/klasor\',{method:\'POST\'})">Klasörü Aç</button></div>';
+    s.scrollIntoView({behavior:"smooth"});
+  }catch(e){ s.style.display="block"; s.className="hata"; s.textContent="Hata: "+e.message; }
+  finally{ btn.disabled=false; }
+}
+
+
+// ---------- MERSİS tam unvan uyarısı ----------
+function mersisTaraflar(){ return [["Alacaklı","alacakli"]].concat(borcluVeri.map((_,i)=>["Borçlu "+(i+1),"borclu"+i])); }
+function mersisUnvanGoster(){
+  for(const [,onek] of mersisTaraflar()){
+    const adEl=girdiBul(onek+".ad"), tipEl=girdiBul(onek+".tip");
+    if(!adEl) continue;
+    const u=adEl.closest(".alan").querySelector(".mersisUnvanUyari");
+    if(u) u.style.display = (tipEl && tipEl.value==="kurum") ? "block" : "none";
+  }
+}
+const TR_KELIME = new Set("TURİZM TİCARET LİMİTED ŞİRKETİ ŞİRKET ANONİM SANAYİ YATÇILIK İNŞAAT PAZARLAMA HİZMETLERİ HİZMET OTOMOTİV GIDA TEKSTİL ENERJİ LOJİSTİK İTHALAT İHRACAT DIŞ İÇ VE NAKLİYAT TURİZMİ TİCARETİ SANAYİİ LİMİTEDİ İŞLETMECİLİK DANIŞMANLIK MÜHENDİSLİK MİMARLIK EMLAK GAYRİMENKUL SİGORTA BANKASI HOLDİNG GRUP PETROL MADENCİLİK TARIM HAYVANCILIK ELEKTRİK ELEKTRONİK BİLİŞİM YAZILIM İLETİŞİM MEDİKAL SAĞLIK EĞİTİM OTELCİLİK RESTORAN GIDA İMALAT ÜRETİM DAĞITIM TAŞIMACILIK KİMYA PLASTİK AMBALAJ MOBİLYA METAL MAKİNA MAKİNE".split(" "));
+function trBuyuk(v){
+  return String(v||"").split(/(\s+)/).map(w=>{
+    if(/^\s*$/.test(w)) return w;
+    const tr = w.toLocaleUpperCase("tr-TR");
+    if(/[çğıöşüÇĞİÖŞÜ]/.test(w) || TR_KELIME.has(tr)) return tr;
+    return w.toUpperCase();
+  }).join("");
+}
+function mersisUnvanAcilim(v){
+  let s = trBuyuk(v).replace(/\s+/g," ").trim();
+  s = s.replace(/\bL[İI]M[İI]TED\s+Ş[İI]RKET[İI]\b/g, "LİMİTED ŞİRKETİ");
+  s = s.replace(/\bLTD\.?\s*ŞT[İI]\.?(?=\s|$|,)/g, "LİMİTED ŞİRKETİ");
+  s = s.replace(/\bLTD\.?(?=\s|$)/g, "LİMİTED");
+  s = s.replace(/\bŞT[İI]\.?(?=\s|$)/g, "ŞİRKETİ");
+  s = s.replace(/\bANON[İI]M\s+Ş[İI]RKET[İI]\b/g, "ANONİM ŞİRKETİ");
+  s = s.replace(/\bA\.\s*Ş\.?(?=\s|$|,)/g, "ANONİM ŞİRKETİ");
+  s = s.replace(/\bT[İI]C\.?(?=\s|$)/g, "TİCARET");
+  s = s.replace(/\bSAN\.?(?=\s|$)/g, "SANAYİ");
+  s = s.replace(/\bLİMİTED\s+ŞİRKET(?!İ)/g, "LİMİTED ŞİRKETİ");
+  return s.replace(/\s+/g," ").trim();
+}
+function mersisUnvanDuzelt(yol){
+  const el=girdiBul(yol); if(!el) return;
+  el.value = mersisUnvanAcilim(el.value);
+  const kap=el.closest(".alan");
+  if(el.value.trim()){ kap.dataset.durum="elle"; durumGoster(kap,"elle",""); }
+  ozetGuncelle();
+}
+function mersisUnvanKontrol(){
+  const sorun=[];
+  for(const [ad,onek] of mersisTaraflar()){
+    const tipEl=girdiBul(onek+".tip"), adEl=girdiBul(onek+".ad");
+    if(!adEl || !tipEl || tipEl.value!=="kurum") continue;
+    const v=adEl.value.trim(); if(!v) continue;
+    const neden=[];
+    if(/\bLTD\b|\bŞT[İI]\b|\bSTI\b|\bA\.\s*Ş\b|\bA\.\s*S\b|\bT[İI]C\.|\bSAN\./i.test(v)) neden.push("kısaltma içeriyor (Ltd. / Şti. / A.Ş. / Tic. / San.)");
+    if(/L[İI]M[İI]TED\s+Ş[İI]RKET$/i.test(v.replace(/\.$/,""))) neden.push("sonunda 'ŞİRKETİ' yerine 'ŞİRKET' yazıyor");
+    if(v !== trBuyuk(v)) neden.push("büyük harfle yazılmamış");
+    if(neden.length){
+      sorun.push(ad+" ("+v+"): "+neden.join("; "));
+      const kap=adEl.closest(".alan"); kap.dataset.durum="supheli"; durumGoster(kap,"supheli","MERSİS'teki tam tanımlama yazılmalı: "+neden.join("; "));
+    }
+  }
+  return sorun;
+}
+
+// ---------- Kurum vergi no / MERSİS tutarlılığı ----------
+function kurumTutarlilik(){
+  const sorun=[]; const taraflar=[["Alacaklı","alacakli"]].concat(borcluVeri.map((_,i)=>["Borçlu "+(i+1),"borclu"+i]));
+  const sahip={};
+  for(const [ad,onek] of taraflar){
+    const tipEl=girdiBul(onek+".tip"), kimEl=girdiBul(onek+".kimlik"), merEl=girdiBul(onek+".mersis");
+    const tip=tipEl?tipEl.value:"kisi";
+    const kim=kimEl?kimEl.value.replace(/\D/g,""):"";
+    const mer=merEl?merEl.value.replace(/\D/g,""):"";
+    if(tip==="kurum" && mer.length===16 && mer[0]==="0" && kim && mer.slice(1,11)!==kim){
+      sorun.push(ad+": vergi no "+kim+", MERSİS "+mer+" içindeki vergi no "+mer.slice(1,11)+" ile uyuşmuyor");
+      if(kimEl){ const k=kimEl.closest(".alan"); k.dataset.durum="supheli"; durumGoster(k,"supheli","MERSİS içindeki vergi no ile uyuşmuyor"); }
+    }
+    if(kim){
+      if(sahip[kim]) sorun.push(sahip[kim]+" ile "+ad+" aynı kimlik/vergi numarasını taşıyor ("+kim+")");
+      else sahip[kim]=ad;
+    }
+  }
+  return sorun;
+}
+
+// ---------- Çoklu bono ----------
+let ekBonolar = [];
+function bonoTarih(v){ const m=String(v||"").trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if(!m) return null; return new Date(+m[3], +m[2]-1, +m[1]); }
+function islemisFaizHesap(tutar, oran, vade, takip, tur){
+  const t2 = bonoTarih(takip) || new Date();
+  let bas;
+  if(tur==="bono" || tur==="cek"){ const v=bonoTarih(vade); if(!v) return 0; bas = new Date(v.getTime()+86400000); }
+  else bas = t2;
+  const gun = Math.max(0, Math.round((t2 - bas)/86400000));
+  return Math.round(tutar * (oran/100) * gun / 365 * 100) / 100;
+}
+function ekBonolariCiz(){
+  const kap = $("#ekBonolar"); if(!kap) return;
+  kap.innerHTML = ekBonolar.map((b,i)=>'<div class="bonoKart" data-ek="'+i+'"><div class="bas"><span>Bono '+(i+2)+(b.kaynak?' <span class="kucuk">('+esc(b.kaynak)+')</span>':"")+'</span><button type="button" onclick="bonoSil('+i+')">Sil</button></div><div class="izgara">'
+    + '<div class="alan"><label>Tutar</label><input data-ekalan="tutar" data-i="'+i+'" inputmode="decimal" value="'+esc(b.tutar||"")+'"></div>'
+    + '<div class="alan"><label>Tanzim (GG/AA/YYYY)</label><input data-ekalan="tanzim" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.tanzim||"")+'"></div>'
+    + '<div class="alan"><label>Vade (GG/AA/YYYY)</label><input data-ekalan="vade" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.vade||"")+'"></div>'
+    + '<div class="alan"><label>Faiz Oranı (%)</label><input data-ekalan="faiz" data-i="'+i+'" inputmode="decimal" value="'+esc(b.faiz||"")+'"></div>'
+    + '<div class="alan"><label>Binde 3 Komisyon</label><label style="justify-content:flex-start"><input type="checkbox" data-ekalan="komisyon" data-i="'+i+'" '+(b.komisyon?"checked":"")+' style="width:auto"> %0,3 komisyon eklensin</label><div class="ipucu" id="ekKom'+i+'"></div></div>'
+    + '<div class="alan"><label>Kısmi Ödeme</label><input data-ekalan="odeme" data-i="'+i+'" inputmode="decimal" value="'+esc(b.odeme||"0")+'"></div>'
+    + (b.not ? '<div class="alan genis"><div class="neden" style="display:block;color:var(--sari)">⚠️ '+esc(b.not)+'</div></div>' : "")
+    + '</div></div>').join("");
+  const bas=$("#bono1Bas"); if(bas) bas.style.display = ekBonolar.length ? "" : "none";
+  toplamOzetGuncelle();
+}
+function bonoEkle(veri){
+  const turEl=girdiBul("senet.tur");
+  ekBonolar.push(Object.assign({tutar:"", tanzim:"", vade:"", faiz:$("#faiz").value, komisyon: !turEl || (turEl.value!=="cek" && turEl.value!=="adi"), odeme:"0", kaynak:"", not:""}, veri||{}));
+  ekBonolariCiz();
+}
+function bonoSil(i){ ekBonolar.splice(i,1); ekBonolariCiz(); ozetGuncelle(); }
+document.addEventListener("input", ev=>{
+  const el=ev.target; if(!el.dataset || el.dataset.ekalan===undefined) return;
+  const i=+el.dataset.i, k=el.dataset.ekalan; if(!ekBonolar[i]) return;
+  ekBonolar[i][k] = (k==="komisyon") ? el.checked : el.value;
+  toplamOzetGuncelle();
+});
+document.addEventListener("change", ev=>{
+  const el=ev.target; if(!el.dataset || el.dataset.ekalan!=="komisyon") return;
+  const i=+el.dataset.i; if(ekBonolar[i]) ekBonolar[i].komisyon = el.checked;
+  toplamOzetGuncelle();
+});
+function ekBonoTopla(){
+  return ekBonolar.map(b=>{
+    const t=sayiOku(b.tutar)||0;
+    const kom = b.komisyon ? Math.round(t*0.003*100)/100 : 0;
+    return {tutar:b.tutar, tanzim:b.tanzim, vade:b.vade, faiz_orani:b.faiz, komisyon_tutari:String(kom).replace(".",","), odeme_tutari:b.odeme||"0", para:girdiBul("senet.para").value};
+  });
+}
+function toplamOzetGuncelle(){
+  const k=$("#toplamOzet"); if(!k) return;
+  const turEl=girdiBul("senet.tur"); if(!turEl){ k.innerHTML=""; return; }
+  const tur=turEl.value||"bono", para=girdiBul("senet.para").value||"TL", takip=$("#takip").value;
+  const liste=[{tutar:sayiOku(girdiBul("senet.tutar").value)||0, vade:girdiBul("senet.vade").value, faiz:sayiOku($("#faiz").value)||0, kom:sayiOku($("#komisyon").value)||0, od:sayiOku($("#odeme").value)||0}];
+  ekBonolar.forEach(b=>{ const t=sayiOku(b.tutar)||0; liste.push({tutar:t, vade:b.vade, faiz:sayiOku(b.faiz)||0, kom:b.komisyon?Math.round(t*0.003*100)/100:0, od:sayiOku(b.odeme)||0}); });
+  let asil=0, faiz=0, kom=0, od=0;
+  liste.forEach(x=>{ asil+=x.tutar; od+=x.od; kom+=x.kom; faiz+=islemisFaizHesap(x.tutar, x.faiz, x.vade, takip, tur); });
+  const genel = asil - od + faiz + kom;
+  let html = "<b>Toplam Özet:</b> "+liste.length+" senet · Asıl alacak: <b>"+trSayi(asil)+" "+para+"</b> · İşlemiş faiz: <b>"+trSayi(faiz)+" "+para+"</b> · Komisyon: <b>"+trSayi(kom)+" "+para+"</b>"+(od?" · Kısmi ödeme: <b>"+trSayi(od)+" "+para+"</b>":"")+" · Genel toplam: <b>"+trSayi(genel)+" "+para+"</b>";
+  if(para!=="TL"){ const kur=sayiOku($("#kur").value)||0; if(kur) html += " · TL karşılığı (harca esas): <b>"+trSayi(genel*kur)+" TL</b>"; }
+  k.innerHTML = html;
+  ekBonolar.forEach((b,i)=>{ const e=$("#ekKom"+i); if(e){ const t=sayiOku(b.tutar)||0; e.textContent = b.komisyon ? ("Komisyon: "+trSayi(Math.round(t*0.003*100)/100)) : "Komisyon yok"; } });
+}
+function pdfBonoSec(){ $("#ekDosya").click(); }
+document.addEventListener("change", ev=>{ if(ev.target.id==="ekDosya"){ const fs=Array.from(ev.target.files||[]); ev.target.value=""; if(fs.length) ekDosyalariOku(fs); } });
+async function dosyalariYukle(fs){
+  await yukle(fs[0]);
+  if(fs.length>1) await ekDosyalariOku(fs.slice(1));
+}
+function alanDeger(a){ return a && a.deger!==null && a.deger!==undefined ? String(a.deger) : ""; }
+async function ekDosyalariOku(fs){
+  $("#yukleniyor").style.display="flex";
+  const notlar=[];
+  try{
+    for(const f of fs){
+      const r = await fetch("/api/oku",{method:"POST", headers:{"X-Dosya-Adi":encodeURIComponent(f.name),"Content-Type":"application/octet-stream"}, body:f});
+      const j = await r.json();
+      if(!r.ok || !j.ok){ notlar.push(f.name+": okunamadı ("+(j.hata||"")+")"); continue; }
+      const sn=j.senet||{};
+      const para=alanDeger(sn.para).toUpperCase(), mevcutPara=(girdiBul("senet.para").value||"").toUpperCase();
+      const sorun=[];
+      ["tutar","vade","tanzim"].forEach(x=>{ if(!sn[x] || sn[x].durum!=="kesin") sorun.push(x+" kontrol edin"); });
+      if(para && mevcutPara && para!==mevcutPara) sorun.push("para birimi "+para+" okundu, takipteki para birimi "+mevcutPara+"; aynı takipte farklı para birimi kullanılamaz");
+      const mevcutBorclu = borcluVeri.length ? (girdiBul("borclu0.ad")||{value:""}).value.toLocaleUpperCase("tr-TR").trim() : "";
+      const yeniBorclu = j.borclular && j.borclular.length ? alanDeger(j.borclular[0].ad).toLocaleUpperCase("tr-TR").replace(/\s+/g," ").trim() : "";
+      if(yeniBorclu && mevcutBorclu && yeniBorclu!==mevcutBorclu) sorun.push("bu belgedeki borçlu ("+yeniBorclu+") mevcut borçludan farklı görünüyor; tarafları kontrol edin");
+      let tv = "";
+      if(sn.tutar && sn.tutar.deger!==null && sn.tutar.deger!==undefined){ const n = typeof sn.tutar.deger==="number" ? sn.tutar.deger : sayiOku(String(sn.tutar.deger)); tv = n===null ? String(sn.tutar.deger) : trSayi(n); }
+      bonoEkle({tutar: tv, tanzim: alanDeger(sn.tanzim), vade: alanDeger(sn.vade), kaynak:f.name, not: sorun.join("; ")});
+      if(j.toplam_sayfa>2) notlar.push(f.name+": belge "+j.toplam_sayfa+" sayfa; ilk 2 sayfa okundu. Aynı PDF içinde başka bono varsa + Yeni Bono Ekle ile elle ekleyin.");
+    }
+  }catch(e){ notlar.push("Hata: "+e.message); }
+  finally{ $("#yukleniyor").style.display="none"; }
+  ekBonolariCiz(); ozetGuncelle();
+  if(notlar.length) alert(notlar.join("\n"));
+}
+
+// ---------- Ciro: Lehdar / Hamil ve cirantalar ----------
+let lehdarKayit = null;
+let alacakliSifat = "lehdar";
+function alacakliAnlik(){
+  const o={};
+  TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("alacakli."+k); if(!el) return; const kap=el.closest(".alan"); o[k]={deger:el.value, durum:kap.dataset.durum, neden:kap.querySelector(".neden").textContent, gizli:kap.style.display==="none"}; });
+  const ib=girdiBul("alacakli.iban"); o.iban = ib ? ib.value : "";
+  return o;
+}
+function alacakliYukle(o){
+  TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("alacakli."+k); if(!el || !o[k]) return; const kap=el.closest(".alan");
+    el.value = o[k].deger || ""; kap.style.display = o[k].gizli ? "none" : ""; kap.dataset.durum = o[k].durum || "elle"; durumGoster(kap, kap.dataset.durum, o[k].neden || ""); });
+  const ib=girdiBul("alacakli.iban"); if(ib) ib.value = o.iban || "";
+  tipDegisti("alacakli.tip"); mersisUnvanGoster();
+}
+function alacakliBosalt(){
+  TARAF_ALAN.forEach(x=>{ const k=x[0]; if(k==="iban") return; const el=girdiBul("alacakli."+k); if(!el) return; const kap=el.closest(".alan");
+    if(k==="tip"){ el.value="kisi"; kap.dataset.durum="elle"; durumGoster(kap,"elle",""); return; }
+    el.value="";
+    if(k==="vergi_dairesi" || k==="mersis"){ kap.style.display="none"; kap.dataset.durum="gerekmez"; durumGoster(kap,"gerekmez",""); return; }
+    kap.style.display=""; kap.dataset.durum="okunamadi"; durumGoster(kap,"okunamadi","Hamil (alacaklı) bilgisini elle giriniz"); });
+  const ib=girdiBul("alacakli.iban"); if(ib) ib.value="";
+  mersisUnvanGoster();
+}
+function ciroSifirla(){
+  lehdarKayit=null; alacakliSifat="lehdar";
+  const r=document.querySelector('input[name="alacakliSifat"][value="lehdar"]'); if(r) r.checked=true;
+  const h=$("#hamilBanner"); if(h) h.style.display="none";
+  const n=$("#cirantaNot"); if(n) n.textContent="";
+  const c=document.querySelector('input[name="baskaCiranta"][value="hayir"]'); if(c) c.checked=true;
+  const u=$("#cirantaUyari"); if(u) u.style.display="none";
+  ciroGorunurluk();
+}
+function ciroGorunurluk(){
+  const t=girdiBul("senet.tur"); const adi = t && t.value==="adi";
+  ["sifatKutu","cirantaSoru"].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display = adi ? "none" : ""; });
+}
+document.addEventListener("change", ev=>{ if(ev.target.dataset && ev.target.dataset.alan==="senet.tur") ciroGorunurluk(); });
+function normAd(v){ return String(v||"").toLocaleUpperCase("tr-TR").replace(/[^0-9A-ZÇĞİÖŞÜ ]/g," ").replace(/\b(LTD|ŞTİ|STI|LİMİTED|ŞİRKETİ|SIRKETI|A|Ş|TİC|TIC)\b/g," ").replace(/\s+/g," ").trim(); }
+function sifatSec(v){
+  if(v===alacakliSifat) return;
+  if(v==="hamil"){
+    lehdarKayit = alacakliAnlik();
+    alacakliSifat="hamil";
+    alacakliBosalt();
+    $("#hamilBanner").style.display="";
+    lehdariCirantaEkle(true);
+  } else {
+    alacakliSifat="lehdar";
+    if(lehdarKayit) alacakliYukle(lehdarKayit);
+    $("#hamilBanner").style.display="none";
+  }
+  ozetGuncelle();
+}
+function lehdariCirantaEkle(otomatik){
+  const not=$("#cirantaNot");
+  const L = lehdarKayit;
+  if(!L || !L.ad || !String(L.ad.deger||"").trim()){ if(not) not.textContent="Senetteki lehdar bilgisi yok; cirantayı + Ciranta (Borçlu) Ekle ile elle girebilirsiniz."; return; }
+  borcluVeri = borcluDegerleriTopla();
+  const lad=normAd(L.ad.deger), lkim=String((L.kimlik&&L.kimlik.deger)||"").replace(/\D/g,"");
+  const var_ = borcluVeri.some(b=>{ const bad=normAd(b.ad&&b.ad.deger), bkim=String((b.kimlik&&b.kimlik.deger)||"").replace(/\D/g,""); return (lkim && bkim && lkim===bkim) || (lad && bad && lad===bad); });
+  if(var_){ if(not) not.textContent="Lehdar zaten borçlular arasında; tekrar eklenmedi."; return; }
+  const kopya={rol:"ciranta", cirantaEtiket:"Ciranta (Lehdar)"};
+  TARAF_ALAN.forEach(x=>{ const k=x[0]; if(k==="iban") return; const a=L[k]; kopya[k] = a ? {deger:a.deger, durum:(a.deger?"elle":(a.durum||"okunamadi")), neden:a.neden||""} : {deger:null,durum:"okunamadi",neden:"Elle girin"}; });
+  borcluVeri.push(kopya);
+  borclulariCiz(); mersisUnvanGoster(); ozetGuncelle();
+  if(not) not.textContent = otomatik ? "Lehdar otomatik olarak borçlulara (ciranta) eklendi; istemiyorsanız silebilirsiniz." : "Lehdar, ciranta olarak borçlulara eklendi; istemiyorsanız silebilirsiniz.";
+}
+function bosKartMi(b){ return !["ad","kimlik","adres"].some(k=>b[k] && String(b[k].deger||"").trim()); }
+function cirantaEkle(){
+  borcluVeri = borcluDegerleriTopla();
+  const bos={deger:null,durum:"okunamadi",neden:"Ciranta bilgisini elle giriniz"};
+  borcluVeri.push({rol:"ciranta", cirantaEtiket:"Ciranta", tip:{deger:"kisi",durum:"elle"},ad:bos,kimlik:bos,adres:bos,il:bos,ilce:bos,vergi_dairesi:{durum:"gerekmez"},mersis:{durum:"gerekmez"}});
+  borclulariCiz(); ozetGuncelle();
+}
+function cirantaSorusu(v){
+  const u=$("#cirantaUyari");
+  if(v==="evet"){
+    u.style.display="";
+    borcluVeri = borcluDegerleriTopla();
+    if(!borcluVeri.some(bosKartMi)) cirantaEkle();
+  } else u.style.display="none";
+}
+
+async function vekilKaydet(){
+  const v={adsoyad:$("#dv_adsoyad").value, tc:$("#dv_tc").value, buro:$("#dv_buro").value, adres:$("#dv_adres").value, il:$("#dv_il").value, ilce:$("#dv_ilce").value};
+  const not=$("#vekilKayitNot");
+  if(!v.adsoyad.trim()){ not.textContent="Önce ad soyad girin."; return; }
+  try{
+    const r=await fetch("/api/vekil",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(v)});
+    const j=await r.json();
+    if(!r.ok || !j.ok) throw new Error(j.hata||"Kaydedilemedi");
+    const kap=$("#vekiller");
+    const liste=(j.vekiller||[]).concat([{secim:"4",ad:"Diğer"}]);
+    kap.innerHTML="";
+    liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===j.secim){ l.classList.add("secili"); l.querySelector("input").checked=true; } kap.appendChild(l); });
+    kap.querySelectorAll("input").forEach(i=>i.onchange=()=>{ kap.querySelectorAll("label").forEach(l=>l.classList.toggle("secili", l.querySelector("input").checked)); $("#digerVekil").style.display = (vekilSecim()==="4")?"grid":"none"; });
+    $("#digerVekil").style.display="none";
+    not.textContent="Kaydedildi ve seçildi.";
+  }catch(e){ not.textContent="Hata: "+e.message; }
+}
+
+// ---------- Vekaletname (alacaklı TC/adres) ----------
+async function vekaletnameYukle(){
+  const inp=$("#vekaletDosya"); const f=inp.files && inp.files[0];
+  const d=$("#vekaletDurum");
+  if(!f){ d.textContent="Önce vekaletname dosyasını seçin."; return; }
+  if(!girdiBul("alacakli.ad")){ d.textContent="Önce senedi yükleyin veya elle giriş başlatın."; return; }
+  $("#yukleniyor").style.display="flex";
+  $("#vekaletBtn").disabled=true;
+  d.textContent="Vekaletname okunuyor…";
+  try{
+    const r=await fetch("/api/vekaletname-oku",{method:"POST",headers:{"X-Dosya-Adi":encodeURIComponent(f.name),"Content-Type":"application/octet-stream"},body:f});
+    const j=await r.json();
+    if(!r.ok || !j.ok) throw new Error(j.hata||"Okuma başarısız");
+    d.textContent = vekaletnameUygula(j);
+  }catch(e){ d.textContent="Vekaletname okunamadı: "+e.message+". Alacaklı bilgilerini elle doldurunuz."; }
+  finally{ $("#yukleniyor").style.display="none"; $("#vekaletBtn").disabled=false; }
+}
+function vkYaz(k, a, etiket){
+  const el=girdiBul("alacakli."+k); if(!el || !a) return;
+  const kap=el.closest(".alan");
+  if(a.durum==="gerekmez") return;
+  kap.style.display="";
+  el.value = (a.deger===null || a.deger===undefined) ? "" : a.deger;
+  let durum=a.durum;
+  if(!el.value.trim()) durum="okunamadi";
+  kap.dataset.durum=durum;
+  durumGoster(kap, durum, durum==="okunamadi" ? (a.neden || "Vekaletnameden okunamadı — lütfen elle doldurunuz") : ("Vekaletnameden alındı" + (a.neden ? ": "+a.neden : "") + "; kontrol edin"));
+  if(durum==="kesin"){ kap.dataset.durum="supheli"; durumGoster(kap,"supheli","Vekaletnameden alındı; kontrol edin"); }
+}
+function vekaletnameUygula(j){
+  const hamil = (typeof alacakliSifat!=="undefined") && alacakliSifat==="hamil";
+  const tipEl=girdiBul("alacakli.tip");
+  const tip = j.tip && j.tip.deger;
+  if(tip==="kisi" || tip==="kurum"){
+    if(hamil || !tipEl.value || tipEl.value!==tip){ tipEl.value=tip; }
+    tipDegisti("alacakli.tip");
+  }
+  // kimlik ve adres: vekaletnameden alınır; okunamadıysa kırmızı işaretlenir
+  ["kimlik","adres","il","ilce"].forEach(k=>vkYaz(k, j[k]));
+  if(tip==="kurum") vkYaz("mersis", j.mersis);
+  // ad: boşsa, hamil modunda ya da vekaletname daha tam unvan veriyorsa
+  const adEl=girdiBul("alacakli.ad");
+  if(j.ad && j.ad.deger){
+    const mevcut=adEl.value.trim();
+    if(!mevcut || hamil || (j.ad.durum==="kesin" && String(j.ad.deger).trim().length>mevcut.length && mevcut.toLocaleUpperCase("tr-TR").split(" ")[0]===String(j.ad.deger).trim().toLocaleUpperCase("tr-TR").split(" ")[0])){
+      vkYaz("ad", j.ad);
+    }
+  } else if(!adEl.value.trim()){
+    vkYaz("ad", j.ad || {deger:null,durum:"okunamadi"});
+  }
+  mersisUnvanGoster();
+  ozetGuncelle();
+  let m = j.okuma_ozeti || "";
+  if(j.mesaj) m += " " + j.mesaj;
+  const kim=j.kimlik||{}, adr=j.adres||{};
+  if(kim.deger || adr.deger) m = (m || "Vekaletname okundu.") + " Alacaklı " + (hamil ? "(hamil) " : "") + "bilgilerine yazıldı.";
+  return m;
+}
+
+// ---------- TC / VKN / MERSİS kesin kontrol ----------
+function tcGecerliJs(v){
+  if(!/^[1-9]\d{10}$/.test(v)) return false;
+  const d = v.split("").map(Number);
+  const d10 = ((d[0]+d[2]+d[4]+d[6]+d[8])*7 - (d[1]+d[3]+d[5]+d[7])) % 10;
+  const d11 = d.slice(0,10).reduce((a,b)=>a+b,0) % 10;
+  return ((d10+10)%10)===d[9] && d11===d[10];
+}
+function vknGecerliJs(v){
+  if(!/^\d{10}$/.test(v)) return false;
+  const d = v.split("").map(Number);
+  let toplam=0;
+  for(let i=0;i<9;i++){ const tmp=(d[i]+(9-i))%10; let katki=0; if(tmp!==0){ katki=(tmp*Math.pow(2,9-i))%9; if(katki===0) katki=9; } toplam+=katki; }
+  return (10-(toplam%10))%10===d[9];
+}
+function kimlikKontrol(){
+  const sorun=[];
+  const isaretle=(el, neden)=>{ if(!el) return; const kap=el.closest(".alan"); if(!kap) return; kap.dataset.durum="okunamadi"; durumGoster(kap,"okunamadi",neden); if(!sorun.id) sorun.id = kap.id; };
+  const taraflar=[["Alacaklı","alacakli"]].concat(borcluVeri.map((_,i)=>["Borçlu "+(i+1),"borclu"+i]));
+  for(const [ad,onek] of taraflar){
+    const tipEl=girdiBul(onek+".tip"), kimEl=girdiBul(onek+".kimlik"), merEl=girdiBul(onek+".mersis");
+    const tip=tipEl?tipEl.value:"kisi";
+    const ham=kimEl?kimEl.value.replace(/\s/g,""):"";
+    const adDeger=(girdiBul(onek+".ad")||{value:""}).value.trim();
+    const etiket=ad+(adDeger?" ("+adDeger+")":"");
+    let hata="";
+    if(tip==="kisi"){
+      if(!ham) hata="TC Kimlik No boş";
+      else if(!/^\d+$/.test(ham)) hata="TC Kimlik No yalnızca 11 rakamdan oluşmalıdır; yazılan: '"+ham+"'";
+      else if(!tcGecerliJs(ham)) hata="Geçersiz TC Kimlik No ("+ham+"); 11 rakam ve geçerli kontrol hanesi olmalı";
+    } else {
+      if(ham && !/^\d+$/.test(ham)) hata="Vergi No yalnızca 10 rakamdan oluşmalıdır; yazılan: '"+ham+"'";
+      else if(ham && !vknGecerliJs(ham)) hata="Geçersiz Vergi No ("+ham+"); 10 rakam ve geçerli kontrol hanesi olmalı";
+      const mer=merEl?merEl.value.replace(/\s/g,""):"";
+      if(mer && !/^\d{16}$/.test(mer)){
+        const mh="MERSİS No 16 rakamdan oluşmalıdır; yazılan: '"+mer+"'";
+        sorun.push(etiket+": "+mh); isaretle(merEl, mh);
+      }
+    }
+    if(hata){ sorun.push(etiket+": "+hata); isaretle(kimEl, hata); }
+  }
+  if(typeof vekilSecim==="function" && vekilSecim()==="4"){
+    const v=$("#dv_tc"); const vt=v?v.value.replace(/\s/g,""):"";
+    if(vt && !tcGecerliJs(vt)){ sorun.push("Vekil (Diğer): Geçersiz TC Kimlik No ("+vt+"); 11 rakam ve geçerli kontrol hanesi olmalı"); if(v){ v.style.borderColor="#c0392b"; } }
+  }
+  return sorun;
+}
+
+baslangic();
+
+// ---------- Alacaklı IBAN ----------
+function ibanNormJs(v){ let s=String(v||"").replace(/[\s\-\.]/g,"").toUpperCase(); if(/^[0-9]{24}$/.test(s)) s="TR"+s; return s; }
+function ibanGecerliJs(v){
+  const s=ibanNormJs(v);
+  if(!/^TR[0-9]{24}$/.test(s)) return false;
+  const y=s.slice(4)+s.slice(0,4);
+  let kalan=0;
+  for(const ch of y){ const d=parseInt(ch,36); const parca = d>9 ? String(d) : String(d); for(const c of parca){ kalan=(kalan*10+Number(c))%97; } }
+  return kalan===1;
+}
+function ibanBicimle(s){ s=ibanNormJs(s); return s.replace(/(.{4})/g,"$1 ").trim(); }
+let ibanKayitlari=[];
+function ibanListeCiz(){
+  const sel=document.getElementById("ibanKayitli"); if(!sel) return;
+  sel.innerHTML='<option value="">— kayıtlı IBAN seç —</option>'+ibanKayitlari.map((x,i)=>'<option value="'+i+'">'+esc(x.ad)+' — '+esc(ibanBicimle(x.iban))+'</option>').join("");
+}
+async function ibanlariYukle(){ try{ const r=await fetch("/api/ibanlar"); const j=await r.json(); ibanKayitlari=j.liste||[]; ibanListeCiz(); }catch(e){} }
+async function ibanKaydet(){
+  const el=girdiBul("alacakli.iban");
+  if(!el || !ibanGecerliJs(el.value)){ alert("Önce geçerli bir IBAN girin."); return; }
+  const adEl=girdiBul("alacakli.ad");
+  const ad=prompt("Bu IBAN için kayıt adı:", adEl ? adEl.value : "");
+  if(ad===null) return;
+  const r=await fetch("/api/ibanlar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ad:ad, iban:ibanNormJs(el.value)})});
+  const j=await r.json();
+  if(!j.ok){ alert(j.hata||"Kaydedilemedi"); return; }
+  ibanKayitlari=j.liste||[]; ibanListeCiz();
+}
+async function ibanSil(){
+  const sel=document.getElementById("ibanKayitli");
+  if(sel.value===""){ alert("Silmek için kayıtlı IBAN seçin."); return; }
+  const x=ibanKayitlari[Number(sel.value)];
+  if(!confirm(x.ad+" kaydı silinsin mi?")) return;
+  const r=await fetch("/api/ibanlar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sil:true, iban:x.iban})});
+  const j=await r.json(); ibanKayitlari=j.liste||[]; ibanListeCiz();
+}
+document.addEventListener("change", ev=>{
+  if(ev.target && ev.target.id==="ibanKayitli" && ev.target.value!==""){
+    const x=ibanKayitlari[Number(ev.target.value)];
+    const el=girdiBul("alacakli.iban");
+    if(x && el){ el.value=ibanBicimle(x.iban); const kap=el.closest(".alan"); kap.dataset.durum="elle"; durumGoster(kap,"elle",""); ozetGuncelle(); }
+  }
+});
+document.addEventListener("focusout", ev=>{
+  const el=ev.target;
+  if(el && el.dataset && el.dataset.alan==="alacakli.iban" && el.value.trim()){
+    const kap=el.closest(".alan");
+    if(ibanGecerliJs(el.value)){ el.value=ibanBicimle(el.value); if(kap.dataset.durum!=="kesin"){ kap.dataset.durum="elle"; durumGoster(kap,"elle",""); } }
+    else { kap.dataset.durum="okunamadi"; durumGoster(kap,"okunamadi","IBAN geçersiz: TR + 24 rakam olmalı ve kontrol basamakları tutmalı"); }
+    ozetGuncelle();
+  }
+});
+ibanlariYukle();
+</script>
+</body>
+</html>
+"""
+
+if __name__ == "__main__":
+    main()

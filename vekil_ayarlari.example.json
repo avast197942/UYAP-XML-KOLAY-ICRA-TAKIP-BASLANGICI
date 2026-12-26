@@ -1,0 +1,15 @@
+{
+  "vekiller": {
+    "1": {
+      "ad": "AD",
+      "soyad": "SOYAD",
+      "tc": "11111111110",
+      "buro": "Av. Ad Soyad",
+      "adres": "Örnek Mah. Örnek Cad. No:1",
+      "il": "ANTALYA",
+      "ilce": "ALANYA",
+      "il_kodu": "7",
+      "ilce_kodu": "3"
+    }
+  }
+}

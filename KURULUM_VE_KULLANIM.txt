@@ -1,0 +1,91 @@
+UYAP-XML KOLAY İCRA TAKİP BAŞLANGICI
+Her hakkı saklıdır. Av. Mehmet ÜNVER tarafından geliştirilmiştir.
+
+Bu program; senet ve çek bilgilerinin girilmesi ve diğer hususların (faiz hesabı,
+komisyon, döviz kuru, harca esas değer vb.) daha kolay ve pratik olarak
+yapılabilmesi amacı ile yazılmıştır.
+
+------------------------------------------------------------
+1. GITHUB'DAN İNDİRME
+------------------------------------------------------------
+- Programın GitHub sayfasını açın.
+- Yeşil "Code" düğmesine, ardından "Download ZIP" seçeneğine tıklayın.
+- İnen ZIP dosyasına sağ tıklayıp "Tümünü ayıkla" ile bir klasöre çıkarın
+  (örnek: C:\UYAP-XML).
+
+------------------------------------------------------------
+2. PYTHON KURULUMU
+------------------------------------------------------------
+- https://www.python.org/downloads/ adresinden Python 3.10 veya üstünü indirin.
+- Kurulum ekranında "Add python.exe to PATH" kutusunu işaretleyip kurun.
+- Kontrol için komut istemine şunu yazın:  python --version
+
+------------------------------------------------------------
+3. GEREKLİ PAKETLER
+------------------------------------------------------------
+- Program klasöründe adres çubuğuna cmd yazıp Enter'a basın.
+- Şu komutu çalıştırın:
+
+    pip install -r requirements.txt
+
+  Bu komut requests, lxml ve PyMuPDF paketlerini kurar.
+
+------------------------------------------------------------
+4. VEKİL BİLGİLERİ
+------------------------------------------------------------
+- vekil_ayarlari.example.json dosyasını kopyalayın ve kopyanın adını
+  vekil_ayarlari.json yapın.
+- Dosyayı Not Defteri ile açıp örnek bilgileri kendi ad, soyad, TC kimlik no,
+  büro adı, adres, il ve ilçe bilgilerinizle değiştirin.
+- Alternatif: Programda vekil olarak "Diğer" seçin, bilgileri girin ve
+  "Bu vekili kaydet" düğmesine basın. Bilgiler vekil_ayarlari.json dosyasına
+  kaydedilir ve sonraki açılışta listeden seçilebilir.
+- vekil_ayarlari.json kişisel bilgi içerir; başkalarıyla paylaşmayın.
+
+------------------------------------------------------------
+5. İSTEĞE BAĞLI: GEMINI API ANAHTARI
+------------------------------------------------------------
+- Belge görüntülerinin yapay zeka ile okunması için ücretsiz bir Gemini API
+  anahtarı kullanılabilir (https://aistudio.google.com/apikey).
+- Windows'ta: Ayarlar > Sistem > Hakkında > Gelişmiş sistem ayarları >
+  Ortam Değişkenleri > Yeni. Değişken adı: GEMINI_API_KEY, değeri: anahtarınız.
+- Anahtar yoksa program PDF içindeki metinden okuma yapar; okunamayan alanlar
+  elle girilmek üzere işaretlenir.
+- API anahtarınızı kimseyle paylaşmayın ve GitHub'a yüklemeyin.
+
+------------------------------------------------------------
+6. PROGRAMI ÇALIŞTIRMA
+------------------------------------------------------------
+- uyap_xml_baslat.bat dosyasına çift tıklayın.
+- Tarayıcıda http://127.0.0.1:8765 adresi açılır. Açılmazsa bu adresi
+  tarayıcıya kendiniz yazın.
+- Program yalnızca kendi bilgisayarınızda çalışır.
+
+------------------------------------------------------------
+7. KULLANIM
+------------------------------------------------------------
+1) Bono/çek/senet PDF veya fotoğrafını sürükleyip bırakın. Birden fazla bono
+   için birden çok dosya seçebilirsiniz. Belge yoksa elle giriş yapabilirsiniz.
+2) 1. Vekil: Takibi açacak vekili seçin.
+3) 2. Senetler (Bonolar): Tür, tutar, para birimi, tanzim ve vade tarihlerini
+   kontrol edin. "+ Yeni Bono Ekle" veya "+ PDF'ten Bono Ekle" ile aynı
+   takibe başka bono ekleyebilirsiniz. Toplam Özet satırı genel toplamı gösterir.
+4) 3. Alacaklı: Senet ciro edilmemişse "Lehdar" seçili kalır ve senetteki
+   alacaklı kullanılır. Ciro ile devralan hamil takip açacaksa "Hamil" seçin;
+   alacaklı bilgilerini elle girin. Lehdar, ciranta olarak borçlulara otomatik
+   eklenir; istemiyorsanız silebilirsiniz.
+5) 4. Borçlular: "Bonoda / çekte başka ciranta var mı?" sorusuna "Evet"
+   derseniz diğer cirantaları borçlu olarak elle girin.
+6) Kurum taraflarında unvanı MERSİS'teki tam tanımlama ile (tam resmi unvan,
+   büyük harf, kısaltmasız) yazın.
+7) Alacaklı IBAN isteğe bağlıdır; girilirse TR + 24 rakam olmalıdır.
+8) "UYAP XML Oluştur ve Kaydet" düğmesine basın. Dosya cikti klasörüne
+   kaydedilir.
+9) XML dosyasını UYAP toplu icra takip açma ekranından yükleyin ve takip
+   bilgilerini kontrol edin.
+
+------------------------------------------------------------
+NOT
+------------------------------------------------------------
+Oluşturulan XML'deki bilgilerin doğruluğunu UYAP'a yüklemeden önce kontrol
+ediniz. Faiz, kur ve taraf bilgileri kullanıcının kontrolüne tabidir.

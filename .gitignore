@@ -1,0 +1,8 @@
+cikti/
+yedekler/
+logs/
+vekil_ayarlari.json
+*.xml
+*.pdf
+__pycache__/
+.env
