@@ -67,6 +67,18 @@ ALACAK_KODLARI = {
 VARSAYILAN_CEK_TAZMINATI_ORANI = 0.10
 BANKA_CEK_SORUMLULUK_2026 = 16350.0
 
+# TCMB'nin resmi listesi: "5941 Sayılı Kanun Kapsamında Karşılıksız Çek Yaprağı İçin
+# Bankanın Sorumlu Olduğu Tutar" (TCMB > Mevzuat > Ödeme Sistemleri > Tebliğler sayfasından bağlanır).
+TCMB_CEK_LISTE_SAYFA = "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Main+Menu/Banka+Hakkinda/Mevzuat/Odeme+Sistemleri/Teblig/Karsiliksiz+Cek+Yapragi+Icin+Bankanin+Sorumlu+Oldugu+Tutarr/"
+TCMB_CEK_LISTE_YEDEK_PDF = "https://www.tcmb.gov.tr/wps/wcm/connect/f04e05db-705c-49ce-a48b-862def9aac7e/5941_liste_2026.pdf?MOD=AJPERES"
+TCMB_CEK_CACHE = Path(__file__).resolve().parent / "logs" / "tcmb_cek_sorumluluk_cache.json"
+TCMB_CEK_CACHE_GUN = 7
+# Doğrulanmış yedek satırlar: (yürürlük GG.AA.YYYY, tutar TL, RG)
+TCMB_CEK_YEDEK_SATIRLAR = [
+    ("31.01.2025", 12650.0, "24 Ocak 2025 – 32792"),
+    ("30.01.2026", 16350.0, "29 Ocak 2026 – 33152"),
+]
+
 # ==================== VEKİLLER (AVUKATLAR) ====================
 # Vekil bilgileri kişisel veridir; kod içine yazılmaz.
 # Programın bulunduğu klasördeki vekil_ayarlari.json dosyasından okunur.
@@ -204,6 +216,7 @@ class Senet:
     cek_tazminati_orani: float = 0.0
     cek_tazminati_tutari: float = 0.0
     cek_tazminati_ciranta_haric: bool = True
+    odeme_turu: str = ""  # çek: hayir | yasal | farkli
 
 @dataclass
 class DovizBilgisi:
@@ -535,6 +548,153 @@ class CekTazminatHesaplayici:
         logger.info(f"💰 Çek tazminatı hesaplandı: {karsiliksiz_tutar} × %{oran*100} = {tazminat}")
         return tazminat
 
+# ==================== TCMB ÇEK BANKA SORUMLULUK TUTARI ====================
+_TR_AYLAR = {"ocak": 1, "şubat": 2, "subat": 2, "mart": 3, "nisan": 4, "mayıs": 5, "mayis": 5, "haziran": 6,
+             "temmuz": 7, "ağustos": 8, "agustos": 8, "eylül": 9, "eylul": 9, "ekim": 10, "kasım": 11, "kasim": 11,
+             "aralık": 12, "aralik": 12}
+
+
+def _pdf_metni(veri: bytes) -> str:
+    try:
+        try:
+            import pymupdf as _fitz
+        except ImportError:
+            import fitz as _fitz
+        with _fitz.open(stream=veri, filetype="pdf") as doc:
+            return "\n".join(p.get_text() for p in doc)
+    except Exception:
+        pass
+    import subprocess, tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+        f.write(veri)
+        yol = f.name
+    try:
+        out = subprocess.run(["pdftotext", "-layout", yol, "-"], capture_output=True, timeout=20)
+        return out.stdout.decode("utf-8", errors="replace")
+    finally:
+        try:
+            Path(yol).unlink()
+        except Exception:
+            pass
+
+
+def _cek_liste_ayristir(metin: str) -> List[Dict[str, Any]]:
+    """Tablo: '... 29 Ocak 2026 – 33152  30 Ocak 2026  16.350.- TL' (PDF metni satır satır da gelebilir) -> yürürlük + tutar."""
+    duz = re.sub(r"\s+", " ", metin)
+    ay = r"(Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)"
+    tarih = r"(\d{1,2})\s+" + ay + r"\s+(\d{4})"
+    satir_re = re.compile(tarih + r"\s*[–\-]?\s*[\d\.]+(?:\s*\(Mükerrer\))?\s+" + tarih + r"\s+(\d{1,3}(?:\.\d{3})*(?:,\d+)?)\s*\.?\s*-\s*TL", re.I)
+    satirlar = []
+    for m in satir_re.finditer(duz):
+        g1, ay1, y1, g2, ay2, y2, tut = m.groups()
+        ay_no = _TR_AYLAR.get(ay2.lower())
+        if not ay_no:
+            continue
+        try:
+            yururluk = datetime(int(y2), ay_no, int(g2)).date()
+            tutar = float(tut.replace(".", "").replace(",", "."))
+        except ValueError:
+            continue
+        if tutar <= 0:
+            continue
+        satirlar.append({"yururluk": yururluk.strftime("%d.%m.%Y"), "tutar": tutar, "rg": f"{int(g1)} {ay1} {y1}"})
+    return satirlar
+
+
+class CekBankaSorumluluk:
+    """Yıllık TCMB karşılıksız çek yaprağı banka sorumluluk tutarı (canlı + 7 gün önbellek + yedek)."""
+
+    _bellek: Optional[Tuple[float, Dict[str, Any]]] = None
+
+    @staticmethod
+    def _sec(satirlar: List[Dict[str, Any]], gun) -> Optional[Dict[str, Any]]:
+        uygun = []
+        for s in satirlar:
+            try:
+                t = datetime.strptime(s["yururluk"], "%d.%m.%Y").date()
+            except Exception:
+                continue
+            if t <= gun:
+                uygun.append((t, s))
+        if not uygun:
+            return None
+        return sorted(uygun, key=lambda x: x[0])[-1][1]
+
+    @staticmethod
+    def _canli() -> Tuple[List[Dict[str, Any]], str]:
+        pdf_url = TCMB_CEK_LISTE_YEDEK_PDF
+        try:
+            r = requests.get(TCMB_CEK_LISTE_SAYFA, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            r.raise_for_status()
+            m = re.search(r'href="([^"]*5941_liste[^"]*\.pdf[^"]*)"', r.text, re.I)
+            if m:
+                href = m.group(1).replace("&amp;", "&")
+                pdf_url = href if href.startswith("http") else "https://www.tcmb.gov.tr" + href
+        except Exception as e:
+            logger.warning(f"⚠️ TCMB çek listesi sayfası alınamadı: {e}")
+        r = requests.get(pdf_url, timeout=12, headers={"User-Agent": "Mozilla/5.0"})
+        r.raise_for_status()
+        satirlar = _cek_liste_ayristir(_pdf_metni(r.content))
+        if not satirlar:
+            raise ValueError("TCMB çek sorumluluk listesi ayrıştırılamadı")
+        return satirlar, pdf_url
+
+    @classmethod
+    def getir(cls, yenile: bool = False) -> Dict[str, Any]:
+        import time as _time
+        bugun = datetime.now().date()
+        if cls._bellek and not yenile and (_time.time() - cls._bellek[0]) < 3600:
+            return cls._bellek[1]
+
+        satirlar, kaynak, canli = None, "", False
+        if not yenile:
+            try:
+                veri = json.loads(TCMB_CEK_CACHE.read_text(encoding="utf-8"))
+                yas = (datetime.now() - datetime.fromisoformat(veri["guncelleme"])).days
+                if yas < TCMB_CEK_CACHE_GUN and veri.get("satirlar"):
+                    satirlar, kaynak, canli = veri["satirlar"], veri.get("kaynak", ""), True
+            except Exception:
+                pass
+        if satirlar is None:
+            try:
+                satirlar, kaynak = cls._canli()
+                canli = True
+                try:
+                    TCMB_CEK_CACHE.parent.mkdir(exist_ok=True)
+                    TCMB_CEK_CACHE.write_text(json.dumps({
+                        "guncelleme": datetime.now().isoformat(timespec="seconds"),
+                        "kaynak": kaynak, "satirlar": satirlar}, ensure_ascii=False, indent=1), encoding="utf-8")
+                except Exception as e:
+                    logger.warning(f"⚠️ TCMB çek sorumluluk önbelleği yazılamadı: {e}")
+                logger.info(f"✅ TCMB çek banka sorumluluk listesi canlı çekildi: {len(satirlar)} satır")
+            except Exception as e:
+                logger.warning(f"⚠️ TCMB çek sorumluluk tutarı canlı alınamadı: {e}")
+                try:
+                    veri = json.loads(TCMB_CEK_CACHE.read_text(encoding="utf-8"))
+                    if veri.get("satirlar"):
+                        satirlar, kaynak, canli = veri["satirlar"], veri.get("kaynak", ""), True
+                except Exception:
+                    pass
+        if not satirlar:
+            satirlar = [{"yururluk": y, "tutar": t, "rg": rg} for y, t, rg in TCMB_CEK_YEDEK_SATIRLAR]
+            kaynak, canli = "Program içi doğrulanmış yedek (TCMB Tebliği 2026/4, RG 29.01.2026 / 33152)", False
+
+        sec = cls._sec(satirlar, bugun) or {"yururluk": "30.01.2026", "tutar": BANKA_CEK_SORUMLULUK_2026, "rg": "29 Ocak 2026 – 33152"}
+        yil = int(sec["yururluk"][-4:])
+        sonuc = {
+            "tutar": float(sec["tutar"]),
+            "yil": yil,
+            "yururluk": sec["yururluk"],
+            "rg": sec.get("rg", ""),
+            "canli": canli,
+            "kaynak": kaynak,
+            "etiket": f"{yil} TCMB Limiti: {tr_sayi(float(sec['tutar']))} TL",
+            "guncel_yil_mi": yil == bugun.year,
+        }
+        cls._bellek = (_time.time(), sonuc)
+        return sonuc
+
+
 # ==================== DOĞRULAMA ====================
 def tc_dogrula(tc: str) -> Tuple[bool, str]:
     if re.match(r'^\d{11}$', tc):
@@ -796,7 +956,7 @@ class UyapXmlOlusturucu:
         else:
             takip_yolu, mahiyet, aciklama48 = "0", "1401", "GENEL HACİZ YOLU"
         
-        talep_metni = self._talep_metni(senet, doviz)
+        talep_metni = self._talep_metni(senet, doviz, senetler)
         
         root = ET.Element("exchangeData")
         header = ET.SubElement(root, "exchangeHeader")
@@ -1169,14 +1329,32 @@ class UyapXmlOlusturucu:
                 ref.set("id", tid)
                 ref.set("to", "taraf")
 
-    def _talep_metni(self, senet: Senet, doviz: Optional[DovizBilgisi]) -> str:
+    def _cek_kismi_notu(self, senetler: Optional[List[Senet]]) -> str:
+        if not senetler:
+            return ""
+        parcalar = []
+        coklu = len(senetler) > 1
+        for i, sn in enumerate(senetler, 1):
+            if sn.tur != "cek" or not sn.odeme_tutari or sn.odeme_tutari <= 0:
+                continue
+            kalan = round(sn.tutar - sn.odeme_tutari, 2)
+            onek = f"{i}. çek ({sn.cek_no}): " if coklu and sn.cek_no else (f"{i}. çek: " if coklu else "")
+            dusum = "banka yasal sorumluluk bedeli" if sn.odeme_turu == "yasal" else "kısmi ödeme"
+            parcalar.append(
+                f"{onek}Çek bedeli {tr_sayi(sn.tutar)} {sn.para} olup {tr_sayi(sn.odeme_tutari)} {sn.para} {dusum} düşülerek "
+                f"{tr_sayi(kalan)} {sn.para} karşılıksız kalan kısım talep edilmiştir."
+            )
+        return (" " + " ".join(parcalar)) if parcalar else ""
+
+    def _talep_metni(self, senet: Senet, doviz: Optional[DovizBilgisi], senetler: Optional[List[Senet]] = None) -> str:
+        kismi_notu = self._cek_kismi_notu(senetler if senetler is not None else [senet])
         if senet.para == "TL" or not doviz:
             return (
                 f"Tutarındaki toplam alacağın tahsilde tekerrür olmamak şartıyla, "
                 f"takip tarihinden itibaren Asıl alacağa ({ALACAK_KODLARI.get(senet.tur, ALACAK_KODLARI['adi'])['aciklama']}) - YILLIK (%{tr_sayi(senet.faiz_orani)}) oranında "
                 f"ve değişen oranlarda işleyecek {('Reeskont - Avans Faizi' if senet.tur in ('bono', 'cek') else 'Yasal Faiz')}, icra gideri ve vekalet ücreti ile birlikte tahsili talebidir. "
                 f"(Fazlaya dair ve faiz oranlarındaki artıştan doğan talep hakkımız saklıdır) "
-                f"TBK. 100.mad. gereğince kısmi ödemeler öncelikle varsa işlemiş faiz, masraf ve ferilere mahsup edilecektir."
+                f"TBK. 100.mad. gereğince kısmi ödemeler öncelikle varsa işlemiş faiz, masraf ve ferilere mahsup edilecektir." + kismi_notu
             )
         else:
             return (
@@ -1190,7 +1368,7 @@ class UyapXmlOlusturucu:
                 f"fiili ödeme günündeki EFEKTİF SATIŞ kuru üzerinden - "
                 f"icra gideri ve vekalet ücreti ile birlikte tahsili talebidir. "
                 f"(Fazlaya dair ve faiz oranlarındaki artıştan doğan talep hakkımız saklıdır) "
-                f"TBK. 100.mad. gereğince kısmi ödemeler öncelikle varsa işlemiş faiz, masraf ve ferilere mahsup edilecektir."
+                f"TBK. 100.mad. gereğince kısmi ödemeler öncelikle varsa işlemiş faiz, masraf ve ferilere mahsup edilecektir." + kismi_notu
             )
 
 # ==================== ANA PROGRAM ====================

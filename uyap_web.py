@@ -795,9 +795,21 @@ def xml_uret(form):
             raise ValueError(f"{etk}para birimi ({g_para}) takipteki para biriminden ({para}) farklı. Aynı takipteki evrakların para birimi aynı olmalıdır.")
         tutar_i = _sayi(g.get("tutar"), etk + "Tutar")
         odeme_i = _sayi(g.get("odeme_tutari"), etk + "Kısmi ödeme", zorunlu=False, sifir_olur=True)
+        if tur == "cek" and g.get("karsiliksiz_kalan") not in (None, ""):
+            # Kullanıcı karşılıksız kalan miktarı doğrudan girdiyse ödenen = çek tutarı − karşılıksız kalan
+            kalan_girilen = _sayi(g.get("karsiliksiz_kalan"), etk + "Karşılıksız kalan miktar", zorunlu=False, sifir_olur=True)
+            if kalan_girilen <= 0:
+                raise ValueError(etk + "Karşılıksız kalan miktar sıfırdan büyük olmalıdır")
+            if kalan_girilen > tutar_i + 0.004:
+                raise ValueError(etk + "Karşılıksız kalan miktar çek tutarından büyük olamaz")
+            odeme_i = round(tutar_i - kalan_girilen, 2)
+        if odeme_i < 0:
+            raise ValueError(etk + "Ödenen tutar negatif olamaz")
         if odeme_i > tutar_i:
             raise ValueError(etk + "Kısmi ödeme tutardan büyük olamaz")
         karsiliksiz_i = round(max(0.0, tutar_i - odeme_i), 2)
+        if tur == "cek" and karsiliksiz_i <= 0:
+            raise ValueError(etk + "Karşılıksız kalan miktar sıfırdan büyük olmalıdır (ödenen tutar çek tutarından küçük olmalı)")
 
         if tur == "cek":
             ibraz_i = tarih_normalize(_metin(g.get("ibraz_tarihi") or g.get("vade")))
@@ -852,6 +864,7 @@ def xml_uret(form):
             tanzim_yeri=_buyuk(g.get("tanzim_yeri") or s.get("tanzim_yeri")),
             faiz_orani=faiz_i, faiz_kaynagi=faiz_kaynak,
             komisyon_tutari=komisyon_i, odeme_tutari=odeme_i,
+            odeme_turu=(_metin(g.get("odeme_turu")).lower() if tur == "cek" else ""),
             cek_no=_metin(g.get("cek_no")),
             banka_adi=_buyuk(g.get("banka_adi")),
             banka_sube_adi=_buyuk(g.get("banka_sube_adi")),
@@ -1209,7 +1222,12 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, SAYFA, "text/html; charset=utf-8")
             if u.path == "/api/durum":
                 vekiller = [{"secim": k, "ad": f"Av. {v['ad'].capitalize()} {v['soyad']}"} for k, v in U.VEKILLER.items()]
-                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "vekiller": vekiller,
+                try:
+                    cek_limit = U.CekBankaSorumluluk.getir()
+                except Exception as e:
+                    log.warning("Çek banka sorumluluk tutarı alınamadı: %s", e)
+                    cek_limit = {"tutar": U.BANKA_CEK_SORUMLULUK_2026, "yil": 2026, "etiket": "2026 TCMB Limiti: 16.350 TL", "canli": False}
+                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "vekiller": vekiller, "cek_banka_limiti": cek_limit,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
             if u.path == "/api/faiz":
                 tur = (q.get("tur") or ["bono"])[0]
@@ -1381,6 +1399,12 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .evrakSekme button{flex:1;min-width:160px;padding:10px 14px;font-weight:600;border:2px solid var(--cizgi);background:#fff;border-radius:10px;transition:.12s}
 .evrakSekme button.aktif{border-color:var(--ana);background:#fdf3e7;color:var(--ana)}
 .cekAlan{display:none}
+.cekBankaPanel{display:none;border:1.5px solid #c9b596;border-radius:10px;background:#fffdf8;padding:10px 12px;margin:10px 0}
+.cekBankaPanel .secenekler{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.cekBankaPanel .secenekler label{border:1.5px solid var(--cizgi);border-radius:18px;padding:5px 11px;background:#fff;cursor:pointer;font-size:13px}
+.cekBankaPanel .secenekler label.secili{border-color:var(--ana);background:#fdf3e7;font-weight:600}
+.cekBankaPanel .ikili{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px;margin-top:6px}
+.cekBankaHata{display:none;color:var(--kirmizi);font-weight:600;font-size:12.5px;margin-top:5px}
 .cekBilgiKutu{display:none;background:#fff8eb;border:1px solid #e6c27a;border-radius:9px;padding:10px 12px;margin:10px 0;font-size:12.5px;color:#5a3e00;line-height:1.45}
 .cekBilgiKutu b{color:#3d2800}
 .cekCirantaUyari{display:none;background:#fdecea;border:1px solid #d98276;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:12.5px;color:#7a1a12}
@@ -1476,6 +1500,22 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
           <div class="alan doviz" style="display:none"><label>TCMB Döviz Kuru (1 birim = TL)</label><input id="kur" inputmode="decimal"><div class="ipucu" id="kurBilgi"></div></div>
           <div class="alan doviz" style="display:none"><label>Harca Esas Değer (TL, yaklaşık)</label><input id="harca" readonly></div>
         </div>
+        <div class="cekBankaPanel cekAlan" id="cekBankaPanel">
+          <b>Banka Yasal Bedeli &amp; Karşılıksız Kalan Miktar</b> <span class="kucuk" id="cekBankaLimitEtiket">2026 TCMB Limiti: 16.350 TL</span>
+          <div class="kucuk" style="margin-top:3px"><b>Bankadan Yasal Sorumluluk Bedeli Alındı mı?</b></div>
+          <div class="secenekler" id="cekBankaSecim">
+            <label class="secili"><input type="radio" name="cekBankaSecim" value="hayir" checked onchange="cekBankaSecimUygula('hayir')"> Hayır (Ödeme yapılmadı)</label>
+            <label><input type="radio" name="cekBankaSecim" value="yasal" onchange="cekBankaSecimUygula('yasal')"> Evet — Banka Yasal Bedeli (<span class="cekLimitYazi">16.350 TL</span>) Alındı</label>
+            <label><input type="radio" name="cekBankaSecim" value="farkli" onchange="cekBankaSecimUygula('farkli')"> Kısmi Ödeme / Farklı Tutar Var</label>
+          </div>
+          <div class="ikili">
+            <div class="alan"><label>Ödenen Tutar</label><input id="cekOdenen" inputmode="decimal" value="0"></div>
+            <div class="alan"><label>Karşılıksız Kalan Miktar</label><input id="cekKalan" inputmode="decimal"><div class="ipucu">Ödenen veya karşılıksız kalan miktardan hangisini yazarsanız diğeri otomatik hesaplanır.</div></div>
+            <div class="alan"><label>Banka Yasal Sorumluluk Bedeli (TL) <span class="kucuk">elle değiştirilebilir</span></label><input id="cekBankaLimit" inputmode="decimal"></div>
+          </div>
+          <div class="ipucu" id="cekBankaNot"></div>
+          <div class="cekBankaHata" id="cekBankaHata"></div>
+        </div>
         <div id="ekBonolar"></div>
         <div id="toplamOzet" class="toplamOzet"></div>
         <input type="file" id="ekDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
@@ -1565,6 +1605,7 @@ async function baslangic(){
     $("#faizRozet").title = (f.ticari_dayanak||"") + " | " + (f.kanuni_dayanak||"");
     if(!j.gemini){ const g=$("#geminiRozet"); g.style.display=""; g.textContent="Görsel okuma kapalı (Gemini anahtarı yok)"; }
     $("#takip").value = j.bugun;
+    if(j.cek_banka_limiti && j.cek_banka_limiti.tutar){ cekBankaLimitiAyarla(j.cek_banka_limiti); }
     const v=$("#vekiller"); v.innerHTML="";
     const liste = [{secim:"2",ad:"Av. Mehmet ÜNVER"}].concat(j.vekiller.filter(x=>x.secim!=="2")).concat([{secim:"4",ad:"Diğer"}]);
     liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim==="2"){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
@@ -1758,7 +1799,101 @@ function evrakTuruUygula(){
     ccu.style.display = (cekMi && cirantaVar && tazAcik) ? "block" : "none";
   }
   if(typeof ciroGorunurluk==="function") ciroGorunurluk();
+  if(typeof cekPanelGorunum==="function") cekPanelGorunum();
 }
+
+// ---------- Çek: Banka yasal bedeli & karşılıksız kalan miktar ----------
+let cekBankaLimiti = {tutar:16350, yil:2026, etiket:"2026 TCMB Limiti: 16.350 TL"};
+let cekBankaSecim = "hayir";
+function cekLimitTutar(){ const el=$("#cekBankaLimit"); const v=el?sayiOku(el.value):null; return (v&&v>0)?v:cekBankaLimiti.tutar; }
+function cekLimitYazi(){ return trSayi(cekLimitTutar(), 0) + " TL"; }
+function cekLimitEtiketleri(){
+  const yil = cekBankaLimiti.yil;
+  document.querySelectorAll(".cekLimitYazi").forEach(e=>e.textContent = cekLimitYazi());
+  const et=$("#cekBankaLimitEtiket"); if(et) et.textContent = yil + " TCMB Limiti: " + cekLimitYazi() + (cekBankaLimiti.canli===false ? " (yedek değer)" : "");
+  const lo=$("#lblOdeme"); const turEl=girdiBul("senet.tur");
+  if(lo && turEl && turEl.value==="cek") lo.textContent = "Bankanın Ödediği Kısmi Tutar (" + yil + ": " + cekLimitYazi() + ")";
+}
+function cekBankaLimitiAyarla(b){
+  cekBankaLimiti = b;
+  const el=$("#cekBankaLimit"); if(el && !el.dataset.elle) el.value = trSayi(b.tutar);
+  cekLimitEtiketleri();
+}
+function cekParaTL(){ const p=girdiBul("senet.para"); return !p || !p.value || p.value==="TL"; }
+function cekPanelGorunum(){
+  const turEl=girdiBul("senet.tur"); const cekMi = turEl && turEl.value==="cek";
+  const p=$("#cekBankaPanel"); if(p) p.style.display = cekMi ? "block" : "none";
+  // Çekte eski "kısmi ödeme" ve salt-okunur "karşılıksız kalan" alanları panelin içinde yönetilir (değerleri korunur).
+  const od=$("#odeme"); if(od){ const k=od.closest(".alan"); if(k) k.style.display = cekMi ? "none" : ""; }
+  const kk=$("#karsiliksizKalan"); if(kk){ const k=kk.closest(".alan"); if(k) k.style.display = "none"; }
+  document.querySelectorAll("#cekBankaSecim label").forEach(l=>{ const r=l.querySelector("input"); l.classList.toggle("secili", r && r.value===cekBankaSecim); });
+  const farkli = cekBankaSecim==="farkli";
+  ["cekOdenen","cekKalan"].forEach(id=>{ const e=$("#"+id); if(e) e.readOnly = !farkli; });
+  cekLimitEtiketleri();
+}
+function cekHataGoster(msg){ const h=$("#cekBankaHata"); if(!h) return; h.textContent = msg||""; h.style.display = msg ? "block" : "none"; }
+function cekPanelSenkron(kaynak){
+  const t = sayiOku(girdiBul("senet.tutar").value) || 0;
+  const odEl=$("#cekOdenen"), klEl=$("#cekKalan"), od=$("#odeme");
+  if(!odEl || !klEl || !od) return;
+  let odenen = sayiOku(od.value) || 0;
+  if(kaynak==="kalan"){
+    const kl = sayiOku(klEl.value);
+    if(kl!==null){ odenen = Math.round((t - kl)*100)/100; odEl.value = trSayi(odenen); }
+  } else if(kaynak==="odenen"){
+    const o = sayiOku(odEl.value); odenen = o===null ? 0 : o;
+  }
+  od.value = String(odenen).replace(".", ",");
+  if(kaynak!=="kalan"){ klEl.value = t ? trSayi(Math.round((t - odenen)*100)/100) : ""; }
+  if(kaynak!=="odenen" && kaynak!=="kalan"){ odEl.value = trSayi(odenen); }
+  let hata="";
+  const kalan = Math.round((t - odenen)*100)/100;
+  if(odenen < 0) hata = "Ödenen tutar negatif olamaz.";
+  else if(t && odenen > t) hata = "Ödenen tutar çek tutarından büyük olamaz.";
+  else if(t && kalan <= 0) hata = "Karşılıksız kalan miktar sıfırdan büyük olmalıdır.";
+  cekHataGoster(hata);
+  komisyonGuncelle(); harcaHesapla(); toplamOzetGuncelle();
+}
+function cekBankaSecimUygula(v){
+  cekBankaSecim = v;
+  const t = sayiOku(girdiBul("senet.tutar").value) || 0;
+  const not=$("#cekBankaNot");
+  if(v==="hayir"){
+    $("#odeme").value = "0";
+    if(not) not.textContent = "Banka ödeme yapmadı: karşılıksız kalan miktar çek tutarının tamamıdır.";
+  } else if(v==="yasal"){
+    if(cekParaTL()){
+      const lim = cekLimitTutar();
+      const odenen = t ? Math.min(t, lim) : lim;
+      $("#odeme").value = String(Math.round(odenen*100)/100).replace(".", ",");
+      if(not) not.textContent = "Banka yasal sorumluluk bedeli (" + cekLimitYazi() + ") ödenmiş kabul edildi: ödenen = " + (t && t < lim ? "çek tutarı (limitin altında)" : cekLimitYazi()) + ".";
+    } else {
+      if(not) not.textContent = "Banka yasal sorumluluk bedeli (" + cekLimitYazi() + ") TL olarak belirlenmiştir. Yabancı para çekte bankanın ödediği tutarı çekin para birimi cinsinden 'Kısmi Ödeme / Farklı Tutar Var' seçeneğiyle giriniz.";
+      cekBankaSecim = "farkli";
+      const r=document.querySelector('input[name=cekBankaSecim][value=farkli]'); if(r) r.checked=true;
+    }
+  } else {
+    if(not) not.textContent = "Ödenen tutarı veya karşılıksız kalan miktarı giriniz; diğeri otomatik hesaplanır.";
+  }
+  cekPanelGorunum();
+  cekPanelSenkron("secim");
+}
+document.addEventListener("input", ev=>{
+  const id = ev.target && ev.target.id;
+  if(id==="cekOdenen"){ cekPanelSenkron("odenen"); }
+  else if(id==="cekKalan"){ cekPanelSenkron("kalan"); }
+  else if(id==="cekBankaLimit"){ ev.target.dataset.elle="1"; cekLimitEtiketleri(); if(cekBankaSecim==="yasal") cekBankaSecimUygula("yasal"); }
+  else if(ev.target && ev.target.dataset && ev.target.dataset.alan==="senet.tutar"){
+    const turEl=girdiBul("senet.tur");
+    if(turEl && turEl.value==="cek"){ if(cekBankaSecim==="yasal" && cekParaTL()) cekBankaSecimUygula("yasal"); else cekPanelSenkron("tutar"); }
+  }
+});
+document.addEventListener("change", ev=>{
+  if(ev.target && ev.target.dataset && ev.target.dataset.alan==="senet.para"){
+    const turEl=girdiBul("senet.tur"); if(turEl && turEl.value==="cek") cekPanelGorunum();
+  }
+});
+
 function komisyonGuncelle(){
   const turEl = girdiBul("senet.tur");
   const tur = turEl ? turEl.value : "bono";
@@ -1767,6 +1902,10 @@ function komisyonGuncelle(){
   const kalan = Math.max(0, t - od);
   const kkEl = $("#karsiliksizKalan");
   if(kkEl) kkEl.value = t ? trSayi(kalan) : "";
+  const aktif = document.activeElement;
+  const co=$("#cekOdenen"), ck=$("#cekKalan");
+  if(co && aktif!==co) co.value = trSayi(od);
+  if(ck && aktif!==ck) ck.value = t ? trSayi(Math.round((t - od)*100)/100) : "";
   const komVar = $("#komisyonVar") ? $("#komisyonVar").checked : true;
   if(!durum.komisyonElle){
     if(!komVar){ $("#komisyon").value = "0,00"; }
@@ -1884,7 +2023,7 @@ async function xmlOlustur(){
             hesap_no:(girdiBul("senet.hesap_no")||{value:""}).value, odeme_yeri:(girdiBul("senet.odeme_yeri")||{value:""}).value,
             faiz_orani:$("#faiz").value, komisyon_tutari:$("#komisyon").value, komisyon_var:$("#komisyonVar")?$("#komisyonVar").checked:true,
             cek_tazminati_tutari:$("#cekTazminat")?$("#cekTazminat").value:"0", cek_tazminati_var:$("#cekTazminatVar")?$("#cekTazminatVar").checked:false,
-            odeme_tutari:$("#odeme").value, kur:$("#kur").value},
+            odeme_tutari:$("#odeme").value, odeme_turu:(girdiBul("senet.tur").value==="cek"?cekBankaSecim:""), kur:$("#kur").value},
     senetler: ekBonoTopla(),
     takip_tarihi: $("#takip").value,
     alacakli: tarafTopla("alacakli"),
@@ -2019,7 +2158,15 @@ function ekBonolariCiz(){
       + '<div class="alan"><label>Banka Adı</label><input data-ekalan="banka_adi" data-i="'+i+'" value="'+esc(b.banka_adi||"")+'"></div>'
       + '<div class="alan"><label>Şube Adı</label><input data-ekalan="banka_sube_adi" data-i="'+i+'" value="'+esc(b.banka_sube_adi||"")+'"></div>') : "")
     + '<div class="alan"><label>Faiz Oranı (%)</label><input data-ekalan="faiz" data-i="'+i+'" inputmode="decimal" value="'+esc(b.faiz||"")+'"></div>'
-    + '<div class="alan"><label>'+(cekMi?'Bankanın Ödediği Kısmi Tutar':'Kısmi Ödeme')+'</label><input data-ekalan="odeme" data-i="'+i+'" inputmode="decimal" value="'+esc(b.odeme||"0")+'"></div>'
+    + (cekMi ? "" : ('<div class="alan"><label>Kısmi Ödeme</label><input data-ekalan="odeme" data-i="'+i+'" inputmode="decimal" value="'+esc(b.odeme||"0")+'"></div>'))
+    + (cekMi ? ('<div class="alan genis cekBankaPanel" style="display:block"><b>Banka Yasal Bedeli &amp; Karşılıksız Kalan Miktar</b> <span class="kucuk">'+(cekBankaLimiti.yil||"")+' TCMB Limiti: '+cekLimitYazi()+'</span>'
+        + '<div class="secenekler"><label class="'+((b.bankaSecim||"hayir")==="hayir"?"secili":"")+'"><input type="radio" name="ekCekSecim'+i+'" data-eksecim="hayir" data-i="'+i+'" '+((b.bankaSecim||"hayir")==="hayir"?"checked":"")+'> Hayır (Ödeme yapılmadı)</label>'
+        + '<label class="'+(b.bankaSecim==="yasal"?"secili":"")+'"><input type="radio" name="ekCekSecim'+i+'" data-eksecim="yasal" data-i="'+i+'" '+(b.bankaSecim==="yasal"?"checked":"")+'> Evet — Banka Yasal Bedeli ('+cekLimitYazi()+') Alındı</label>'
+        + '<label class="'+(b.bankaSecim==="farkli"?"secili":"")+'"><input type="radio" name="ekCekSecim'+i+'" data-eksecim="farkli" data-i="'+i+'" '+(b.bankaSecim==="farkli"?"checked":"")+'> Kısmi Ödeme / Farklı Tutar Var</label></div>'
+        + '<div class="ikili"><div class="alan"><label>Ödenen Tutar</label><input data-ekalan="odeme" data-i="'+i+'" inputmode="decimal" value="'+esc(b.odeme||"0")+'" '+(b.bankaSecim==="farkli"?"":"readonly")+'></div>'
+        + '<div class="alan"><label>Karşılıksız Kalan Miktar</label><input data-ekalan="kalan" data-i="'+i+'" inputmode="decimal" value="'+esc(trSayi(Math.max(0,(sayiOku(b.tutar)||0)-(sayiOku(b.odeme)||0))))+'" '+(b.bankaSecim==="farkli"?"":"readonly")+'></div></div>'
+        + '<div class="ipucu">Ödenen veya karşılıksız kalan miktardan hangisini yazarsanız diğeri otomatik hesaplanır.</div><div class="cekBankaHata" id="ekCekHata'+i+'"></div></div>') : "")
+
     + (cekMi ? ('<div class="alan"><label>%10 Çek Tazminatı</label><label style="justify-content:flex-start"><input type="checkbox" data-ekalan="tazminat" data-i="'+i+'" '+(b.tazminat!==false?"checked":"")+' style="width:auto"> %10 tazminat eklensin</label><div class="ipucu" id="ekTaz'+i+'"></div></div>') : "")
     + '<div class="alan"><label>Binde 3 Komisyon</label><label style="justify-content:flex-start"><input type="checkbox" data-ekalan="komisyon" data-i="'+i+'" '+(b.komisyon?"checked":"")+' style="width:auto"> %0,3 komisyon eklensin</label><div class="ipucu" id="ekKom'+i+'"></div></div>'
     + (b.not ? '<div class="alan genis"><div class="neden" style="display:block;color:var(--sari)">⚠️ '+esc(b.not)+'</div></div>' : "")
@@ -2030,7 +2177,7 @@ function ekBonolariCiz(){
 function bonoEkle(veri){
   const turEl=girdiBul("senet.tur");
   const tur = turEl ? turEl.value : "bono";
-  ekBonolar.push(Object.assign({tutar:"", tanzim:"", vade:"", cek_no:"", banka_adi:"", banka_sube_adi:"", faiz:$("#faiz").value, komisyon: tur!=="adi", tazminat: tur==="cek", odeme:"0", kaynak:"", not:""}, veri||{}));
+  ekBonolar.push(Object.assign({tutar:"", tanzim:"", vade:"", cek_no:"", banka_adi:"", banka_sube_adi:"", faiz:$("#faiz").value, komisyon: tur!=="adi", tazminat: tur==="cek", odeme:"0", bankaSecim:"hayir", kaynak:"", not:""}, veri||{}));
   ekBonolariCiz();
 }
 function bonoSil(i){ ekBonolar.splice(i,1); ekBonolariCiz(); ozetGuncelle(); }
@@ -2038,7 +2185,32 @@ document.addEventListener("input", ev=>{
   const el=ev.target; if(!el.dataset || el.dataset.ekalan===undefined) return;
   const i=+el.dataset.i, k=el.dataset.ekalan; if(!ekBonolar[i]) return;
   ekBonolar[i][k] = (k==="komisyon"||k==="tazminat") ? el.checked : el.value;
+  if(k==="kalan" || k==="odeme" || k==="tutar"){
+    const t=sayiOku(ekBonolar[i].tutar)||0;
+    if(k==="kalan"){ const kl=sayiOku(el.value); if(kl!==null) ekBonolar[i].odeme = String(Math.round((t-kl)*100)/100).replace(".", ","); }
+    const kart=el.closest(".bonoKart");
+    if(kart){
+      const od=sayiOku(ekBonolar[i].odeme)||0;
+      const odEl=kart.querySelector('[data-ekalan="odeme"]'), klEl=kart.querySelector('[data-ekalan="kalan"]');
+      if(odEl && odEl!==el) odEl.value = ekBonolar[i].odeme;
+      if(klEl && klEl!==el) klEl.value = t ? trSayi(Math.round((t-od)*100)/100) : "";
+      const h=$("#ekCekHata"+i);
+      if(h){ let m=""; if(od<0) m="Ödenen tutar negatif olamaz."; else if(t && od>=t) m="Karşılıksız kalan miktar sıfırdan büyük olmalıdır."; h.textContent=m; h.style.display=m?"block":"none"; }
+    }
+  }
   toplamOzetGuncelle();
+});
+document.addEventListener("change", ev=>{
+  const el=ev.target; if(!el.dataset || el.dataset.eksecim===undefined) return;
+  const i=+el.dataset.i, b=ekBonolar[i]; if(!b) return;
+  const v=el.dataset.eksecim; b.bankaSecim=v;
+  const t=sayiOku(b.tutar)||0;
+  if(v==="hayir") b.odeme="0";
+  else if(v==="yasal"){
+    if(cekParaTL()){ const lim=cekLimitTutar(); b.odeme=String(Math.round((t?Math.min(t,lim):lim)*100)/100).replace(".", ","); }
+    else { b.bankaSecim="farkli"; alert("Banka yasal sorumluluk bedeli (" + cekLimitYazi() + ") TL olarak belirlenmiştir. Yabancı para çekte bankanın ödediği tutarı çekin para birimi cinsinden giriniz."); }
+  }
+  ekBonolariCiz(); ozetGuncelle();
 });
 document.addEventListener("change", ev=>{
   const el=ev.target; if(!el.dataset || (el.dataset.ekalan!=="komisyon" && el.dataset.ekalan!=="tazminat")) return;
@@ -2058,6 +2230,7 @@ function ekBonoTopla(){
       obj.cek_no = b.cek_no||""; obj.banka_adi = b.banka_adi||""; obj.banka_sube_adi = b.banka_sube_adi||"";
       obj.cek_tazminati_tutari = String(taz).replace(".",",");
       obj.cek_tazminati_var = b.tazminat!==false;
+      obj.odeme_turu = b.bankaSecim||"hayir";
     }
     return obj;
   });

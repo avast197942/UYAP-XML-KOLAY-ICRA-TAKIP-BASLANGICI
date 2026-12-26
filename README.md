@@ -13,6 +13,7 @@ Başlıca özellikler:
 - Çek takibinde **%10 Çek Tazminatı (6102 s. TTK m. 783/3)**, **%0,3 Çek Komisyonu (TTK m. 818/1-k)**, bankanın ödediği kısmi tutarın düşülmesi (2026 TCMB sınırı: 16.350 TL), ibraz tarihinden itibaren faiz ve Yargıtay 12. HD uyarınca cirantalara çek tazminatı yansıtılmaması
 - TL, EUR ve USD takipler; TCMB faiz oranları ve döviz kuru
 - Ciro ile devredilen senetler için **Lehdar / Hamil** seçimi ve **ciranta** ekleme
+- Çekte **Banka Yasal Bedeli & Karşılıksız Kalan Miktar** bölümü: bankadan yasal sorumluluk bedeli alınıp alınmadığı seçilir (TCMB yıllık tutarı, 2026 için 16.350 TL, TCMB'nin resmi listesinden otomatik güncellenir); ödenen tutar veya karşılıksız kalan miktardan biri girilince diğeri otomatik hesaplanır
 - Alacaklı IBAN alanı ve kayıtlı IBAN listesi
 - Kurum taraflarında vergi no / MERSİS tutarlılık kontrolü ve MERSİS'teki tam unvan uyarısı
 
