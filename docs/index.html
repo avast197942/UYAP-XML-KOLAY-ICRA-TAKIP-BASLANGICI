@@ -13,9 +13,18 @@
 <style>
 :root{--bg:#f7f3ec;--kart:#fffdf9;--cizgi:#e6dccb;--yazi:#2b2620;--soluk:#7a6f60;--ana:#8a4b2a;--ana2:#a85d36;
 --yesil:#1f7a4d;--yesilb:#e6f4ec;--sari:#9a6b00;--sarib:#fff4d1;--saric:#e0b040;--kirmizi:#b42318;--kirmizib:#fdecea;--kirmizic:#e58a80;--bilgib:#eef4fb;}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--yazi);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;padding-bottom:92px}
-header{position:sticky;top:0;z-index:20;background:var(--ana);color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+*,*::before,*::after{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:hidden}
+body{margin:0;background:var(--bg);color:var(--yazi);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;padding-bottom:calc(150px + env(safe-area-inset-bottom));-webkit-text-size-adjust:100%}
+img,svg,canvas,video{max-width:100%}
+input,select,textarea,button{max-width:100%;min-width:0}
+header{position:sticky;top:0;z-index:20;background:var(--ana);color:#fff;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.baslik-sag{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.btn-kur{border:none;background:#ffd166;color:#3a2a10;border-radius:9px;padding:8px 12px;font-size:13.5px;font-weight:800;cursor:pointer;min-height:44px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.btn-kur[hidden]{display:none}
+header .btn-mini{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.45)}
+.kur-ipucu{background:var(--bilgib);color:#1d4ed8;border:1px solid #bfdbfe;border-radius:10px;padding:8px 12px;font-size:12.5px;margin-bottom:12px;line-height:1.45}
+.kur-ipucu[hidden]{display:none}
 header h1{margin:0;font-size:16px;line-height:1.25}
 header .alt{font-size:11px;opacity:.9}
 .kap{max-width:780px;margin:0 auto;padding:12px}
@@ -23,15 +32,16 @@ header .alt{font-size:11px;opacity:.9}
 .kart{background:var(--kart);border:1px solid var(--cizgi);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
 .kart h2{margin:0 0 10px;font-size:15px;color:var(--ana);display:flex;align-items:center;justify-content:space-between;gap:8px}
 .sekmeler{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
-.sekme-btn{border:1.5px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:10px;padding:10px 6px;font-weight:600;font-size:14px;cursor:pointer}
+.sekme-btn{border:1.5px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:10px;padding:10px 4px;font-weight:600;font-size:14px;cursor:pointer;min-height:44px}
 .sekme-btn.aktif{background:var(--ana);color:#fff;border-color:var(--ana)}
 .izgara2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media(max-width:560px){.izgara2{grid-template-columns:1fr}}
 .alan{display:flex;flex-direction:column;gap:4px}
 .alan label{font-size:12px;font-weight:600;color:var(--soluk)}
-.alan input,.alan select{width:100%;padding:10px;border:1.5px solid var(--cizgi);border-radius:9px;font-size:15px;background:#fff;color:var(--yazi)}
+.alan input,.alan select{width:100%;padding:10px;border:1.5px solid var(--cizgi);border-radius:9px;font-size:16px;background:#fff;color:var(--yazi);min-height:44px}
 .alan input:focus,.alan select:focus{outline:none;border-color:var(--ana)}
-.satir-btn{display:flex;gap:6px}
+.satir-btn{display:flex;gap:6px;flex-wrap:wrap}
+.satir-btn input{min-width:0}
 .satir-btn input{flex:1}
 .alt-kart{background:#faf7f1;border:1px solid var(--cizgi);border-radius:11px;padding:11px;margin-bottom:10px}
 .alt-baslik{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13.5px;margin-bottom:8px;color:var(--ana)}
@@ -39,12 +49,12 @@ header .alt{font-size:11px;opacity:.9}
 .cek-limit-baslik{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:13px}
 .mini-etiket{background:var(--sarib);color:var(--sari);padding:2px 8px;border-radius:99px;font-size:11.5px;font-weight:600}
 .secenek-satir{display:flex;flex-direction:column;gap:6px}
-.hap{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid var(--cizgi);border-radius:9px;background:#fff;font-size:13.5px;cursor:pointer}
+.hap{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid var(--cizgi);border-radius:9px;background:#fff;font-size:13.5px;cursor:pointer;min-height:44px}
 .hap.aktif{border-color:var(--ana);background:#fdf3e7;font-weight:600}
-.btn{border:none;border-radius:10px;padding:11px 14px;font-weight:700;font-size:14.5px;cursor:pointer}
+.btn{border:none;border-radius:10px;padding:11px 14px;font-weight:700;font-size:14.5px;cursor:pointer;min-height:44px}
 .btn-ana{background:var(--ana);color:#fff}
 .btn-ikincil{background:#efe7da;color:var(--yazi)}
-.btn-mini{border:1px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn-mini{border:1px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:44px}
 .btn-mini.kirmizi{color:var(--kirmizi);border-color:var(--kirmizic);background:var(--kirmizib)}
 .rozet{display:inline-block;padding:4px 9px;border-radius:99px;font-size:12px;font-weight:600}
 .rozet.ok{background:var(--yesilb);color:var(--yesil)}
@@ -57,12 +67,22 @@ header .alt{font-size:11px;opacity:.9}
 .ozet-satir{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--cizgi);font-size:14px}
 .ozet-satir.toplam{border-bottom:none;font-size:16px;color:var(--ana);padding-top:8px}
 .alt-bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,253,249,.96);backdrop-filter:blur(8px);border-top:1px solid var(--cizgi);padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:25}
-.alt-bar-ic{max-width:780px;margin:0 auto;display:flex;gap:8px}
+.alt-bar-ic{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:6px}
+.btn-paylas{background:#1f7a4d;color:#fff;width:100%;padding:11px;font-size:14.5px}
+.alt-bar .btn-ana{width:100%}
 .alt-bar .btn-ana{flex:1;padding:13px;font-size:15.5px}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:40;display:none;align-items:center;justify-content:center;padding:14px}
 .modal{background:var(--kart);border-radius:16px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:16px}
-.kamera-etiket{display:flex;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--ana2);border-radius:11px;padding:12px;background:#fdf8f0;color:var(--ana);font-weight:700;cursor:pointer;text-align:center}
+.kamera-etiket{display:flex;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--ana2);border-radius:11px;padding:12px;background:#fdf8f0;color:var(--ana);font-weight:700;cursor:pointer;text-align:center;min-height:48px}
+.kart h2{flex-wrap:wrap}
 .kucuk{font-size:12px;color:var(--soluk)}
+@media(max-width:400px){
+  .kap{padding:10px}
+  .kart{padding:11px}
+  header h1{font-size:15px}
+  .secenek-satir[style*="row"]{flex-wrap:wrap}
+  .ozet-satir{gap:8px;flex-wrap:wrap}
+}
 </style>
 </head>
 <body>
@@ -71,7 +91,10 @@ header .alt{font-size:11px;opacity:.9}
     <h1>UYAP-XML Kolay İcra Takip</h1>
     <div class="alt">Bono &amp; Çek • 2026 UYAP Şeması • Mobil PWA</div>
   </div>
-  <button type="button" class="btn-mini" id="ayarlarAcBtn">Ayarlar / Vekil</button>
+  <div class="baslik-sag">
+    <button type="button" class="btn-kur" id="telefonaKurBtn" hidden>📲 Telefona Kur</button>
+    <button type="button" class="btn-mini" id="ayarlarAcBtn">Ayarlar / Vekil</button>
+  </div>
 </header>
 
 <div class="kap">
@@ -79,6 +102,7 @@ header .alt{font-size:11px;opacity:.9}
     <strong>%100 Cihazda Çalışır:</strong> Müvekkil, TC/VKN, IBAN ve XML verileri hiçbir sunucuya gönderilmez; tamamen telefonunuzda işlenir.
   </div>
 
+  <div class="kur-ipucu" id="kurIpucu" hidden></div>
   <div style="margin-bottom:10px" id="vekilOzet"></div>
 
   <div class="kart">
@@ -198,6 +222,7 @@ header .alt{font-size:11px;opacity:.9}
 <div class="alt-bar">
   <div class="alt-bar-ic">
     <button type="button" class="btn btn-ana" id="xmlIndirBtn">UYAP XML Oluştur ve İndir</button>
+    <button type="button" class="btn btn-paylas" id="xmlPaylasBtn">📤 XML'i Paylaş (WhatsApp / Drive)</button>
   </div>
 </div>
 

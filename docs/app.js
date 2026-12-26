@@ -580,6 +580,7 @@
     mersisTamAcilim: mersisTamAcilim, kurumKisaltmaVarMi: kurumKisaltmaVarMi, varsayilanFaiz: varsayilanFaiz, adresIlceIlTemizle: adresIlceIlTemizle,
     xmlUret: xmlUret
   };
+  UyapEngine.gorselKucult = gorselKucult;
   if (typeof module !== "undefined" && module.exports) module.exports = UyapEngine;
   root.UyapEngine = UyapEngine;
 
@@ -800,6 +801,59 @@
     };
   }
 
+  function dosyaBase64(blob) {
+    return new Promise(function (res, rej) {
+      const fr = new FileReader();
+      fr.onload = function () { res(String(fr.result).split(",")[1]); };
+      fr.onerror = rej;
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  // 4 GB RAM'li telefonlar için: 13 MP kamera fotoğrafını Gemini'ye göndermeden önce
+  // en uzun kenarı 1600 px olacak şekilde küçültüp JPEG (0.82) olarak yeniden kodlar.
+  // PDF dosyalarına dokunulmaz. Nesne URL'leri bellek için hemen serbest bırakılır.
+  const OCR_MAX_KENAR = 1600, OCR_JPEG_KALITE = 0.82;
+  async function gorselKucult(file) {
+    const tur = String(file.type || "");
+    if (!/^image\//i.test(tur)) return { b64: await dosyaBase64(file), mime: tur || "application/pdf", kucultuldu: false };
+    let url = null, bmp = null, kaynak = null;
+    try {
+      url = URL.createObjectURL(file);
+      if (typeof createImageBitmap === "function") {
+        try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { bmp = null; }
+      }
+      if (bmp) kaynak = bmp;
+      else {
+        kaynak = await new Promise(function (res, rej) {
+          const im = new Image();
+          im.onload = function () { res(im); };
+          im.onerror = function () { rej(new Error("Görüntü açılamadı")); };
+          im.src = url;
+        });
+      }
+      const w0 = kaynak.width || kaynak.naturalWidth, h0 = kaynak.height || kaynak.naturalHeight;
+      if (!w0 || !h0) throw new Error("Görüntü boyutu okunamadı");
+      const oran = Math.min(1, OCR_MAX_KENAR / Math.max(w0, h0));
+      const w = Math.max(1, Math.round(w0 * oran)), h = Math.max(1, Math.round(h0 * oran));
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(kaynak, 0, 0, w, h);
+      const blob = await new Promise(function (res) { cv.toBlob(res, "image/jpeg", OCR_JPEG_KALITE); });
+      cv.width = 0; cv.height = 0;
+      if (!blob) throw new Error("JPEG dönüşümü başarısız");
+      return { b64: await dosyaBase64(blob), mime: "image/jpeg", kucultuldu: true, genislik: w, yukseklik: h };
+    } catch (e) {
+      return { b64: await dosyaBase64(file), mime: tur || "image/jpeg", kucultuldu: false };
+    } finally {
+      if (bmp && bmp.close) { try { bmp.close(); } catch (e) {} }
+      if (kaynak && kaynak.tagName === "IMG") kaynak.src = "";
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+
   async function geminiBelgeOku(file) {
     const key = (localStorage.getItem(LS_GEMINI) || "").trim();
     const durumEl = $("#ocrDurum");
@@ -809,12 +863,9 @@
     }
     durumEl.innerHTML = '<div class="uyari-kutu bilgi">Belge okunuyor (doğrudan cihazınızdan Gemini API)...</div>';
     try {
-      const b64 = await new Promise(function (res, rej) {
-        const fr = new FileReader();
-        fr.onload = function () { res(String(fr.result).split(",")[1]); };
-        fr.onerror = rej;
-        fr.readAsDataURL(file);
-      });
+      const hazir = await gorselKucult(file);
+      const b64 = hazir.b64;
+      const mimeTuru = hazir.mime;
       const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki bono, çek veya vekaletname görüntüsünü oku. ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""}}';
       const modelleri = ["gemini-3-flash-preview", "gemini-flash-latest"];
       let parsed = null, sonHata = "";
@@ -822,7 +873,7 @@
         const m = modelleri[i];
         const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent?key=" + encodeURIComponent(key), {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: file.type || "image/jpeg", data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } })
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mimeTuru, data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } })
         });
         if (r.ok) {
           const j = await r.json();
@@ -856,6 +907,93 @@
       durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan veya tereddütlü alanları mutlaka kontrol edin.</div>';
     } catch (err) {
       durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Belge okunamadı: ' + escHtml(err.message) + "</div>";
+    }
+  }
+
+  function xmlDosyasiIndir(res) {
+    const blob = new Blob([res.xml], { type: "application/xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = res.dosyaAdi; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  function xmlSonucIsle(paylas) {
+    const sonucEl = $("#sonucAlani"); sonucEl.innerHTML = "";
+    let res;
+    try {
+      res = xmlUret(formuTopla());
+    } catch (err) {
+      sonucEl.innerHTML = '<div class="uyari-kutu kirmizi"><strong>Düzeltilmesi Gereken Hata:</strong> ' + escHtml(err.message) + "</div>";
+      sonucEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const uyarilar = res.uyarilar.length ? res.uyarilar.map(function (u) { return '<div class="uyari-kutu sari">' + escHtml(u) + "</div>"; }).join("") : "";
+    const ozet = " Toplam Talep: " + trSayi(res.ozet.toplamAlacak) + " " + res.ozet.para;
+    if (!paylas) {
+      xmlDosyasiIndir(res);
+      sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong>" + ozet + "</div>" + uyarilar;
+      return;
+    }
+    let dosya = null, paylasilabilir = false;
+    try {
+      dosya = new File([res.xml], res.dosyaAdi, { type: "application/xml" });
+      paylasilabilir = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [dosya] }));
+    } catch (e) { paylasilabilir = false; }
+    if (!paylasilabilir) {
+      xmlDosyasiIndir(res);
+      sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong>" + ozet + "</div>" +
+        '<div class="uyari-kutu bilgi">Bu tarayıcı dosya paylaşımını desteklemediği için XML indirildi. İndirilenler klasöründen WhatsApp veya Drive ile gönderebilirsiniz.</div>' + uyarilar;
+      return;
+    }
+    // navigator.share kullanıcı dokunuşu içinde çağrılmalıdır.
+    navigator.share({ files: [dosya], title: res.dosyaAdi }).then(function () {
+      sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " paylaşıldı.</strong>" + ozet + "</div>" + uyarilar;
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") {
+        sonucEl.innerHTML = '<div class="uyari-kutu bilgi">Paylaşım iptal edildi. ' + escHtml(res.dosyaAdi) + " hazır; isterseniz tekrar paylaşabilir veya indirebilirsiniz.</div>" + uyarilar;
+        return;
+      }
+      xmlDosyasiIndir(res);
+      sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong>" + ozet + "</div>" + uyarilar;
+    });
+  }
+
+  // Android Chrome tek tıkla kurulum
+  let deferredPrompt = null;
+  function kuruluMu() {
+    return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  }
+  function uygulamaIciTarayiciMi() {
+    const ua = navigator.userAgent || "";
+    return /WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|Twitter|Grok|Telegram|; wv\)/i.test(ua);
+  }
+  function kurulumArayuzuHazirla() {
+    const btn = $("#telefonaKurBtn"), ipucu = $("#kurIpucu");
+    if (!btn || !ipucu) return;
+    window.addEventListener("beforeinstallprompt", function (e) {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (!kuruluMu()) { btn.hidden = false; if (!uygulamaIciTarayiciMi()) ipucu.hidden = true; }
+    });
+    window.addEventListener("appinstalled", function () {
+      deferredPrompt = null;
+      btn.hidden = true;
+      ipucu.hidden = true;
+    });
+    btn.addEventListener("click", async function () {
+      if (!deferredPrompt) return;
+      const p = deferredPrompt;
+      deferredPrompt = null;
+      try { p.prompt(); await p.userChoice; } catch (e) {}
+      btn.hidden = true;
+    });
+    if (kuruluMu()) { btn.hidden = true; return; }
+    if (uygulamaIciTarayiciMi()) {
+      ipucu.innerHTML = "Uygulama olarak kurmak için sağ üstten <strong>Chrome'da Aç</strong> → <strong>Telefona Kur</strong> seçeneğini kullanın.";
+      ipucu.hidden = false;
+    } else if (/Android/i.test(navigator.userAgent || "")) {
+      ipucu.innerHTML = "📲 Telefona kurmak için: Chrome menüsü (⋮) → <strong>Ana ekrana ekle</strong> / <strong>Uygulamayı yükle</strong>. Üstte <strong>Telefona Kur</strong> düğmesi çıkarsa ona dokunmanız yeterlidir.";
+      ipucu.hidden = false;
     }
   }
 
@@ -929,22 +1067,9 @@
       localStorage.setItem(LS_GEMINI, $("#ay_gemini").value.trim());
       renderVekilRozet(); renderEvraklar(); guncelleCanliOzet(); modal.style.display = "none";
     });
-    $("#xmlIndirBtn").addEventListener("click", function () {
-      const sonucEl = $("#sonucAlani"); sonucEl.innerHTML = "";
-      try {
-        const res = xmlUret(formuTopla());
-        const blob = new Blob([res.xml], { type: "application/xml;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a"); a.href = url; a.download = res.dosyaAdi; document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-        let html = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong> Toplam Talep: " + trSayi(res.ozet.toplamAlacak) + " " + res.ozet.para + "</div>";
-        if (res.uyarilar.length) html += res.uyarilar.map(function (u) { return '<div class="uyari-kutu sari">' + escHtml(u) + "</div>"; }).join("");
-        sonucEl.innerHTML = html;
-      } catch (err) {
-        sonucEl.innerHTML = '<div class="uyari-kutu kirmizi"><strong>Düzeltilmesi Gereken Hata:</strong> ' + escHtml(err.message) + "</div>";
-        sonucEl.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-    });
+    $("#xmlIndirBtn").addEventListener("click", function () { xmlSonucIsle(false); });
+    $("#xmlPaylasBtn").addEventListener("click", function () { xmlSonucIsle(true); });
+    kurulumArayuzuHazirla();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(function () {});
   }
   document.addEventListener("DOMContentLoaded", initApp);
