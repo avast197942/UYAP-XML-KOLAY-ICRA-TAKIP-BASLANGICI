@@ -115,7 +115,7 @@ header .alt{font-size:11px;opacity:.9}
 <header>
   <div>
     <h1>UYAP-XML Kolay İcra Takip</h1>
-    <div class="alt">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · Mobil PWA v9</div>
+    <div class="alt">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · Mobil PWA v10</div>
   </div>
   <div class="baslik-sag">
     <button type="button" class="btn-kur" id="telefonaKurBtn" hidden>📲 Telefona Kur</button>
@@ -340,6 +340,7 @@ header .alt{font-size:11px;opacity:.9}
 <div class="alt-bar">
   <div class="alt-bar-ic">
     <button type="button" class="btn btn-ana" id="xmlIndirBtn">UYAP XML Oluştur ve İndir</button>
+    <button type="button" class="btn" id="ttOnizleBtn">📋 Takip Talebi Önizle</button>
     <button type="button" class="btn btn-paylas" id="xmlPaylasBtn">📤 XML'i Paylaş (WhatsApp / Drive)</button>
   </div>
 </div>
@@ -402,8 +403,10 @@ header .alt{font-size:11px;opacity:.9}
     </div>
   </div>
 </div>
-<script src="./app.js?v=9"></script>
-<script src="./ilam.js?v=9"></script>
-<script src="./ek_takipler.js?v=9"></script>
+<script>window.TT_ORTAM = "mobil";</script>
+<script src="./takip_talebi.js?v=10"></script>
+<script src="./app.js?v=10"></script>
+<script src="./ilam.js?v=10"></script>
+<script src="./ek_takipler.js?v=10"></script>
 </body>
 </html>

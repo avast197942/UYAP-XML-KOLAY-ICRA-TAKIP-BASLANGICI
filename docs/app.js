@@ -1185,6 +1185,7 @@
     if (!paylas) {
       xmlDosyasiIndir(res);
       sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong>" + ozet + "</div>" + uyarilar;
+      if (window.TTOnizleme) TTOnizleme.goster(res.xml, state.tur, sonucEl);
       return;
     }
     let dosya = null, paylasilabilir = false;
@@ -1196,18 +1197,22 @@
       xmlDosyasiIndir(res);
       sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong>" + ozet + "</div>" +
         '<div class="uyari-kutu bilgi">Bu tarayıcı dosya paylaşımını desteklemediği için XML indirildi. İndirilenler klasöründen WhatsApp veya Drive ile gönderebilirsiniz.</div>' + uyarilar;
+      if (window.TTOnizleme) TTOnizleme.goster(res.xml, state.tur, sonucEl);
       return;
     }
     // navigator.share kullanıcı dokunuşu içinde çağrılmalıdır.
     navigator.share({ files: [dosya], title: res.dosyaAdi }).then(function () {
       sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " paylaşıldı.</strong>" + ozet + "</div>" + uyarilar;
+      if (window.TTOnizleme) TTOnizleme.goster(res.xml, state.tur, sonucEl);
     }).catch(function (err) {
       if (err && err.name === "AbortError") {
         sonucEl.innerHTML = '<div class="uyari-kutu bilgi">Paylaşım iptal edildi. ' + escHtml(res.dosyaAdi) + " hazır; isterseniz tekrar paylaşabilir veya indirebilirsiniz.</div>" + uyarilar;
+      if (window.TTOnizleme) TTOnizleme.goster(res.xml, state.tur, sonucEl);
         return;
       }
       xmlDosyasiIndir(res);
       sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong>" + ozet + "</div>" + uyarilar;
+      if (window.TTOnizleme) TTOnizleme.goster(res.xml, state.tur, sonucEl);
     });
   }
 
@@ -1368,6 +1373,7 @@
       renderVekilRozet(); renderEvraklar(); guncelleCanliOzet(); modal.style.display = "none";
     });
     $("#xmlIndirBtn").addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, false, function () { xmlSonucIsle(false); }); else xmlSonucIsle(false); });
+    var ttBtn = $("#ttOnizleBtn"); if (ttBtn) ttBtn.addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, false, function () { xmlSonucIsle(false); }); else xmlSonucIsle(false); });
     $("#xmlPaylasBtn").addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, true, function () { xmlSonucIsle(true); }); else xmlSonucIsle(true); });
     kurulumArayuzuHazirla();
     tcmbHerAcilistaKontrol();

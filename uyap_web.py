@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.8.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1620,6 +1620,73 @@ def _istekten_belge_al(handler, varsayilan_ad: str) -> tuple:
     return raw, ad
 
 
+# ---------- v1.8.0: Takip Talebi Önizlemesi + Gemini XML / Örnek Şablonu Kontrolü ----------
+GEMINI_KONTROL_MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
+
+
+def _gemini_json_coz(txt):
+    txt = (txt or "").strip()
+    cit = chr(96) * 3
+    if txt.startswith(cit):
+        txt = re.sub(r"^json\s*", "", txt[3:])
+    if txt.endswith(cit):
+        txt = txt[:-3]
+    txt = txt.strip()
+    try:
+        return json.loads(txt)
+    except Exception:
+        a, b = txt.find("{"), txt.rfind("}")
+        if a >= 0 and b > a:
+            return json.loads(txt[a:b + 1])
+        raise
+
+
+def xml_gemini_kontrol(veri):
+    """Takip talebi önizlemesi + UYAP XML'i Gemini ile denetler. Anahtar asla yanıta/loga yazılmaz."""
+    anahtar = _gemini_anahtari()
+    if not anahtar:
+        return {"ok": True, "anahtar_yok": True}
+    istem = str(veri.get("istem") or "")
+    if not istem.strip():
+        return {"ok": False, "hata": "Kontrol istemi boş"}
+    istem = istem[:120000]
+    govde = {"contents": [{"role": "user", "parts": [{"text": istem}]}],
+             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
+    son_hata = ""
+    for model in GEMINI_KONTROL_MODELLER:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for _ in range(2):
+            try:
+                r = requests.post(url, json=govde, headers={"x-goog-api-key": anahtar}, timeout=90)
+            except requests.RequestException as e:
+                son_hata = f"bağlantı hatası: {type(e).__name__}"
+                time.sleep(1.5)
+                continue
+            if r.status_code == 200:
+                try:
+                    j = r.json()
+                    parts = (((j.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                    txt = "".join(p.get("text", "") for p in parts)
+                    c = _gemini_json_coz(txt)
+                except Exception:
+                    son_hata = f"{model}: yanıt çözümlenemedi"
+                    break
+                def _b(x):
+                    return x is True or str(x).strip().lower() == "true"
+                lst = lambda x: [str(i) for i in x] if isinstance(x, list) else []
+                return {"ok": True, "model": model, "onay": _b(c.get("onay")), "ornek_uyumlu": _b(c.get("ornek_uyumlu")),
+                        "secilen_ornek": str(c.get("secilen_ornek") or ""), "onerilen_ornek": str(c.get("onerilen_ornek") or ""),
+                        "ozet": str(c.get("ozet") or ""), "uyarilar": lst(c.get("uyarilar")), "kontroller": lst(c.get("kontroller"))}
+            if r.status_code in (429, 500, 503):
+                son_hata = f"{model}: HTTP {r.status_code} (kota veya yoğunluk)"
+                time.sleep(2)
+                continue
+            son_hata = f"{model}: HTTP {r.status_code}"
+            break
+    log.warning("Gemini XML kontrolü başarısız: %s", son_hata.replace(anahtar, "***"))
+    return {"ok": False, "hata": son_hata.replace(anahtar, "***") or "Gemini yanıt vermedi"}
+
+
 class Istek(BaseHTTPRequestHandler):
     server_version = "UyapWeb/1.0"
 
@@ -1815,6 +1882,9 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/vekaletname-oku":
                 veri, ad = _istekten_belge_al(self, "vekaletname.pdf")
                 return self._gonder(200, vekaletname_oku(veri, ad))
+            if u.path == "/api/xml-gemini-kontrol":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, xml_gemini_kontrol(veri))
             if u.path == "/api/xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, xml_uret(form))
@@ -2193,8 +2263,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.7.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.7.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.8.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.8.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3680,6 +3750,7 @@ async function xmlOlustur(){
       (j.harca_esas ? ("<br>Harca esas değer: "+trSayi(j.harca_esas)+" TL") : "") +
       (j.uyarilar && j.uyarilar.length ? ("<ul>"+j.uyarilar.map(u=>"<li>⚠️ "+esc(u)+"</li>").join("")+"</ul>") : "") +
       '<div style="margin-top:8px"><button onclick="fetch(\'/api/klasor\',{method:\'POST\'})">Klasörü Aç</button></div>';
+    if(window.TTOnizleme) TTOnizleme.goster(j.xml, form.senet.tur, s);
     s.scrollIntoView({behavior:"smooth"});
   }catch(e){ s.style.display="block"; s.className="hata"; s.textContent="Hata: "+e.message; }
   finally{ btn.disabled=false; }
@@ -4507,6 +4578,7 @@ async function ilamXmlOlustur(){
     const blob = new Blob([j.xml], {type:"application/xml;charset=utf-8"});
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = j.dosya_adi; a.click();
     $("#sonuc").innerHTML = '<div style="margin-top:12px;padding:12px;background:#e6f4ec;border:1px solid #1f7a4d;border-radius:8px;color:#1f7a4d"><b>İlamlı İcra XML oluşturuldu:</b> '+esc(j.dosya_adi)+' · Toplam: <b>'+trSayi(j.hesap.secili_toplam)+' TL</b> ('+esc(j.yol)+')</div>';
+    if(window.TTOnizleme) TTOnizleme.goster(j.xml, "ilam", "#sonuc");
   }catch(e){
     alert("XML oluşturulamadı: " + e.message);
   }
@@ -4989,6 +5061,7 @@ async function onizlemeOnaylaVeIndir(){
       const blob = new Blob([j.xml], {type:"application/xml;charset=utf-8"});
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = j.dosya_adi; a.click();
       $("#sonuc").innerHTML = '<div style="margin-top:12px;padding:12px;background:#e6f4ec;border:1px solid #1f7a4d;border-radius:8px;color:#1f7a4d"><b>UYAP XML oluşturuldu:</b> '+esc(j.dosya_adi)+' · Toplam: <b>'+trSayi(j.hesap.genel_toplam||0)+' TL</b> ('+esc(j.yol)+')</div>';
+      if(window.TTOnizleme) TTOnizleme.goster(j.xml, tur, "#sonuc");
     }catch(e){ alert("XML oluşturulamadı: " + e.message); }
     return;
   }
@@ -5001,6 +5074,317 @@ ibanlariYukle();
 qwenAyarYukle();
 ilamBorcluVekilleriCiz();
 
+</script>
+<script>
+window.TT_ORTAM = "masaustu";
+/* Takip Talebi Şablon Önizlemesi + Gemini XML / Örnek Şablonu Kontrolü (Masaüstü v1.8.0 & Mobil PWA v10) */
+(function (root) {
+  "use strict";
+  var ORTAM = root.TT_ORTAM === "masaustu" ? "masaustu" : "mobil";
+  var LS_GEMINI = "uyap_pwa_gemini_key_v1";
+  var MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+  var son = null; // {xml, tur, veri}
+  var sayac = 0;
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function tl(n) { n = Number(n) || 0; return n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function attr(el, a) { return el ? (el.getAttribute(a) || "") : ""; }
+  function ilk(el, sel) { return el ? el.querySelector(sel) : null; }
+
+  var ORNEKLER = {
+    "10": "Örnek No: 10 (Kambiyo Senetlerine Mahsus Haciz Yoluyla Takip Talebi)",
+    "7": "Örnek No: 7 (İlamsız Takipte Ödeme Emri — Genel Haciz Yoluyla Takip Talebi)",
+    "4-5": "Örnek No: 4-5 (İlamlı İcra Takip Talebi)",
+    "13": "Örnek No: 13 (Adi Kira ve Hasılat Kiraları İçin Takip Talebi — Haciz ve Tahliye)",
+    "14": "Örnek No: 14 (Yazılı Sözleşme İle Kiralanan Taşınmazların Tahliyesi İçin Takip Talebi)"
+  };
+  var YOLLAR = {
+    "10": "Kambiyo senetlerine mahsus haciz yolu (İİK m.167 vd.)",
+    "7": "İlamsız icra — genel haciz yolu (İİK m.42 vd.)",
+    "4-5": "İlamlı icra — ilamların icrası (İİK m.32 vd.)",
+    "13": "Adi kira / hasılat kirası — haciz ve tahliye (İİK m.269 vd.)",
+    "14": "Yazılı tahliye taahhüdüne dayalı tahliye (İİK m.272 vd.)"
+  };
+
+  function ornekBelirle(d) {
+    var tt = attr(d, "takipTuru"), ty = attr(d, "takipYolu"), ts = attr(d, "takipSekli");
+    if (tt === "0") return "4-5";
+    if (ty === "3") return "10";
+    if (ty === "4") return ts === "1" ? "13" : "14";
+    if (ty === "0") return "7";
+    return "?";
+  }
+
+  function tarafBilgi(t) {
+    var kk = ilk(t, "kisiKurumBilgileri");
+    var kisi = kk ? ilk(kk, "kisiTumBilgileri") : null;
+    var kurum = kk ? ilk(kk, "kurum") : null;
+    var adr = kk ? kk.querySelector("adres") : null;
+    var kimlik = attr(kisi, "tcKimlikNo") || attr(kurum, "vergiNo") || "";
+    var adres = [attr(adr, "adres"), attr(adr, "ilce"), attr(adr, "il")].filter(Boolean).join(" ");
+    return { ad: attr(kk, "ad") || [attr(kisi, "adi"), attr(kisi, "soyadi")].filter(Boolean).join(" "), kimlik: kimlik, kurum: !!kurum, adres: adres, iban: attr(ilk(t, "iban"), "no") };
+  }
+
+  function cozumle(xml, tur) {
+    var doc = new DOMParser().parseFromString(xml, "application/xml");
+    if (doc.querySelector("parsererror")) throw new Error("XML çözümlenemedi");
+    var d = doc.querySelector("dosya");
+    if (!d) throw new Error("XML içinde <dosya> yok");
+    var v = { tur: tur || "", kodlar: { takipTuru: attr(d, "takipTuru"), takipYolu: attr(d, "takipYolu"), takipSekli: attr(d, "takipSekli"), mahiyetKodu: attr(d, "mahiyetKodu") },
+      talep: attr(d, "alacaklininTalepEttigiHak"), aciklama48: attr(d, "aciklama48e9"), belirleyici: attr(d, "dosyaBelirleyicisi") };
+    v.ornek = ornekBelirle(d);
+    v.ornekBaslik = ORNEKLER[v.ornek] || "Örnek belirlenemedi";
+    var vekiller = [], bvekiller = [];
+    Array.prototype.forEach.call(d.children, function (c) {
+      if (c.tagName !== "VekilKisi") return;
+      var vk = ilk(c, "vekil"), k = ilk(c, "kisiTumBilgileri"), a = ilk(c, "adres");
+      var o = { ad: [attr(k, "adi"), attr(k, "soyadi")].filter(Boolean).join(" "), tc: attr(k, "tcKimlikNo"), buro: attr(vk, "avukatlikBuroAdi"), adres: [attr(a, "adres"), attr(a, "ilce"), attr(a, "il")].filter(Boolean).join(" ") };
+      if (attr(vk, "borcluVekiliMi") === "E") bvekiller.push(o); else vekiller.push(o);
+    });
+    v.vekiller = vekiller; v.borcluVekilleri = bvekiller;
+    v.alacaklilar = []; v.borclular = []; v.digerTaraflar = [];
+    Array.prototype.forEach.call(d.querySelectorAll(":scope > taraf"), function (t) {
+      var rol = (attr(ilk(t, "rolTur"), "Rol") || "").toLocaleUpperCase("tr-TR");
+      var b = tarafBilgi(t);
+      if (rol.indexOf("ALACAKLI") >= 0) v.alacaklilar.push(b);
+      else if (rol.indexOf("BOR") === 0) v.borclular.push(b);
+      else { b.rol = rol; v.digerTaraflar.push(b); }
+    });
+    v.kalemler = [];
+    Array.prototype.forEach.call(d.querySelectorAll("alacakKalemi"), function (k) {
+      var f = ilk(k, "faiz");
+      v.kalemler.push({ ad: attr(k, "alacakKalemAdi"), aciklama: attr(k, "alacakKalemKodAciklama"), kod: attr(k, "alacakKalemKod"), kodTuru: attr(k, "alacakKalemKodTuru"),
+        tutar: parseFloat(attr(k, "alacakKalemTutar")) || 0, para: attr(k, "tutarAdi") || "TL",
+        faizOran: attr(f, "faizOran"), faizTip: attr(f, "faizTipKodAciklama"), faizBaslangic: attr(f, "baslangicTarihi") });
+    });
+    v.toplam = v.kalemler.reduce(function (s, k) { return s + k.tutar; }, 0);
+    var dayanak = [], senet = ilk(d, "senet"), cekEl = ilk(d, "cek"), ilam = ilk(d, "ilam"), kontrat = ilk(d, "kontrat"), diger = ilk(d, "digerAlacak");
+    v.dayanakTuru = "";
+    if (cekEl) {
+      v.dayanakTuru = "cek";
+      dayanak.push("Çek" + (attr(cekEl, "seriNo") ? " Seri No: " + attr(cekEl, "seriNo") : "") + " · Keşide: " + (attr(cekEl, "kesideTarihi") || "—") + " · İbraz: " + (attr(cekEl, "ibrazTarihi") || "—")
+        + " · Çek tutarı: " + tl(attr(cekEl, "tutar")) + " " + (attr(cekEl, "tutarTurAciklama") || "TL").split(" ")[0] + (attr(cekEl, "bankaAdi") ? " · Banka: " + attr(cekEl, "bankaAdi") : ""));
+    }
+    if (senet) {
+      var acik = v.kalemler.map(function (k) { return k.aciklama; }).join(" ");
+      var cek = tur === "cek" || /çek/i.test(acik);
+      v.dayanakTuru = cek ? "cek" : "bono";
+      dayanak.push((cek ? "Çek" : (tur === "adi" ? "Adi Senet" : "Bono")) + " · Tanzim: " + (attr(senet, "tanzimTarihi") || "—") + " · Vade: " + (attr(senet, "vadeTarihi") || "—")
+        + " · Senet tutarı: " + tl(attr(senet, "belgeninTutari")) + " " + (attr(senet, "tutarAdi") || "TL").split(" ")[0]);
+    }
+    if (ilam) {
+      v.dayanakTuru = "ilam";
+      dayanak.push("İlam: " + (attr(ilam, "ilamiVerenMahkeme") || "—") + " · " + attr(ilam, "ilamDosyaNoYil") + "/" + attr(ilam, "ilamDosyaSira") + " E. · "
+        + attr(ilam, "ilamKararNoYil") + "/" + attr(ilam, "ilamKararSira") + " K. · İlam tarihi: " + (attr(ilam, "ilamTarihi") || "—")
+        + (attr(ilam, "ilamAciklama") ? " · " + attr(ilam, "ilamAciklama") : ""));
+    }
+    if (kontrat) {
+      v.dayanakTuru = "kira";
+      var tas = ilk(d, "kontratKefil > adres");
+      dayanak.push("Kira sözleşmesi: " + (attr(kontrat, "aciklama") || "—") + (attr(tas, "adres") ? " · Kiralanan: " + attr(tas, "adres") : ""));
+    }
+    if (diger) {
+      v.dayanakTuru = v.dayanakTuru || "diger";
+      dayanak.push((attr(diger, "digerAlacakAciklama") || "Dayanak belge") + (attr(diger, "alacakNo") ? " No: " + attr(diger, "alacakNo") : "") + " · Tarih: " + (attr(diger, "tarih") || "—") + " · Tutar: " + tl(attr(diger, "tutar")) + " TL");
+    }
+    if (!dayanak.length && v.talep) dayanak.push(v.talep);
+    v.dayanak = dayanak;
+    if (v.ornek === "4-5" && /nafaka/i.test(v.belirleyici + v.aciklama48 + v.talep)) v.altTur = "Nafaka İlamı";
+    if (v.ornek === "7" && (v.kodlar.mahiyetKodu === "9009" || /nafaka/i.test(v.belirleyici + v.aciklama48))) v.altTur = "Nafaka Ara Karar (İlamsız)";
+    if (v.ornek === "7" && /kira/i.test(v.belirleyici)) v.altTur = "Kira Alacağı — Sadece Haciz";
+    if (v.ornek === "7" && tur === "adi") v.altTur = "Adi Senet";
+    if (v.ornek === "10") v.altTur = v.dayanakTuru === "cek" ? "Çek" : "Bono";
+    return v;
+  }
+
+  function tarafSatir(b, i, etiket) {
+    return "<div><b>" + etiket + (i != null ? " " + (i + 1) : "") + ":</b> " + esc(b.ad || "—") + " · " + (b.kurum ? "VKN" : "T.C.") + ": " + esc(b.kimlik || "—") + "<br><span class=\"ttAdres\">Adres: " + esc(b.adres || "—") + "</span></div>";
+  }
+
+  function bentler(v) {
+    var al = v.alacaklilar.map(function (b, i) { return tarafSatir(b, v.alacaklilar.length > 1 ? i : null, "Alacaklı"); }).join("");
+    al += v.vekiller.map(function (w) { return "<div><b>Vekili:</b> Av. " + esc(w.ad || "—") + (w.tc ? " · T.C.: " + esc(w.tc) : "") + (w.buro ? " · " + esc(w.buro) : "") + "<br><span class=\"ttAdres\">Adres: " + esc(w.adres || "—") + "</span></div>"; }).join("");
+    var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, "Borçlu"); }).join("");
+    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili:</b> Av. " + esc(w.ad || "—") + "</div>"; }).join("");
+    bo += v.digerTaraflar.map(function (b) { return tarafSatir(b, null, b.rol || "Diğer Taraf"); }).join("");
+    var kal = v.kalemler.length ? "<table class=\"ttKalem\"><thead><tr><th>Alacak Kalemi</th><th>Kod</th><th>Tutar</th><th>Faiz / Başlangıç</th></tr></thead><tbody>"
+      + v.kalemler.map(function (k) { return "<tr><td>" + esc(k.ad) + (k.aciklama && k.aciklama !== k.ad ? " <small>(" + esc(k.aciklama) + ")</small>" : "") + "</td><td>" + esc(k.kod) + "</td><td class=\"ttSag\">" + tl(k.tutar) + " " + esc((k.para || "TL").split(" ")[0]) + "</td><td>" + esc([k.faizTip, k.faizOran ? "%" + k.faizOran : "", k.faizBaslangic].filter(Boolean).join(" · ") || "—") + "</td></tr>"; }).join("")
+      + "</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr></tfoot></table>"
+      : "<div>Para alacağı kalemi bulunmamaktadır" + (v.ornek === "14" ? " (yalnızca tahliye talebi)." : ".") + "</div>";
+    var ibanlar = v.alacaklilar.map(function (b) { return b.iban; }).filter(Boolean);
+    var kod = "takipTuru=" + v.kodlar.takipTuru + ", takipYolu=" + v.kodlar.takipYolu + ", takipSekli=" + v.kodlar.takipSekli + (v.kodlar.mahiyetKodu ? ", mahiyetKodu=" + v.kodlar.mahiyetKodu : "");
+    return [
+      ["1", "Alacaklının ve varsa kanuni temsilcisinin ve vekilinin adı, soyadı, T.C./vergi kimlik numarası ve adresi", al || "—"],
+      ["2", "Borçlunun ve varsa kanuni temsilcisinin adı, soyadı, T.C./vergi kimlik numarası ve adresi", bo || "—"],
+      ["3", "Alacağın veya istenen teminatın Türk parasıyla tutarı ve faizli alacaklarda faizin miktarı ile işlemeye başladığı gün", kal],
+      ["4", "Senet, senet yoksa borcun sebebi", v.dayanak.map(esc).join("<br>") || "—"],
+      ["5", "Takip yollarından hangisinin seçildiği", "<b>" + esc(v.ornekBaslik) + "</b><br>" + esc(YOLLAR[v.ornek] || "") + (v.altTur ? " · " + esc(v.altTur) : "")],
+      ["6", "Alacaklının tahsilatta kullanılacak banka hesap numarası (IBAN)", ibanlar.length ? ibanlar.map(esc).join("<br>") : "XML'de IBAN belirtilmemiş"],
+      ["7", "Alacaklının talep ettiği hak", esc(v.talep || "—")],
+      ["8", "Takip şekline ilişkin açıklama (48/9)", esc(v.aciklama48 || "—")],
+      ["9", "UYAP XML teknik kodları", "<code>" + esc(kod) + "</code>"]
+    ];
+  }
+
+  function kartHtml(v) {
+    var rows = bentler(v).map(function (r) { return "<tr><td class=\"ttNo\">" + r[0] + "</td><td class=\"ttBent\">" + r[1] + "</td><td class=\"ttIcerik\">" + r[2] + "</td></tr>"; }).join("");
+    return "<div class=\"ttKart\" id=\"ttKart\">"
+      + "<div class=\"ttUst\"><div><div class=\"ttKucukBaslik\">İCRA TAKİP TALEBİ — RESMÎ ŞABLON ÖNİZLEMESİ</div><div class=\"ttOrnek\">" + esc(v.ornekBaslik) + "</div></div>"
+      + "<div class=\"ttDugmeler\"><button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.yazdir()\">🖨️ Yazdır / PDF</button>"
+      + "<button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.tekrarKontrol()\">🤖 Gemini ile Tekrar Kontrol Et</button></div></div>"
+      + "<div class=\"ttKodlar\">UYAP: takipTuru=" + esc(v.kodlar.takipTuru) + " · takipYolu=" + esc(v.kodlar.takipYolu) + " · takipSekli=" + esc(v.kodlar.takipSekli) + (v.kodlar.mahiyetKodu ? " · mahiyetKodu=" + esc(v.kodlar.mahiyetKodu) : "") + "</div>"
+      + "<div class=\"ttTabloSar\"><table class=\"ttTablo\"><tbody>" + rows + "</tbody></table></div>"
+      + "<div class=\"ttNot\">Bu önizleme, oluşturulan UYAP XML içeriğinden üretilmiştir. UYAP'a yüklemeden önce bilgileri kontrol ediniz.</div>"
+      + "<div class=\"ttGemini\" id=\"ttGemini\"></div></div>";
+  }
+
+  var CSS = ".ttKart{margin:14px 0;background:#f2f6fb;border:1.5px solid #d6e4f2;border-radius:12px;padding:14px;color:#1f2d3d;font-size:13.5px}"
+    + ".ttUst{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px solid #2c5d8f;padding-bottom:8px}"
+    + ".ttKucukBaslik{font-size:11.5px;letter-spacing:.06em;color:#2c5d8f;font-weight:700}.ttOrnek{font-size:16px;font-weight:800;color:#224b75;margin-top:2px}"
+    + ".ttDugmeler{display:flex;gap:6px;flex-wrap:wrap}.ttBtn{background:#fff;border:1.5px solid #2c5d8f;color:#2c5d8f;border-radius:8px;padding:7px 11px;font:inherit;font-weight:600;cursor:pointer}"
+    + ".ttKodlar{font-size:12px;color:#4a6278;margin:6px 0}.ttTabloSar{overflow-x:auto}.ttTablo{width:100%;border-collapse:collapse;background:#fff}"
+    + ".ttTablo td{border:1px solid #d6e4f2;padding:7px 8px;vertical-align:top}.ttNo{width:26px;text-align:center;font-weight:800;color:#2c5d8f;background:#eaf2fb}"
+    + ".ttBent{width:30%;font-weight:600;color:#224b75;background:#f7fbff}.ttAdres{color:#4a6278}"
+    + ".ttKalem{width:100%;border-collapse:collapse;font-size:12.5px}.ttKalem th{background:#eaf2fb;color:#1f4973;text-align:left}.ttKalem th,.ttKalem td{border:1px solid #d6e4f2;padding:4px 6px}.ttSag{text-align:right;white-space:nowrap}"
+    + ".ttNot{font-size:11.5px;color:#5b7186;margin-top:6px}.ttGemini{margin-top:10px}"
+    + ".ttBan{border-radius:10px;padding:12px 14px;font-size:13.5px;border:2px solid}.ttBan b.ttBas{display:block;font-size:15px;margin-bottom:4px}.ttBan ul{margin:6px 0 0 18px;padding:0}"
+    + ".ttBekle{background:#eaf2fb;border-color:#9fc0e0;color:#224b75}.ttOk{background:#e6f4ec;border-color:#1f7a4d;color:#14532d}.ttKotu{background:#fdecea;border-color:#b42318;color:#7a1610}"
+    + ".ttBilgi{background:#fff7e6;border-color:#e0a526;color:#7a4b00}"
+    + ".ttSpin{display:inline-block;width:13px;height:13px;border:2px solid #9fc0e0;border-top-color:#2c5d8f;border-radius:50%;animation:ttDon .8s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes ttDon{to{transform:rotate(360deg)}}"
+    + "@media (max-width:600px){.ttOrnek{font-size:14.5px}.ttKart{padding:10px}.ttTablo,.ttTablo>tbody,.ttTablo>tbody>tr,.ttTablo>tbody>tr>td{display:block;width:auto!important}.ttTablo>tbody>tr{border:1px solid #d6e4f2;margin-bottom:6px;background:#fff}.ttTablo>tbody>tr>td{border:none}.ttNo{text-align:left;padding-bottom:0!important}.ttBent{padding-top:2px!important;padding-bottom:4px!important}.ttKalem{font-size:11.5px}.ttKalem th,.ttKalem td{padding:3px 4px}.ttSag{white-space:normal}}"
+    + "@media print{body *{visibility:hidden}.ttKart,.ttKart *{visibility:visible}.ttKart{position:absolute;left:0;top:0;width:100%}.ttDugmeler,.ttGemini{display:none!important}}";
+
+  function cssEkle() { if (document.getElementById("ttStil")) return; var s = document.createElement("style"); s.id = "ttStil"; s.textContent = CSS; document.head.appendChild(s); }
+
+  function hedefKap(hedef) {
+    if (hedef && typeof hedef !== "string") return hedef;
+    return document.querySelector(hedef || (ORTAM === "mobil" ? "#sonucAlani" : "#sonuc"));
+  }
+
+  function goster(xml, tur, hedef) {
+    try {
+      cssEkle();
+      var kap = hedefKap(hedef);
+      if (!kap || !xml) return null;
+      var v = cozumle(xml, tur);
+      son = { xml: xml, tur: tur || "", veri: v };
+      kap.style.display = "block";
+      var eski = kap.querySelector(".ttKart"); if (eski) eski.remove();
+      kap.insertAdjacentHTML("beforeend", kartHtml(v));
+      kontrol(++sayac);
+      return v;
+    } catch (e) { try { console.warn("Takip talebi önizleme:", e.message); } catch (_) {} return null; }
+  }
+
+  function banner(html) { var g = document.getElementById("ttGemini"); if (g) g.innerHTML = html; }
+  function liste(a) { return (a && a.length) ? "<ul>" + a.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : ""; }
+
+  function istem(v, xml) {
+    var xmlMetin = xml.length <= 30000 ? xml : xml.slice(0, 30000) + "\n<!-- (XML 30 KB üzeri; kısaltıldı) -->";
+    var ozet = {
+      secilen_ornek: "Örnek " + v.ornek, resmi_baslik: v.ornekBaslik, alt_tur: v.altTur || "", aktif_sekme: v.tur, uyap_kodlari: v.kodlar,
+      alacaklilar: v.alacaklilar, vekiller: v.vekiller, borclular: v.borclular, borclu_vekilleri: v.borcluVekilleri,
+      alacak_kalemleri: v.kalemler, kalemler_toplami: v.toplam, dayanak: v.dayanak, talep_metni: v.talep, aciklama48e9: v.aciklama48
+    };
+    return "Sen Türk icra hukuku (İİK) ve UYAP XML konusunda uzman bir denetçisin. Aşağıda bir icra takibinin 'Takip Talebi Önizlemesi' (yapılandırılmış) ve oluşturulan UYAP XML verilmiştir.\n"
+      + "GÖREV 1 — TAKİP TALEBİ ŞABLONU / ÖRNEK NUMARASI KONTROLÜ (EN ÖNEMLİ): Seçilen Örnek şablonunun dayanak belgeye ve alacağa hukuken uygun olup olmadığını denetle; yanlış takip talebi şablonuyla UYAP'a gitmesini önle.\n"
+      + "Kurallar: Bono/Çek (kambiyo senedi) => Örnek 10 (takipTuru=1, takipYolu=3, takipSekli=0). Adi senet, fatura, sözleşme, genel alacak, kira alacağı sadece haciz, tedbir nafakası ara kararı (ilamsız) => Örnek 7 (takipTuru=1, takipYolu=0, takipSekli=0). Mahkeme ilamı, nafaka ilamı => Örnek 4-5 ilamlı icra (takipTuru=0, takipYolu=1, takipSekli=0). Kira temerrüdü nedeniyle haciz VE tahliye => Örnek 13 (takipTuru=1, takipYolu=4, takipSekli=1). Yazılı tahliye taahhüdüne dayalı sadece tahliye => Örnek 14 (takipTuru=1, takipYolu=4, takipSekli=0).\n"
+      + "Örnekler: Bono/Çek Örnek 7 olarak gönderilmişse; ilam ilamsız Örnek 7 olarak gönderilmişse; haciz+tahliye istenen kira Örnek 13 yerine başka şablonla gönderilmişse; önizlemedeki seçilen Örnek ile XML kodlarının gösterdiği Örnek farklıysa => ornek_uyumlu=false ve onay=false.\n"
+      + "GÖREV 2 — UYAP XML TEKNİK KOD VE TUTAR UYUMU: takipTuru, takipYolu, takipSekli, alacakKalemKod, taraf rolleri (alacaklı/borçlu/vekil), tutarlar, para birimi ve faiz türü önizleme ile uyumlu mu?\n"
+      + "GÖREV 3 — EKSİK / KRİTİK ALAN: Zorunlu alan eksiklerini bildir (TC/VKN, ilamda mahkeme/esas/karar, vade, tutar vb.). Küçük/önemsiz eksikler tek başına onayı engellemesin; bunları uyarilar listesine yaz.\n"
+      + "Not: Test/örnek kimlik numaraları sorun değildir. Yalnızca JSON döndür, şu şemada:\n"
+      + '{"onay": true, "secilen_ornek": "Örnek 10", "onerilen_ornek": "Örnek 10", "ornek_uyumlu": true, "ozet": "...", "uyarilar": ["..."], "kontroller": ["..."]}\n\n'
+      + "TAKİP TALEBİ ÖNİZLEMESİ:\n" + JSON.stringify(ozet, null, 1) + "\n\nUYAP XML:\n" + xmlMetin;
+  }
+
+  function jsonCoz(txt) {
+    txt = String(txt || "").trim();
+    var cit = String.fromCharCode(96).repeat(3);
+    if (txt.indexOf(cit) === 0) txt = txt.slice(3).replace(/^json\s*/i, "");
+    if (txt.lastIndexOf(cit) === txt.length - 3) txt = txt.slice(0, -3);
+    try { return JSON.parse(txt.trim()); } catch (e) {
+      var a = txt.indexOf("{"), b = txt.lastIndexOf("}");
+      if (a >= 0 && b > a) return JSON.parse(txt.slice(a, b + 1));
+      throw e;
+    }
+  }
+
+  function dogrula(j) {
+    j = j || {};
+    var b = function (x) { return x === true || x === "true"; };
+    return { onay: b(j.onay), ornek_uyumlu: b(j.ornek_uyumlu), secilen_ornek: String(j.secilen_ornek || ""), onerilen_ornek: String(j.onerilen_ornek || ""),
+      ozet: String(j.ozet || ""), uyarilar: Array.isArray(j.uyarilar) ? j.uyarilar.map(String) : [], kontroller: Array.isArray(j.kontroller) ? j.kontroller.map(String) : [] };
+  }
+
+  async function geminiDogrudan(v, xml) {
+    var key = ""; try { key = (localStorage.getItem(LS_GEMINI) || "").trim(); } catch (e) {}
+    if (!key) return { ok: true, anahtar_yok: true };
+    var govde = { contents: [{ role: "user", parts: [{ text: istem(v, xml) }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } };
+    var sonHata = "";
+    for (var i = 0; i < MODELLER.length; i++) {
+      var m = MODELLER[i];
+      try {
+        var r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(govde) });
+        if (r.status === 200) {
+          var j = await r.json();
+          var txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (p) { return p.text || ""; }).join("");
+          var s = dogrula(jsonCoz(txt)); s.ok = true; s.model = m; return s;
+        }
+        sonHata = "HTTP " + r.status;
+        if (r.status === 400 || r.status === 401 || r.status === 403) break;
+      } catch (e) { sonHata = "bağlantı hatası"; }
+    }
+    return { ok: false, hata: "Gemini yanıt vermedi (" + sonHata + ")" };
+  }
+
+  async function geminiMasaustu(v, xml) {
+    var r = await fetch("/api/xml-gemini-kontrol", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ xml: xml, tur: v.tur, onizleme: v, istem: istem(v, xml) }) });
+    return await r.json();
+  }
+
+  function sonucCiz(s, v) {
+    var orn = "Örnek " + v.ornek;
+    if (s && s.anahtar_yok) {
+      banner('<div class="ttBan ttBilgi">ℹ️ Yapay zekâ (Gemini) XML kontrolü için Ayarlar\'dan Gemini API anahtarı ekleyebilirsiniz. XML indirmeye hazırdır.</div>'); return;
+    }
+    if (!s || s.ok === false) {
+      banner('<div class="ttBan ttBilgi">ℹ️ Yapay zekâ (Gemini) kontrolü şu an yapılamadı: ' + esc((s && s.hata) || "bilinmeyen hata") + '. XML indirmeye hazırdır. <button type="button" class="ttBtn" onclick="TTOnizleme.tekrarKontrol()">🤖 Tekrar Dene</button></div>'); return;
+    }
+    if (s.onay && s.ornek_uyumlu) {
+      banner('<div class="ttBan ttOk" id="ttGeminiSonuc" data-durum="onay"><b class="ttBas">✅ XML ve Takip Talebi (' + esc(orn) + ') Kontrol Edilmiştir (Yapay Zekâ)</b>'
+        + (s.ozet ? "<div>" + esc(s.ozet) + "</div>" : "") + liste(s.kontroller)
+        + (s.uyarilar.length ? '<div style="margin-top:6px"><b>Notlar:</b>' + liste(s.uyarilar) + "</div>" : "")
+        + (s.model ? '<div style="font-size:11px;margin-top:4px;opacity:.75">Model: ' + esc(s.model) + "</div>" : "") + "</div>");
+    } else {
+      banner('<div class="ttBan ttKotu" id="ttGeminiSonuc" data-durum="uyari"><b class="ttBas">⚠️ Yanlış Takip Talebi Şablonu / XML Uyumsuzluğu Uyarısı (Yapay Zekâ)</b>'
+        + "<div><b>Seçilen:</b> " + esc(s.secilen_ornek || orn) + " &nbsp;·&nbsp; <b>Önerilen:</b> " + esc(s.onerilen_ornek || "—") + " &nbsp;·&nbsp; <b>Örnek uyumu:</b> " + (s.ornek_uyumlu ? "Uyumlu" : "UYUMSUZ") + "</div>"
+        + (s.ozet ? "<div>" + esc(s.ozet) + "</div>" : "") + liste(s.uyarilar) + liste(s.kontroller) + "</div>");
+    }
+  }
+
+  async function kontrol(no) {
+    if (!son) return;
+    var benim = no || ++sayac;
+    banner('<div class="ttBan ttBekle"><span class="ttSpin"></span>⏳ Takip Talebi şablonu ve XML, Yapay Zekâ (Gemini) ile kontrol ediliyor...</div>');
+    var s;
+    try { s = ORTAM === "masaustu" ? await geminiMasaustu(son.veri, son.xml) : await geminiDogrudan(son.veri, son.xml); }
+    catch (e) { s = { ok: false, hata: e.message }; }
+    if (benim !== sayac) return;
+    sonucCiz(s, son.veri);
+    root.TTOnizleme.sonGemini = s;
+  }
+
+  function yazdir() {
+    var k = document.getElementById("ttKart"); if (!k) return;
+    var w = window.open("", "_blank");
+    if (!w) { window.print(); return; }
+    w.document.write("<!doctype html><html lang=\"tr\"><head><meta charset=\"utf-8\"><title>Takip Talebi Önizlemesi</title><style>" + CSS.replace(/@media print\{[\s\S]*$/, "") + "body{font-family:Arial,sans-serif;padding:16px}.ttDugmeler,.ttGemini{display:none}</style></head><body>" + k.outerHTML + "</body></html>");
+    w.document.close();
+    setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 300);
+  }
+
+  root.TTOnizleme = { goster: goster, cozumle: cozumle, tekrarKontrol: function () { kontrol(); }, yazdir: yazdir, istem: istem, sonGemini: null, ortam: ORTAM };
+})(typeof window !== "undefined" ? window : globalThis);
 </script>
 </body>
 </html>
