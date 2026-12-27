@@ -17,19 +17,27 @@
     "7": "Örnek No: 7 (İlamsız Takipte Ödeme Emri — Genel Haciz Yoluyla Takip Talebi)",
     "4-5": "Örnek No: 4-5 (İlamlı İcra Takip Talebi)",
     "13": "Örnek No: 13 (Adi Kira ve Hasılat Kiraları İçin Takip Talebi — Haciz ve Tahliye)",
-    "14": "Örnek No: 14 (Yazılı Sözleşme İle Kiralanan Taşınmazların Tahliyesi İçin Takip Talebi)"
+    "14": "Örnek No: 14 (Yazılı Sözleşme İle Kiralanan Taşınmazların Tahliyesi İçin Takip Talebi)",
+    "6": "Örnek No: 6 (Rehnin / İpoteğin Paraya Çevrilmesi Yolu İle İlamlı Takipte İcra Emri)",
+    "9": "Örnek No: 9 (İpoteğin Paraya Çevrilmesi Yolu İle Takipte Ödeme Emri)",
+    "8": "Örnek No: 8 (Taşınır Rehninin Paraya Çevrilmesi Yolu İle Takipte Ödeme Emri)"
   };
   var YOLLAR = {
     "10": "Kambiyo senetlerine mahsus haciz yolu (İİK m.167 vd.)",
     "7": "İlamsız icra — genel haciz yolu (İİK m.42 vd.)",
     "4-5": "İlamlı icra — ilamların icrası (İİK m.32 vd.)",
     "13": "Adi kira / hasılat kirası — haciz ve tahliye (İİK m.269 vd.)",
-    "14": "Yazılı tahliye taahhüdüne dayalı tahliye (İİK m.272 vd.)"
+    "14": "Yazılı tahliye taahhüdüne dayalı tahliye (İİK m.272 vd.)",
+    "6": "Rehnin paraya çevrilmesi yolu ile ilamlı takip (İİK m.149, 150/h)",
+    "9": "İpoteğin paraya çevrilmesi yolu ile ilamsız takip (İİK m.148 vd.)",
+    "8": "Taşınır rehninin paraya çevrilmesi yolu ile ilamsız takip (İİK m.145 vd.)"
   };
 
   function ornekBelirle(d) {
     var tt = attr(d, "takipTuru"), ty = attr(d, "takipYolu"), ts = attr(d, "takipSekli");
+    if (tt === "0" && ty === "3") return "6";
     if (tt === "0") return "4-5";
+    if (ty === "2") return ts === "1" ? "8" : "9";
     if (ty === "3") return "10";
     if (ty === "4") return ts === "1" ? "13" : "14";
     if (ty === "0") return "7";
@@ -52,7 +60,7 @@
     var d = doc.querySelector("dosya");
     if (!d) throw new Error("XML içinde <dosya> yok");
     var v = { tur: tur || "", kodlar: { takipTuru: attr(d, "takipTuru"), takipYolu: attr(d, "takipYolu"), takipSekli: attr(d, "takipSekli"), mahiyetKodu: attr(d, "mahiyetKodu") },
-      talep: attr(d, "alacaklininTalepEttigiHak"), aciklama48: attr(d, "aciklama48e9"), belirleyici: attr(d, "dosyaBelirleyicisi") };
+      talep: attr(d, "alacaklininTalepEttigiHak"), aciklama48: attr(d, "aciklama48e9"), belirleyici: attr(d, "dosyaBelirleyicisi"), rehinKonu: attr(d, "rehinIpotek15Aciklama") };
     v.ornek = ornekBelirle(d);
     v.ornekBaslik = ORNEKLER[v.ornek] || "Örnek belirlenemedi";
     var vekiller = [], bvekiller = [];
@@ -145,7 +153,7 @@
       ["2", "Borçlunun ve varsa kanuni temsilcisinin adı, soyadı, T.C./vergi kimlik numarası ve adresi", bo || "—"],
       ["3", "Alacağın veya istenen teminatın Türk parasıyla tutarı ve faizli alacaklarda faizin miktarı ile işlemeye başladığı gün", kal],
       ["4", "Senet, senet yoksa borcun sebebi", v.dayanak.map(esc).join("<br>") || "—"],
-      ["5", "Takip yollarından hangisinin seçildiği", "<b>" + esc(v.ornekBaslik) + "</b><br>" + esc(YOLLAR[v.ornek] || "") + (v.altTur ? " · " + esc(v.altTur) : "")],
+      ["5", "Rehin / ipotek konusu ve takip yollarından hangisinin seçildiği", (v.rehinKonu ? "<div style='margin-bottom:4px;padding:4px 8px;background:#eef6ff;border-left:4px solid #1e3a8a'><b>Rehin / İpotek Konusu:</b> " + esc(v.rehinKonu) + "</div>" : "") + "<b>" + esc(v.ornekBaslik) + "</b><br>" + esc(YOLLAR[v.ornek] || "") + (v.altTur ? " · " + esc(v.altTur) : "")],
       ["6", "Alacaklının tahsilatta kullanılacak banka hesap numarası (IBAN)", ibanlar.length ? ibanlar.map(esc).join("<br>") : "XML'de IBAN belirtilmemiş"],
       ["7", "Alacaklının talep ettiği hak", esc(v.talep || "—")],
       ["8", "Takip şekline ilişkin açıklama (48/9)", esc(v.aciklama48 || "—")],

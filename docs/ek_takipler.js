@@ -785,7 +785,7 @@
   }
   // Mobil PWA v15: İlam önizlemesinde Borçlu (Davalı), Borçlu Vekili ve gerçek TL işlemiş faiz
   function bvAltSatirHtml(tur) {
-    if (["ilam", "kira", "nafaka", "genel"].indexOf(tur) < 0 || tebligatMuhatabi(tur) === "borclu") return "";
+    if (["ilam", "kira", "nafaka", "genel", "rehin"].indexOf(tur) < 0 || tebligatMuhatabi(tur) === "borclu") return "";
     const bv = tebligatBvDolu(tur);
     const notu = bvAdresNotu(bv);
     return notu ? '<br><span style="color:#1e3a8a"><b>' + esc(notu) + '</b></span>' : "";
@@ -812,7 +812,7 @@
   // Mobil v16: dönemsel faiz dökümü — üretilecek XML'deki 7182 satırları birebir gösterilir
   function mobDonemFaizOnizleme(tur) {
     let res;
-    try { res = (tur === "kira" || tur === "nafaka" || tur === "genel") ? aktifEkXmlUret(tur) : global.UYAP_APP_XML(); }
+    try { res = tur === "rehin" && global.UYAP_REHIN ? global.UYAP_REHIN.xmlUret() : (tur === "kira" || tur === "nafaka" || tur === "genel") ? aktifEkXmlUret(tur) : global.UYAP_APP_XML(); }
     catch (e) { return '<div class="uyari-kutu sari">Faiz dökümü hazırlanamadı: ' + esc(e.message) + "</div>"; }
     if (!res || !res.xml) return "";
     let doc;
@@ -842,6 +842,9 @@
       kirmizi = kiraUyarilar({ mod: st.kiraMod, kira_turu: $("#mk_turu").value, sozlesme_sekli: $("#mk_sekil").value, kira_baslangic: $("#mk_bas").value, aylik_kira: $("#mk_aylik").value, taahhut_tarihi: $("#mk_taahhut").value, tahliye_tarihi: $("#mk_tahliye").value, tasinmaz_adresi: $("#mk_adres").value }, st.kiraKalemler, $("#takipTarihi") ? $("#takipTarihi").value : "").kirmizi;
     } else if (tur === "nafaka") {
       baslik = st.nafakaYol === "ara_karar" ? "Nafaka — Ara Karar (Örnek 7 · Kod 9009)" : "Nafaka — İlamlı (Örnek 4-5 · Kod 1045)";
+    } else if (tur === "rehin" && global.UYAP_REHIN) {
+      baslik = global.UYAP_REHIN.modAdi();
+      kirmizi = global.UYAP_REHIN.kirmizi();
     } else if (tur === "genel") {
       baslik = "Genel Haciz — Örnek 7 (Kod 1407)";
     } else if (tur === "ilam") {
@@ -1031,8 +1034,8 @@
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () { setTimeout(kimlikKontrolCiz, 900); });
 
   // ==================== Mobil PWA v19: Tebligat Muhatabı (Karşı Taraf Avukatı — Tebligat K. m. 11) ====================
-  const tebligatDurum = { ilam: "vekil", kira: "vekil", nafaka: "vekil", genel: "vekil" };
-  const tebligatOcr = { ilam: false, kira: false, nafaka: false, genel: false };
+  const tebligatDurum = { ilam: "vekil", kira: "vekil", nafaka: "vekil", genel: "vekil", rehin: "vekil" };
+  const tebligatOcr = { ilam: false, kira: false, nafaka: false, genel: false, rehin: false };
   function tebligatMuhatabi(tur) { return tebligatDurum[tur] === "borclu" ? "borclu" : "vekil"; }
   function tebligatBvHam(tur) {
     if (tur === "ilam") { const il = global.UYAP_ILAM && global.UYAP_ILAM.onizlemeVerisi ? global.UYAP_ILAM.onizlemeVerisi() : null; return il ? (il.borclu_vekilleri || []) : []; }
@@ -1042,7 +1045,7 @@
   function tebligatBvGonder(tur, liste) { return tebligatMuhatabi(tur) === "borclu" ? [] : (liste || []); }
   function tebligatKap(tur) {
     if (tur === "ilam") return $("#m_ilamTebligatSecim");
-    return $("#" + (tur === "kira" ? "mKiraBVWrap" : tur === "nafaka" ? "mNafakaBVWrap" : "mGenelBVWrap"));
+    return $("#" + (tur === "kira" ? "mKiraBVWrap" : tur === "nafaka" ? "mNafakaBVWrap" : tur === "rehin" ? "mRehinBVWrap" : "mGenelBVWrap"));
   }
   function tebligatHtml(tur) {
     const bv = tebligatBvDolu(tur), sec = tebligatMuhatabi(tur);
@@ -1075,7 +1078,7 @@
     const gizle = tebligatMuhatabi(tur) === "borclu";
     Array.prototype.forEach.call(kap.children, function (ch) { if (ch !== kap.querySelector('[data-tebligat-kutu="' + tur + '"]')) ch.style.display = gizle ? "none" : ""; });
   }
-  function tebligatHepsiCiz() { ["ilam", "kira", "nafaka", "genel"].forEach(tebligatCiz); }
+  function tebligatHepsiCiz() { ["ilam", "kira", "nafaka", "genel", "rehin"].forEach(tebligatCiz); }
   function tebligatOcrIsaretle(tur, varMi) { tebligatOcr[tur] = !!varMi; if (varMi) tebligatDurum[tur] = "vekil"; tebligatCiz(tur); }
   document.addEventListener("change", function (e) {
     const t = e.target; if (!t || !t.dataset || !t.dataset.tebligatTur) return;
@@ -1090,7 +1093,7 @@
   global.UYAP_TEBLIGAT = { muhatabi: tebligatMuhatabi, gonder: tebligatBvGonder, ciz: tebligatCiz, hepsi: tebligatHepsiCiz, ocr: tebligatOcrIsaretle };
   // ==================== Mobil v18: Borçlu Vekili (Tebligat K. m. 11) + PTT UETS Adresi (Kira / Nafaka / Genel Haciz) ====================
   function mobBVCiz(tur) {
-    const kap = $("#" + (tur === "kira" ? "mKiraBVWrap" : tur === "nafaka" ? "mNafakaBVWrap" : "mGenelBVWrap"));
+    const kap = $("#" + (tur === "kira" ? "mKiraBVWrap" : tur === "nafaka" ? "mNafakaBVWrap" : tur === "rehin" ? "mRehinBVWrap" : "mGenelBVWrap"));
     if (!kap) return;
     const key = tur + "BV";
     const lst = st[key] || (st[key] = []);
@@ -1109,7 +1112,7 @@
     }).join("");
     kap.innerHTML = h;
   }
-  function mobBVHepsi() { ["kira", "nafaka", "genel"].forEach(function (t) { mobBVCiz(t); tebligatCiz(t); }); tebligatCiz("ilam"); }
+  function mobBVHepsi() { ["kira", "nafaka", "genel", "rehin"].forEach(function (t) { mobBVCiz(t); tebligatCiz(t); }); tebligatCiz("ilam"); }
   document.addEventListener("click", function (e) {
     const t = e.target; if (!t || !t.dataset) return;
     if (t.dataset.mbvEkle) { const tur = t.dataset.mbvEkle; (st[tur + "BV"] = st[tur + "BV"] || []).push({ ad_soyad: "", baro_sicil: "", adres: "", uets: "" }); mobBVCiz(tur); }
@@ -1205,6 +1208,7 @@
   }
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () { setTimeout(mfMobEkKur, 600); });
   global.UYAP_EK = {
+    _ic: { mfKademeliFaizDetay: mfKademeliFaizDetay, donemFaizXml: donemFaizXml, xmlVekilVeTaraflar: xmlVekilVeTaraflar, ortakTaraflariAl: ortakTaraflariAl, geminiOku: geminiOku, okunamadiKutusuCiz: okunamadiKutusuCiz, mfEkSatir: mfEkSatir, mfEkDegistir: mfEkDegistir, mfMobTakip: mfMobTakip },
     sekmeDegisti: sekmeDegisti,
     belgeOku: belgeOku,
     xmlUret: aktifEkXmlUret,

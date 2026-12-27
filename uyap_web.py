@@ -33,9 +33,10 @@ import requests  # noqa: E402
 import uyap_xml_uretici as U  # noqa: E402
 import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
+import uyap_rehin_motor as RM  # noqa: E402  v1.20.0 İpotek & Rehin
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.19.0"
+APP_VERSION = "1.20.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1707,6 +1708,21 @@ def nafaka_xml_uret_web(form):
     return _xml_kaydet_ve_don(res["xml"], onek, res["hesap"])
 
 
+def rehin_xml_uret_web(form):
+    rb = dict(form.get("rehin") or {})
+    kalemler = form.get("kalemler") or []
+    takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
+    vekil, alacakli, borclular = _vekil_sec_ve_taraflar(form)
+    uc = None
+    if rb.get("ucuncu_kisi_taraf") and str(rb.get("ucuncu_kisi_ad") or "").strip():
+        uc = _taraf_yap({"ad": rb.get("ucuncu_kisi_ad"), "kimlik": rb.get("ucuncu_kisi_kimlik") or "", "adres": rb.get("ucuncu_kisi_adres") or ""}, "Üçüncü Kişi Malik")
+    res = RM.rehin_xml_uret(vekil, alacakli, borclular, rb, kalemler, takip, borclu_vekilleri=_tebligat_bv(form), ucuncu_kisi_taraf=uc)
+    if res["hesap"]["uyarilar"]["kirmizi_var"] and not form.get("uyari_onay"):
+        raise ValueError("KIRMIZI UYARI: " + " | ".join(res["hesap"]["uyarilar"]["kirmizi"]))
+    mod = str(rb.get("mod") or "ipotek_ilamsiz").upper()
+    return _xml_kaydet_ve_don(res["xml"], "REHIN_" + mod, res["hesap"])
+
+
 def genel_xml_uret_web(form):
     gen_b = form.get("genel") or {}
     kalemler = form.get("kalemler") or []
@@ -2130,6 +2146,16 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/adm-ozet":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, EK.cocuk_teslimi_adm_ozet(form))
+            if u.path == "/api/rehin-oku":
+                veri, ad = _istekten_belge_al(self, "belge.pdf")
+                return self._gonder(200, {"ok": True, **RM.rehin_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
+            if u.path == "/api/rehin-hesapla":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
+                return self._gonder(200, {"ok": True, "hesap": RM.rehin_hesapla(form.get("rehin") or {}, form.get("kalemler") or [], takip)})
+            if u.path == "/api/rehin-xml":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, rehin_xml_uret_web(form))
             if u.path == "/api/genel-oku":
                 veri, ad = _istekten_belge_al(self, "belge.pdf")
                 return self._gonder(200, {"ok": True, **EK.genel_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
@@ -2501,8 +2527,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.19.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.19.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.20.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.20.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2536,6 +2562,7 @@ button.ana:hover{background:var(--ana2)}
     <button type="button" data-evrak="kira" onclick="ustSekmeSec('kira')">🏠 Kira &amp; Tahliye</button>
     <button type="button" data-evrak="nafaka" onclick="ustSekmeSec('nafaka')">👨‍👩‍👧 Nafaka / ADM</button>
     <button type="button" data-evrak="genel" onclick="ustSekmeSec('genel')">📄 Genel Haciz (7)</button>
+    <button type="button" data-evrak="rehin" onclick="ustSekmeSec('rehin')">🏠 İpotek &amp; Rehin</button>
   </nav>
   </section>
 
@@ -2592,6 +2619,7 @@ button.ana:hover{background:var(--ana2)}
       <button type="button" onclick="event.stopPropagation();belgesizBasla('kira')">🏠 Kira &amp; Tahliye</button>
       <button type="button" onclick="event.stopPropagation();belgesizBasla('nafaka')">👨‍👩‍👧 Nafaka / ADM</button>
       <button type="button" onclick="event.stopPropagation();belgesizBasla('genel')">📄 Genel Haciz (7)</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('rehin')">🏠 İpotek &amp; Rehin</button>
     </p>
     <input type="file" id="dosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
     <input type="file" id="dosyaFoto" accept="image/*" multiple style="display:none">
@@ -3015,6 +3043,106 @@ button.ana:hover{background:var(--ana2)}
         </div>
       </div>
 
+
+      <!-- İPOTEK & REHİN (v1.20.0) -->
+      <div class="kart" id="rehinAlani" style="display:none">
+        <h3>🏠 2. İpotek &amp; Rehin - Rehnin Paraya Çevrilmesi Yoluyla Takip</h3>
+        <div class="sekmeYukleKutu" id="rehinYukleKutu" data-sekme="rehin">
+          <div class="sekmeYukleBaslik">📥 İpotek Akit Tablosu / Tapu Kaydı / Hesap Özeti / Araç Rehin Sözleşmesi - Çoklu Yükleme (25 sayfaya kadar)</div>
+          <div class="sekmeYukleIpucu">Birden fazla fotoğraf ve PDF'yi birlikte seçin veya bu kutuya toplu sürükleyip bırakın; dosyalar listeye eklenir, sonra birlikte okunur.</div>
+          <div class="yukleAksiyonSatir">
+            <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('rehin')">📷 Kamera ile Çek</button>
+            <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('rehinFoto').click()">🖼️ Fotoğraf Ekle</button>
+            <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('rehinPdf').click()">📄 PDF Ekle</button>
+          </div>
+          <input type="file" id="rehinDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+          <input type="file" id="rehinFoto" accept="image/*" multiple style="display:none">
+          <input type="file" id="rehinPdf" accept="application/pdf,.pdf" multiple style="display:none">
+          <div class="kuyrukPanel sekmeKuyrukPanel" id="rehinKuyrukPanel" style="display:none">
+            <div class="kuyrukUst">
+              <span id="rehinKuyrukSayi">Eklenen Belgeler (0)</span>
+              <button type="button" class="kuyrukTemizleBtn" onclick="kuyrukTemizleMasa('rehin')">Listeyi Temizle</button>
+            </div>
+            <div class="kuyrukGrid" id="rehinKuyrukGrid"></div>
+            <button type="button" class="kuyrukOkuBtn" id="rehinKuyrukOkuBtn" onclick="sekmeKuyruguOku('rehin')">🔍 Eklenen Belgeleri Oku (0 dosya)</button>
+          </div>
+        </div>
+        <div class="kucuk" id="rehinOkumaDurum" style="margin-bottom:8px">İpotek akit tablosu, tapu kaydı, ihtarname, hesap özeti veya taşınır rehin belgesi yükleyin ya da bilgileri elle girin. Okunamayan alanlar işaretlenir, tahmin yapılmaz.</div>
+        <div id="rehinTeyitKutu" style="display:none;padding:9px 12px;border-radius:8px;margin-bottom:8px;font-size:13px"></div>
+        <div id="rehinEksikKutu" class="eksikKutu" style="display:none"></div>
+
+        <div style="margin:8px 0"><b>Takip Yolu / Şekli</b>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">
+            <button type="button" class="yukleAksiyonBtn" data-rehin-mod="ipotek_ilamli" onclick="rehinModSec('ipotek_ilamli')">İpoteğin Paraya Çevrilmesi - İlamlı (Örnek 6 / İİK m. 149-150/ı)</button>
+            <button type="button" class="yukleAksiyonBtn aktif" data-rehin-mod="ipotek_ilamsiz" onclick="rehinModSec('ipotek_ilamsiz')">İpoteğin Paraya Çevrilmesi - İlamsız (Örnek 9 / İİK m. 148)</button>
+            <button type="button" class="yukleAksiyonBtn" data-rehin-mod="tasinir_ilamsiz" onclick="rehinModSec('tasinir_ilamsiz')">Taşınır Rehninin Paraya Çevrilmesi - İlamsız (Örnek 8 / İİK m. 145)</button>
+            <button type="button" class="yukleAksiyonBtn" data-rehin-mod="tasinir_ilamli" onclick="rehinModSec('tasinir_ilamli')">Taşınır Rehninin Paraya Çevrilmesi - İlamlı (Örnek 6 / İİK m. 150/h)</button>
+          </div>
+        </div>
+        <div class="ekUyariBilgi" id="rehinHukukiUyari" style="display:block;margin-bottom:8px">⚖️ <b>İİK m. 45:</b> Rehinle temin edilmiş alacakta önce rehnin paraya çevrilmesi yoluyla takip yapılır. <b>Üst sınır (limit) ipoteği:</b> toplam talep ipotek limitini aşamaz; İİK m. 150/ı hesap özeti ihtarı varsa ekleyin.</div>
+        <div id="rehinUyariAlani"></div>
+
+        <div style="margin-top:8px"><b>Rehin / İpotek Konusu Bilgileri</b></div>
+        <div class="izgara" id="rehinIpotekAlanlari">
+          <div class="alan" id="f_rehin_il"><label>İl</label><input id="rehin_il" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_ilce"><label>İlçe</label><input id="rehin_ilce" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_mahalle"><label>Mahalle / Köy</label><input id="rehin_mahalle" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_ada"><label>Ada</label><input id="rehin_ada" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_parsel"><label>Parsel</label><input id="rehin_parsel" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_bagimsiz_bolum"><label>Bağımsız Bölüm</label><input id="rehin_bagimsiz_bolum" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_tapu_mudurlugu"><label>Tapu Müdürlüğü</label><input id="rehin_tapu_mudurlugu" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_ipotek_tarihi"><label>İpotek Tarihi</label><input id="rehin_ipotek_tarihi" placeholder="GG/AA/YYYY" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_yevmiye_no"><label>Yevmiye No</label><input id="rehin_yevmiye_no" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_ipotek_derecesi"><label>İpotek Derecesi / Sırası</label><input id="rehin_ipotek_derecesi" placeholder="Örn: 1. derece" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_ipotek_turu"><label>İpotek Türü</label>
+            <select id="rehin_ipotek_turu" onchange="rehinHesaplaCanli()"><option value="">Seçiniz</option><option value="Anapara İpoteği">Anapara İpoteği</option><option value="Üst Sınır (Limit) İpoteği">Üst Sınır (Limit) İpoteği</option></select></div>
+          <div class="alan" id="f_rehin_ipotek_bedeli"><label>İpotek Bedeli (TL)</label><input id="rehin_ipotek_bedeli" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_hesap_ozeti_tarihi"><label>Hesap Özeti / İhtar Tarihi (İİK m. 150/ı)</label><input id="rehin_hesap_ozeti_tarihi" placeholder="GG/AA/YYYY" oninput="rehinHesaplaCanli()"></div>
+        </div>
+        <div class="izgara" id="rehinTasinirAlanlari" style="display:none">
+          <div class="alan" id="f_rehin_rehin_turu"><label>Rehin Türü</label>
+            <select id="rehin_rehin_turu" onchange="rehinHesaplaCanli()"><option value="Araç Rehni">Araç Rehni</option><option value="Ticari İşletme Rehni">Ticari İşletme Rehni</option><option value="Diğer Menkul">Diğer Menkul</option></select></div>
+          <div class="alan" id="f_rehin_plaka"><label>Plaka</label><input id="rehin_plaka" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_sasi_no"><label>Şasi No</label><input id="rehin_sasi_no" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_motor_no"><label>Motor No</label><input id="rehin_motor_no" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_tescil_no"><label>Rehin Sicil / Noter / TARES Tescil No</label><input id="rehin_tescil_no" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_rehin_tarihi"><label>Rehin Tarihi</label><input id="rehin_rehin_tarihi" placeholder="GG/AA/YYYY" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_rehin_bedeli"><label>Rehin Bedeli (TL)</label><input id="rehin_rehin_bedeli" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan genis" id="f_rehin_rehin_aciklama"><label>Rehinli Malın Açıklaması</label><input id="rehin_rehin_aciklama" oninput="rehinHesaplaCanli()"></div>
+        </div>
+        <div class="izgara">
+          <div class="alan" id="f_rehin_ucuncu_kisi_ad"><label>Üçüncü Kişi İpotek/Rehin Veren (varsa)</label><input id="rehin_ucuncu_kisi_ad" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_ucuncu_kisi_kimlik"><label>Üçüncü Kişi T.C. / VKN</label><input id="rehin_ucuncu_kisi_kimlik" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan" id="f_rehin_ucuncu_kisi_adres"><label>Üçüncü Kişi Adresi</label><input id="rehin_ucuncu_kisi_adres"></div>
+          <div class="alan" id="f_rehin_sonraki_rehin_hakki"><label>Sonra Gelen Rehin Hakkı Sahibi (varsa)</label><input id="rehin_sonraki_rehin_hakki" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan genis"><label><input type="checkbox" id="rehin_ucuncu_taraf" onchange="rehinHesaplaCanli()"> Üçüncü kişi maliki borçlu olarak XML'e taraf ekle (İİK m. 146/149: malike de ödeme/icra emri gönderilir)</label></div>
+          <div class="alan genis" id="f_rehin_dayanak_aciklama"><label>Dayanak Açıklaması</label><input id="rehin_dayanak_aciklama" placeholder="Örn: 01/02/2020 tarih, 1234 yevmiye nolu ipotek akit tablosu" oninput="rehinHesaplaCanli()"></div>
+          <div class="alan"><label>Takip Tarihi</label><input id="rehin_takip_tarihi" placeholder="GG/AA/YYYY" oninput="rehinHesaplaCanli()"></div>
+        </div>
+        <div class="kucuk" id="rehinKonuOnizleme" style="margin-top:6px"></div>
+
+        <div style="margin-top:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+            <b>Alacak Kalemleri</b>
+            <button type="button" onclick="rehinKalemEkle()">+ Alacak Kalemi Ekle</button>
+          </div>
+          <table class="onizlemeTablo">
+            <thead><tr><th>Seç</th><th>Açıklama</th><th>Tutar (TL)</th><th>Faiz Türü</th><th>Faiz Başlangıç</th><th>İşlemiş Faiz</th><th>Sil</th></tr></thead>
+            <tbody id="rehinKalemGovde"></tbody>
+          </table>
+          <div id="rehinOzetSatir" style="margin-top:8px;font-weight:700;font-size:14px"></div>
+        </div>
+
+        <div id="rehinTebligatSecim" style="margin-top:12px;padding:10px 12px;background:#eef3ff;border:2px solid #1e3a8a;border-radius:8px"></div>
+        <div style="margin-top:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+            <b>Borçlu Vekili (varsa)</b>
+            <button type="button" onclick="ekBorcluVekilEkle('rehin')">+ Borçlu Vekili Ekle</button>
+          </div>
+          <div id="rehinBorcluVekilleri"></div>
+        </div>
+      </div>
+
       <div class="kart" id="sec2Kart">
         <h3><span id="sec2Baslik">2. Senetler (Bonolar)</span> <span class="bosluk"></span><button type="button" id="btnYeniEvrak" onclick="bonoEkle()">+ Yeni Bono Ekle</button> <button type="button" id="btnPdfEvrak" onclick="pdfBonoSec()">+ PDF'ten Bono Ekle</button></h3>
         <div class="cekBilgiKutu" id="cekBilgiKutu">
@@ -3320,7 +3448,7 @@ async function vekilKaydet(){
 const birak=$("#birak"), dosya=$("#dosya");
 const anaKuyruk=[], ustVekKuyruk=[];
 // v1.12.0: İlam / Kira / Nafaka / Genel Haciz kartlarının kendi çoklu dosya listeleri
-const sekmeKuyruklari = {ilam:[], kira:[], nafaka:[], genel:[]};
+const sekmeKuyruklari = {ilam:[], kira:[], nafaka:[], genel:[], rehin:[]};
 function kuyrukBulMasa(hedef){ if(hedef==="vekalet") return ustVekKuyruk; if(sekmeKuyruklari[hedef]) return sekmeKuyruklari[hedef]; return anaKuyruk; }
 let sonVekaletnameMuvekkil=null, aktifKameraHedef="ana", kameraStream=null;
 
@@ -3351,6 +3479,7 @@ async function calismaBelgeYukleMasa(files){
   if(tur === "kira") return kiraDosyaYukle(files);
   if(tur === "nafaka") return nafakaDosyaYukle(files);
   if(tur === "genel") return genelDosyaYukle(files);
+  if(tur === "rehin") return rehinDosyaYukle(files);
   return dosyalariYukle(files);
 }
 async function masaGirdiSecildi(hedef, input){
@@ -3397,9 +3526,10 @@ async function calismaBelgeleriOkuMasa(){
   else if(tur === "kira") await kiraDosyaYukle(files);
   else if(tur === "nafaka") await nafakaDosyaYukle(files);
   else if(tur === "genel") await genelDosyaYukle(files);
+  else if(tur === "rehin") await rehinDosyaYukle(files);
   else await bonoTopluOkuMasa(files);
   if(sonVekaletnameMuvekkil) vekaletnameyiFormBossaUygula(sonVekaletnameMuvekkil, true);
-  if(["ilam","kira","nafaka","genel"].includes(tur) || !durum.onizleme || !durum.onizleme.length) await calismaOnizlemeYenileMasa();
+  if(["ilam","kira","nafaka","genel","rehin"].includes(tur) || !durum.onizleme || !durum.onizleme.length) await calismaOnizlemeYenileMasa();
 }
 async function calismaDosyaSecildiMasa(input, ekle){
   const fs = Array.from(input.files || []);
@@ -3535,6 +3665,7 @@ async function anaKuyruguOku(){
   else if(tur==="kira"){ belgesizBasla("kira"); await kiraDosyaYukle(files); }
   else if(tur==="nafaka"){ belgesizBasla("nafaka"); await nafakaDosyaYukle(files); }
   else if(tur==="genel"){ belgesizBasla("genel"); await genelDosyaYukle(files); }
+  else if(tur==="rehin"){ belgesizBasla("rehin"); await rehinDosyaYukle(files); }
   else {
     $("#yukleniyor").style.display="flex";
     try{
@@ -3621,10 +3752,11 @@ async function sekmeKuyruguOku(tur){
   else if(tur === "kira") await kiraDosyaYukle(files);
   else if(tur === "nafaka") await nafakaDosyaYukle(files);
   else if(tur === "genel") await genelDosyaYukle(files);
+  else if(tur === "rehin") await rehinDosyaYukle(files);
   if(sonVekaletnameMuvekkil) vekaletnameyiFormBossaUygula(sonVekaletnameMuvekkil, true);
   await calismaOnizlemeYenileMasa();
 }
-["ilam","kira","nafaka","genel"].forEach(tur=>{
+["ilam","kira","nafaka","genel","rehin"].forEach(tur=>{
   [tur+"Dosya", tur+"Foto", tur+"Pdf"].forEach(id=>{ const el = document.getElementById(id); if(el) el.addEventListener("change", e=>sekmeGirdiSecildiMasa(tur, e.target)); });
   const kutu = document.getElementById(tur+"Alani");
   if(!kutu) return;
@@ -3979,7 +4111,7 @@ async function faizGuncelle(){
 function evrakTuruSec(tur){
   durum.aktifSekme = tur;
   const el = girdiBul("senet.tur");
-  if(el && !["ilam","kira","nafaka","genel"].includes(tur)){ el.value = tur; }
+  if(el && !["ilam","kira","nafaka","genel","rehin"].includes(tur)){ el.value = tur; }
   durum.komisyonElle = false;
   durum.tazminatElle = false;
   evrakTuruUygula();
@@ -3992,16 +4124,18 @@ function evrakTuruUygula(){
   const kiraMi = tur === "kira";
   const nafakaMi = tur === "nafaka";
   const genelMi = tur === "genel";
-  const ekMi = kiraMi || nafakaMi || genelMi;
+  const rehinMi = tur === "rehin";
+  const ekMi = kiraMi || nafakaMi || genelMi || rehinMi;
   const ozelMi = ilamMi || ekMi;
   const cekMi = tur === "cek";
   document.querySelectorAll("#evrakSekme button").forEach(b=>b.classList.toggle("aktif", b.dataset.evrak===tur));
-  const ia = $("#ilamAlani"), ka = $("#kiraAlani"), na = $("#nafakaAlani"), ga = $("#genelAlani");
+  const ia = $("#ilamAlani"), ka = $("#kiraAlani"), na = $("#nafakaAlani"), ga = $("#genelAlani"), ra = $("#rehinAlani");
   const s2 = $("#sec2Kart"), xb = $("#xmlBtn"), ixb = $("#ilamXmlBtn"), exb = $("#ekXmlBtn"), cs = $("#cirantaSoru");
   if(ia) ia.style.display = ilamMi ? "block" : "none";
   if(ka) ka.style.display = kiraMi ? "block" : "none";
   if(na) na.style.display = nafakaMi ? "block" : "none";
   if(ga) ga.style.display = genelMi ? "block" : "none";
+  if(ra) ra.style.display = rehinMi ? "block" : "none";
   if(s2) s2.style.display = ozelMi ? "none" : "block";
   if(xb) xb.style.display = ozelMi ? "none" : "";
   if(ixb) ixb.style.display = ilamMi ? "" : "none";
@@ -4010,6 +4144,7 @@ function evrakTuruUygula(){
   if(kiraMi){ if(!$("#kira_takip_tarihi").value && $("#takip").value) $("#kira_takip_tarihi").value = $("#takip").value; kiraKalemCiz(); kiraHesaplaCanli(); }
   if(nafakaMi){ if(!$("#naf_takip_tarihi").value && $("#takip").value) $("#naf_takip_tarihi").value = $("#takip").value; nafakaKalemCiz(); nafakaHesaplaCanli(); }
   if(genelMi){ if(!$("#genel_takip_tarihi").value && $("#takip").value) $("#genel_takip_tarihi").value = $("#takip").value; genelKalemCiz(); genelHesaplaCanli(); }
+  if(rehinMi){ if(!$("#rehin_takip_tarihi").value && $("#takip").value) $("#rehin_takip_tarihi").value = $("#takip").value; rehinKalemCiz(); rehinModSec(ekDurum.rehinMod); }
   if(ilamMi && !$("#ilam_takip_tarihi").value && $("#takip").value){ $("#ilam_takip_tarihi").value = $("#takip").value; }
   if(ilamMi){ ilamKalemCiz(); ilamHesaplaCanli(); }
   document.querySelectorAll(".cekAlan").forEach(e=>{ e.style.display = cekMi ? "" : "none"; });
@@ -4857,9 +4992,9 @@ let ilamDurum = {
 
 
 // ==================== v1.19.0: Tebligat Muhatabı (Karşı Taraf Avukatı — Tebligat K. m. 11) ====================
-const TEBLIGAT_TURLER = ["ilam", "kira", "nafaka", "genel"];
-const tebligatDurum = { ilam: "vekil", kira: "vekil", nafaka: "vekil", genel: "vekil" };
-const tebligatOcrVekil = { ilam: false, kira: false, nafaka: false, genel: false };
+const TEBLIGAT_TURLER = ["ilam", "kira", "nafaka", "genel", "rehin"];
+const tebligatDurum = { ilam: "vekil", kira: "vekil", nafaka: "vekil", genel: "vekil", rehin: "vekil" };
+const tebligatOcrVekil = { ilam: false, kira: false, nafaka: false, genel: false, rehin: false };
 function tebligatBvListesi(tur){
   let l = tur === "ilam" ? (ilamDurum.borclu_vekilleri || []) : (ekDurum[tur + "BorcluVekilleri"] || []);
   return l.filter(v => v && String(v.ad_soyad || v.ad || "").trim());
@@ -5394,14 +5529,14 @@ function ekQwenHeader(){
 }
 
 function ekBorcluVekilEkle(tur){
-  const lst = tur==="kira" ? ekDurum.kiraBorcluVekilleri : (tur==="nafaka" ? ekDurum.nafakaBorcluVekilleri : ekDurum.genelBorcluVekilleri);
+  const lst = tur==="kira" ? ekDurum.kiraBorcluVekilleri : (tur==="nafaka" ? ekDurum.nafakaBorcluVekilleri : (tur==="rehin" ? ekDurum.rehinBorcluVekilleri : ekDurum.genelBorcluVekilleri));
   lst.push({ad_soyad:"", baro_sicil:"", adres:""});
   ekBorcluVekilCiz(tur);
 }
 function ekBorcluVekilCiz(tur){
   setTimeout(() => tebligatCiz(tur), 0);
-  const lst = tur==="kira" ? ekDurum.kiraBorcluVekilleri : (tur==="nafaka" ? ekDurum.nafakaBorcluVekilleri : ekDurum.genelBorcluVekilleri);
-  const el = document.getElementById(tur==="kira" ? "kiraBorcluVekilleri" : (tur==="nafaka" ? "nafakaBorcluVekilleri" : "genelBorcluVekilleri"));
+  const lst = tur==="kira" ? ekDurum.kiraBorcluVekilleri : (tur==="nafaka" ? ekDurum.nafakaBorcluVekilleri : (tur==="rehin" ? ekDurum.rehinBorcluVekilleri : ekDurum.genelBorcluVekilleri));
+  const el = document.getElementById(tur==="kira" ? "kiraBorcluVekilleri" : (tur==="nafaka" ? "nafakaBorcluVekilleri" : (tur==="rehin" ? "rehinBorcluVekilleri" : "genelBorcluVekilleri")));
   if(!el) return;
   if(!lst.length){ el.innerHTML = '<div class="kucuk">Borçlu vekili yok (varsa + Borçlu Vekili Ekle ile ekleyebilirsiniz).</div>'; return; }
   el.innerHTML = lst.map((v,i) => '<div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">'
@@ -5699,6 +5834,112 @@ async function genelDosyaYukle(fileOrFiles){
   finally{ $("#yukleniyor").style.display = "none"; }
 }
 
+
+// ==================== v1.20.0: İpotek & Rehin Takibi (Masaüstü) ====================
+const REHIN_MODLAR = {
+  ipotek_ilamli:   {ad:"İpoteğin Paraya Çevrilmesi - İlamlı (Örnek 6 / İİK m. 149-150/ı)", tur:"ipotek", kod:"takipTuru=0, takipYolu=3, takipSekli=0"},
+  ipotek_ilamsiz:  {ad:"İpoteğin Paraya Çevrilmesi - İlamsız (Örnek 9 / İİK m. 148)", tur:"ipotek", kod:"takipTuru=1, takipYolu=2, takipSekli=0"},
+  tasinir_ilamsiz: {ad:"Taşınır Rehninin Paraya Çevrilmesi - İlamsız (Örnek 8 / İİK m. 145)", tur:"tasinir", kod:"takipTuru=1, takipYolu=2, takipSekli=1"},
+  tasinir_ilamli:  {ad:"Taşınır Rehninin Paraya Çevrilmesi - İlamlı (Örnek 6 / İİK m. 150/h)", tur:"tasinir", kod:"takipTuru=0, takipYolu=3, takipSekli=0"}
+};
+const REHIN_ALANLAR = ["il","ilce","mahalle","ada","parsel","bagimsiz_bolum","tapu_mudurlugu","ipotek_tarihi","yevmiye_no","ipotek_derecesi","ipotek_turu","ipotek_bedeli","hesap_ozeti_tarihi",
+  "rehin_turu","plaka","sasi_no","motor_no","tescil_no","rehin_tarihi","rehin_bedeli","rehin_aciklama","ucuncu_kisi_ad","ucuncu_kisi_kimlik","ucuncu_kisi_adres","sonraki_rehin_hakki","dayanak_aciklama"];
+ekDurum.rehinKalemler = [{aciklama:"Rehin/İpotek Asıl Alacağı", tutar:"", faiz_turu:"yasal", faiz_baslangic:"", secili:true}];
+ekDurum.rehinBorcluVekilleri = [];
+ekDurum.rehinSonHesap = null;
+ekDurum.rehinMod = "ipotek_ilamsiz";
+function rehinModSec(m){
+  ekDurum.rehinMod = m;
+  document.querySelectorAll("#rehinAlani [data-rehin-mod]").forEach(b => b.classList.toggle("aktif", b.dataset.rehinMod === m));
+  const ip = REHIN_MODLAR[m].tur === "ipotek";
+  if($("#rehinIpotekAlanlari")) $("#rehinIpotekAlanlari").style.display = ip ? "" : "none";
+  if($("#rehinTasinirAlanlari")) $("#rehinTasinirAlanlari").style.display = ip ? "none" : "";
+  rehinHesaplaCanli();
+}
+function rehinBilgiTopla(){
+  const o = {mod: ekDurum.rehinMod};
+  REHIN_ALANLAR.forEach(a => { const el = $("#rehin_" + a); o[a] = el ? el.value.trim() : ""; });
+  o.ucuncu_kisi_taraf = !!($("#rehin_ucuncu_taraf") && $("#rehin_ucuncu_taraf").checked);
+  return o;
+}
+function rehinKalemEkle(){
+  ekDurum.rehinKalemler.push({aciklama:"Alacak Kalemi " + (ekDurum.rehinKalemler.length+1), tutar:"", faiz_turu:"yasal", faiz_baslangic:"", secili:true});
+  rehinKalemCiz(); rehinHesaplaCanli();
+}
+function rehinKalemCiz(){
+  const tb = $("#rehinKalemGovde"); if(!tb) return;
+  tb.innerHTML = ekDurum.rehinKalemler.map((k,i) => '<tr>'
+    + '<td><input type="checkbox" '+(k.secili!==false?"checked":"")+' onchange="ekDurum.rehinKalemler['+i+'].secili=this.checked;rehinHesaplaCanli()"></td>'
+    + '<td><input value="'+esc(k.aciklama||"")+'" oninput="ekDurum.rehinKalemler['+i+'].aciklama=this.value" style="width:100%"></td>'
+    + '<td><input value="'+esc(k.tutar||"")+'" oninput="ekDurum.rehinKalemler['+i+'].tutar=this.value;rehinHesaplaCanli()" style="width:95px"></td>'
+    + '<td><select onchange="ekDurum.rehinKalemler['+i+'].faiz_turu=this.value;rehinHesaplaCanli()"><option value="yasal" '+(k.faiz_turu==="yasal"?"selected":"")+'>Yasal</option><option value="ticari" '+(k.faiz_turu==="ticari"?"selected":"")+'>Ticari Avans</option><option value="mevduat" '+(k.faiz_turu==="mevduat"?"selected":"")+'>Mevduat</option><option value="yok" '+(k.faiz_turu==="yok"?"selected":"")+'>Faizsiz</option></select></td>'
+    + '<td><input value="'+esc(k.faiz_baslangic||"")+'" placeholder="GG/AA/YYYY" oninput="ekDurum.rehinKalemler['+i+'].faiz_baslangic=this.value;rehinHesaplaCanli()" style="width:105px"></td>'
+    + '<td id="rehinFaiz_'+i+'">-</td>'
+    + '<td><button type="button" onclick="ekDurum.rehinKalemler.splice('+i+',1);rehinKalemCiz();rehinHesaplaCanli()">✕</button></td></tr>').join("");
+  ekBorcluVekilCiz("rehin");
+}
+function rehinPayloadTopla(){
+  return {
+    vekil_secim: vekilSecim(),
+    vekil_diger: {adsoyad:$("#dv_adsoyad").value, tc:$("#dv_tc").value, buro:$("#dv_buro").value, adres:$("#dv_adres").value, il:$("#dv_il").value, ilce:$("#dv_ilce").value},
+    takip_tarihi: $("#rehin_takip_tarihi").value || $("#takip").value,
+    rehin: rehinBilgiTopla(),
+    kalemler: ekDurum.rehinKalemler,
+    alacakli: tarafTopla("alacakli"),
+    borclular: borcluVeri.map((_,i) => tarafTopla("borclu"+i)),
+    borclu_vekilleri: tebligatBvGonder("rehin"),
+    tebligat_muhatabi: tebligatMuhatabi("rehin"),
+  };
+}
+async function rehinHesaplaCanli(){
+  try{
+    const r = await fetch("/api/rehin-hesapla", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(rehinPayloadTopla())});
+    const j = await r.json();
+    if(!j.ok) return;
+    ekDurum.rehinSonHesap = j.hesap;
+    ekUyariCiz("rehinUyariAlani", j.hesap.uyarilar);
+    (j.hesap.kalemler || []).forEach((k,i) => { const c = $("#rehinFaiz_"+i); if(c) c.textContent = trSayi(k.islemis_faiz) + " TL"; });
+    if($("#rehinOzetSatir")) $("#rehinOzetSatir").innerHTML = "Asıl Alacak: " + trSayi(j.hesap.toplam_anapara) + " TL · İşlemiş Faiz: " + trSayi(j.hesap.toplam_faiz) + " TL · <b>Genel Toplam: " + trSayi(j.hesap.genel_toplam) + " TL</b>";
+    if($("#rehinKonuOnizleme")) $("#rehinKonuOnizleme").textContent = "Takip talebi 5 nolu alan (rehinIpotek15Aciklama): " + (j.hesap.konu || "");
+  }catch(e){}
+}
+function rehinTarafDoldur(onek, t){
+  if(!t || typeof t !== "object") return;
+  const yaz = (alan, v) => { if(!v) return; const el = girdiBul(onek + "." + alan); if(el && !String(el.value||"").trim()){ el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); } };
+  yaz("ad", t.ad); yaz("kimlik", t.tc_vkn); yaz("adres", t.adres); yaz("uets", t.uets);
+  if(t.tip === "tuzel" || t.tip === "kurum"){ const el = girdiBul(onek + ".tip"); if(el){ el.value = "kurum"; el.dispatchEvent(new Event("change", {bubbles:true})); } }
+}
+async function rehinDosyaYukle(fileOrFiles){
+  const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
+  if(!liste.length) return;
+  $("#yukleniyor").style.display = "flex";
+  try{
+    const headers = {"Content-Type": "application/json"};
+    const qh = ekQwenHeader(); if(qh) headers["X-Qwen-Ayar"] = qh;
+    const r = await fetch("/api/rehin-oku", {method:"POST", headers, body: await dosyalarJsonGovde(liste)});
+    const j = await r.json();
+    if(!j.ok) throw new Error(j.hata || "Okunamadı");
+    const v = j.veri || {};
+    if(v.onerilen_mod && REHIN_MODLAR[v.onerilen_mod]) rehinModSec(v.onerilen_mod);
+    REHIN_ALANLAR.forEach(a => { const el = $("#rehin_" + a); if(el && v[a] !== undefined && v[a] !== null && String(v[a]).trim() !== "" && !(typeof v[a] === "number" && v[a] === 0)) el.value = v[a]; });
+    if(Array.isArray(v.kalemler) && v.kalemler.length){
+      ekDurum.rehinKalemler = v.kalemler.map(x => ({aciklama:x.aciklama||"Rehin/İpotek Asıl Alacağı", tutar:x.tutar||"", faiz_turu:x.faiz_turu||"yasal", faiz_baslangic:x.faiz_baslangic||"", secili:true}));
+      rehinKalemCiz();
+    }
+    rehinTarafDoldur("alacakli", v.alacakli);
+    rehinTarafDoldur("borclu0", v.borclu);
+    if(Array.isArray(v.borclu_vekilleri) && v.borclu_vekilleri.length){ ekDurum.rehinBorcluVekilleri = v.borclu_vekilleri; ekBorcluVekilCiz("rehin"); }
+    tebligatOcrIsaretle("rehin", Array.isArray(v.borclu_vekilleri) && v.borclu_vekilleri.length > 0);
+    $("#rehinOkumaDurum").textContent = "Okundu (" + (j.kaynak||"") + "): " + (v.belge_turu || "İpotek/Rehin belgesi") + ". Okunamayan ve tereddütlü alanları kontrol edin.";
+    const qt = j.qwen_teyit || {};
+    if(qt.aktif){ $("#rehinTeyitKutu").style.display="block"; $("#rehinTeyitKutu").style.background = qt.uyumlu ? "#e6f4ec" : "#fff8e6"; $("#rehinTeyitKutu").innerHTML = "<b>Qwen Çapraz Teyit:</b> " + esc(qt.ozet||""); }
+    const harita = {}; REHIN_ALANLAR.forEach(a => harita[a] = "f_rehin_" + a);
+    ekOkunamadiIsaretle(harita, v.okunamayan_alanlar, (v.tereddut_sorulari||[]).concat(v.tereddutler||[]).concat(v.eksik_sorular||[]), "rehinEksikKutu");
+    rehinHesaplaCanli();
+  }catch(e){ alert("Belge okuma hatası: " + e.message); }
+  finally{ $("#yukleniyor").style.display = "none"; }
+}
+
 // --- GLOBAL TAKİP TALEBİ ÖNİZLEME & KONTROL MODALI (TÜM SEKMELER) ---
 function onizlemeKapat(){ $("#onizlemeModal").style.display = "none"; }
 
@@ -5732,6 +5973,17 @@ async function onizlemeAc(){
     kalemRows = (h.kalemler||[]).filter(k=>k.secili).map(k => [k.aciklama, trSayi(k.tutar)+" TL", k.faiz_baslangic||"—", trSayi(k.islemis_faiz)+" TL", trSayi(k.toplam)+" TL"]).map((r, ri) => { r._dokum = donemFaizKalemDokumHtml((h.kalemler||[]).filter(k=>k.secili)[ri] || {}); return r; });
     toplamHtml = "Birikmiş: " + trSayi(h.toplam_anapara) + " TL + Faiz: " + trSayi(h.toplam_faiz) + " TL = <b>" + trSayi(h.genel_toplam) + " TL</b>" + ($("#naf_isleyecek").checked ? " + İşleyecek Aylık "+($("#naf_aylik").value||"0")+" TL" : "");
     kirmizi = (h.uyarilar&&h.uyarilar.kirmizi)||[]; sari = (h.uyarilar&&h.uyarilar.sari)||[];
+  } else if(tur === "rehin"){
+    const rm = REHIN_MODLAR[ekDurum.rehinMod] || REHIN_MODLAR.ipotek_ilamsiz;
+    takipBaslik = rm.ad + " (" + rm.kod + ")";
+    const rb = rehinBilgiTopla();
+    dayanakOzet = (ekDurum.rehinSonHesap && ekDurum.rehinSonHesap.konu) || (rb.dayanak_aciklama || "Rehin / İpotek");
+    bvList = tebligatMuhatabi("rehin") === "borclu" ? [] : (ekDurum.rehinBorcluVekilleri || []);
+    const rh = ekDurum.rehinSonHesap || {};
+    kalemRows = (rh.kalemler || []).filter(k => k.secili && k.tutar > 0).map(k => { const rr = [k.aciklama, trSayi(k.tutar) + " TL", k.faiz_turu, k.faiz_baslangic || "-", trSayi(k.islemis_faiz) + " TL"]; rr._dokum = (typeof donemFaizKalemDokumHtml === "function") ? donemFaizKalemDokumHtml(k) : ""; return rr; });
+    toplamHtml = "Asıl: " + trSayi(rh.toplam_anapara||0) + " TL + Faiz: " + trSayi(rh.toplam_faiz||0) + " TL = <b>" + trSayi(rh.genel_toplam||0) + " TL</b>";
+    ((rh.uyarilar||{}).kirmizi||[]).forEach(m => kirmizi.push(m));
+    ((rh.uyarilar||{}).sari||[]).forEach(m => sari.push(m));
   } else if(tur === "genel"){
     takipBaslik = "Genel Haciz Yoluyla İlamsız Takip — Örnek 7 (mahiyetKodu=1407)";
     dayanakOzet = ($("#genel_belge_turu").value||"") + " · " + ($("#genel_dayanak").value||"—") + " (" + ($("#genel_belge_tarihi").value||"—") + ")";
@@ -5781,7 +6033,7 @@ async function onizlemeAc(){
     + borclular.map((b,i) => '<div><b>'+(tur==="ilam" ? (ilamDurum.taraf==="davali" ? "Borçlu (Davacı)" : "Borçlu (Davalı)") : "Borçlu "+(i+1))+(tur==="ilam" && borclular.length>1 ? " "+(i+1) : "")+':</b> '+esc(b.ad||"—")+' ('+esc(b.kimlik||"TC/VKN yok")+(b.mersis && b.mersis!==b.kimlik ? " · MERSİS: "+esc(b.mersis) : "")+') — '+esc(tarafUetsGoster(b)||"Adres yok")+'</div>').join("")
     + bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).map(v=>{ bvUetsAyir(v); return "<div style=\"margin-top:2px;color:#1e3a8a\"><b>" + "Vekili: Av. " + esc(String(v.ad_soyad||v.ad).replace(/^Av\\.?\\s*/i,"")) + (v.uets ? " - PTT UETS: " + esc(v.uets) : "") + (v.adres ? " - " + esc(v.adres) : "") + " (Tebligat K. m.11)</b></div>"; }).join("")
     + (bvList.length ? '<div style="margin-top:6px;color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> '+bvList.map(v=>esc(v.ad_soyad||v.ad||"") + (bvUetsGoster(v) ? " — " + esc(bvUetsGoster(v)) : "")).join(", ")+'</div>' : (tur==="ilam" ? '<div class="kucuk" style="margin-top:6px">Borçlu vekili tespit edilmedi (tebligat borçlu asile çıkar).</div>' : ''))
-    + (["ilam","kira","nafaka","genel"].indexOf(tebligatTurOnz) >= 0 ? '<div style="margin-top:6px;padding:6px 8px;background:#e8eefc;border-left:4px solid #1e3a8a"><b>Tebligat Muhatabı: ' + (bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).length ? 'Borçlu Vekili ' + bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).map(v=>'Av. '+esc(String(v.ad_soyad||v.ad).replace(/^Av\.?\s*/i,""))).join(", ") + ' (Tebligat K. m. 11)' : 'Doğrudan Borçlu') + '</b></div>' : '')
+    + (["ilam","kira","nafaka","genel","rehin"].indexOf(tebligatTurOnz) >= 0 ? '<div style="margin-top:6px;padding:6px 8px;background:#e8eefc;border-left:4px solid #1e3a8a"><b>Tebligat Muhatabı: ' + (bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).length ? 'Borçlu Vekili ' + bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).map(v=>'Av. '+esc(String(v.ad_soyad||v.ad).replace(/^Av\.?\s*/i,""))).join(", ") + ' (Tebligat K. m. 11)' : 'Doğrudan Borçlu') + '</b></div>' : '')
     + '</div>';
   html += '<div class="onizlemeBolum"><h4>4. Alacak Kalemleri ve Toplam</h4>'
     + (kalemRows.length ? '<table class="onizlemeTablo"><thead><tr><th>Kalem</th><th>Anapara</th><th>Faiz</th><th>İşlemiş Faiz</th><th>Toplam</th></tr></thead><tbody>'
@@ -5816,9 +6068,9 @@ async function onizlemeOnaylaVeIndir(){
     if(onay && $("#ilamKesinlesmeOnay")) $("#ilamKesinlesmeOnay").checked = true;
     return ilamXmlOlustur();
   }
-  if(tur === "kira" || tur === "nafaka" || tur === "genel"){
-    const ep = tur==="kira" ? "/api/kira-xml" : (tur==="nafaka" ? "/api/nafaka-xml" : "/api/genel-xml");
-    const payload = tur==="kira" ? kiraPayloadTopla() : (tur==="nafaka" ? nafakaPayloadTopla() : genelPayloadTopla());
+  if(tur === "kira" || tur === "nafaka" || tur === "genel" || tur === "rehin"){
+    const ep = tur==="kira" ? "/api/kira-xml" : (tur==="nafaka" ? "/api/nafaka-xml" : (tur==="rehin" ? "/api/rehin-xml" : "/api/genel-xml"));
+    const payload = tur==="kira" ? kiraPayloadTopla() : (tur==="nafaka" ? nafakaPayloadTopla() : (tur==="rehin" ? rehinPayloadTopla() : genelPayloadTopla()));
     payload.uyari_onay = onay;
     try{
       const r = await fetch(ep, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
@@ -6047,6 +6299,16 @@ function mfAdaptorleriKur(){
     },
     degistir: (i, alan, v) => mfKalemDegistir(ekDurum.genelKalemler, i, alan, v, genelKalemCiz, genelHesaplaCanli)
   });
+  M.kaydet("rehin", {
+    kapId: "mfPanelRehin", sonra: () => { const t = $("#rehinKalemGovde"); return t ? (t.closest("table") || t) : null; },
+    gorunur: () => mfAktifTur() === "rehin",
+    satirlar: () => {
+      const hk = (ekDurum.rehinSonHesap && ekDurum.rehinSonHesap.kalemler) || [];
+      const takip = $("#rehin_takip_tarihi").value || $("#takip").value;
+      return ekDurum.rehinKalemler.map((k,i) => mfKalemSatir(k, hk[i], k.aciklama || "Alacak", takip, "genel"));
+    },
+    degistir: (i, alan, v) => mfKalemDegistir(ekDurum.rehinKalemler, i, alan, v, rehinKalemCiz, rehinHesaplaCanli)
+  });
 }
 setTimeout(mfAdaptorleriKur, 300);
 setInterval(() => { if(window.UYAP_MANUEL_FAIZ) window.UYAP_MANUEL_FAIZ.yenile(); }, 1200);
@@ -6073,19 +6335,27 @@ window.TT_ORTAM = "masaustu";
     "7": "Örnek No: 7 (İlamsız Takipte Ödeme Emri — Genel Haciz Yoluyla Takip Talebi)",
     "4-5": "Örnek No: 4-5 (İlamlı İcra Takip Talebi)",
     "13": "Örnek No: 13 (Adi Kira ve Hasılat Kiraları İçin Takip Talebi — Haciz ve Tahliye)",
-    "14": "Örnek No: 14 (Yazılı Sözleşme İle Kiralanan Taşınmazların Tahliyesi İçin Takip Talebi)"
+    "14": "Örnek No: 14 (Yazılı Sözleşme İle Kiralanan Taşınmazların Tahliyesi İçin Takip Talebi)",
+    "6": "Örnek No: 6 (Rehnin / İpoteğin Paraya Çevrilmesi Yolu İle İlamlı Takipte İcra Emri)",
+    "9": "Örnek No: 9 (İpoteğin Paraya Çevrilmesi Yolu İle Takipte Ödeme Emri)",
+    "8": "Örnek No: 8 (Taşınır Rehninin Paraya Çevrilmesi Yolu İle Takipte Ödeme Emri)"
   };
   var YOLLAR = {
     "10": "Kambiyo senetlerine mahsus haciz yolu (İİK m.167 vd.)",
     "7": "İlamsız icra — genel haciz yolu (İİK m.42 vd.)",
     "4-5": "İlamlı icra — ilamların icrası (İİK m.32 vd.)",
     "13": "Adi kira / hasılat kirası — haciz ve tahliye (İİK m.269 vd.)",
-    "14": "Yazılı tahliye taahhüdüne dayalı tahliye (İİK m.272 vd.)"
+    "14": "Yazılı tahliye taahhüdüne dayalı tahliye (İİK m.272 vd.)",
+    "6": "Rehnin paraya çevrilmesi yolu ile ilamlı takip (İİK m.149, 150/h)",
+    "9": "İpoteğin paraya çevrilmesi yolu ile ilamsız takip (İİK m.148 vd.)",
+    "8": "Taşınır rehninin paraya çevrilmesi yolu ile ilamsız takip (İİK m.145 vd.)"
   };
 
   function ornekBelirle(d) {
     var tt = attr(d, "takipTuru"), ty = attr(d, "takipYolu"), ts = attr(d, "takipSekli");
+    if (tt === "0" && ty === "3") return "6";
     if (tt === "0") return "4-5";
+    if (ty === "2") return ts === "1" ? "8" : "9";
     if (ty === "3") return "10";
     if (ty === "4") return ts === "1" ? "13" : "14";
     if (ty === "0") return "7";
@@ -6108,7 +6378,7 @@ window.TT_ORTAM = "masaustu";
     var d = doc.querySelector("dosya");
     if (!d) throw new Error("XML içinde <dosya> yok");
     var v = { tur: tur || "", kodlar: { takipTuru: attr(d, "takipTuru"), takipYolu: attr(d, "takipYolu"), takipSekli: attr(d, "takipSekli"), mahiyetKodu: attr(d, "mahiyetKodu") },
-      talep: attr(d, "alacaklininTalepEttigiHak"), aciklama48: attr(d, "aciklama48e9"), belirleyici: attr(d, "dosyaBelirleyicisi") };
+      talep: attr(d, "alacaklininTalepEttigiHak"), aciklama48: attr(d, "aciklama48e9"), belirleyici: attr(d, "dosyaBelirleyicisi"), rehinKonu: attr(d, "rehinIpotek15Aciklama") };
     v.ornek = ornekBelirle(d);
     v.ornekBaslik = ORNEKLER[v.ornek] || "Örnek belirlenemedi";
     var vekiller = [], bvekiller = [];
@@ -6201,7 +6471,7 @@ window.TT_ORTAM = "masaustu";
       ["2", "Borçlunun ve varsa kanuni temsilcisinin adı, soyadı, T.C./vergi kimlik numarası ve adresi", bo || "—"],
       ["3", "Alacağın veya istenen teminatın Türk parasıyla tutarı ve faizli alacaklarda faizin miktarı ile işlemeye başladığı gün", kal],
       ["4", "Senet, senet yoksa borcun sebebi", v.dayanak.map(esc).join("<br>") || "—"],
-      ["5", "Takip yollarından hangisinin seçildiği", "<b>" + esc(v.ornekBaslik) + "</b><br>" + esc(YOLLAR[v.ornek] || "") + (v.altTur ? " · " + esc(v.altTur) : "")],
+      ["5", "Rehin / ipotek konusu ve takip yollarından hangisinin seçildiği", (v.rehinKonu ? "<div style='margin-bottom:4px;padding:4px 8px;background:#eef6ff;border-left:4px solid #1e3a8a'><b>Rehin / İpotek Konusu:</b> " + esc(v.rehinKonu) + "</div>" : "") + "<b>" + esc(v.ornekBaslik) + "</b><br>" + esc(YOLLAR[v.ornek] || "") + (v.altTur ? " · " + esc(v.altTur) : "")],
       ["6", "Alacaklının tahsilatta kullanılacak banka hesap numarası (IBAN)", ibanlar.length ? ibanlar.map(esc).join("<br>") : "XML'de IBAN belirtilmemiş"],
       ["7", "Alacaklının talep ettiği hak", esc(v.talep || "—")],
       ["8", "Takip şekline ilişkin açıklama (48/9)", esc(v.aciklama48 || "—")],

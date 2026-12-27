@@ -1237,7 +1237,7 @@
         b0.tip = parsed.borclu.tip === "kurum" ? "kurum" : "kisi";
         ["ad","kimlik","mersis","adres","il","ilce","uets"].forEach(function (k) { if (parsed.borclu[k]) b0[k] = parsed.borclu[k]; }); uetsAyirNesne(b0);
       }
-      if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
+      if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); if (root.UYAP_REHIN) root.UYAP_REHIN.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan veya tereddütlü alanları mutlaka kontrol edin.</div>';
     } catch (err) {
       durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Belge okunamadı: ' + escHtml(err.message) + "</div>";
@@ -1255,7 +1255,7 @@
     const sonucEl = $("#sonucAlani"); sonucEl.innerHTML = "";
     let res;
     try {
-      res = (state.tur === "ilam" && root.UYAP_ILAM) ? root.UYAP_ILAM.xmlUret() : ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) ? root.UYAP_EK.xmlUret(state.tur) : xmlUret(formuTopla());
+      res = (state.tur === "ilam" && root.UYAP_ILAM) ? root.UYAP_ILAM.xmlUret() : (state.tur === "rehin" && root.UYAP_REHIN) ? root.UYAP_REHIN.xmlUret() : ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) ? root.UYAP_EK.xmlUret(state.tur) : xmlUret(formuTopla());
     } catch (err) {
       sonucEl.innerHTML = '<div class="uyari-kutu kirmizi"><strong>Düzeltilmesi Gereken Hata:</strong> ' + escHtml(err.message) + "</div>";
       sonucEl.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1266,8 +1266,9 @@
       if (res && res.xml && root.UYAP_BVADRES) {
         const tur0 = state.tur;
         let bvl = [];
-        if (["ilam", "kira", "nafaka", "genel"].indexOf(tur0) >= 0 && (!root.UYAP_TEBLIGAT || root.UYAP_TEBLIGAT.muhatabi(tur0) !== "borclu")) {
+        if (["ilam", "kira", "nafaka", "genel", "rehin"].indexOf(tur0) >= 0 && (!root.UYAP_TEBLIGAT || root.UYAP_TEBLIGAT.muhatabi(tur0) !== "borclu")) {
           if (tur0 === "ilam") { const il = root.UYAP_ILAM && root.UYAP_ILAM.onizlemeVerisi ? root.UYAP_ILAM.onizlemeVerisi() : null; bvl = il ? (il.borclu_vekilleri || []) : []; }
+          else if (tur0 === "rehin" && root.UYAP_REHIN) bvl = root.UYAP_REHIN.borcluVekilleri() || [];
           else if (root.UYAP_EK && root.UYAP_EK.borcluVekilleri) bvl = root.UYAP_EK.borcluVekilleri(tur0) || [];
           bvl = bvl.filter(function (v) { return v && String(v.ad_soyad || v.ad || "").trim(); });
         }
@@ -1381,6 +1382,7 @@
         const fo = $("#faizOrani"); if (fo) fo.dataset.manuel = "";
         try { if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); } catch (e) { console.warn("ilam sekme", e); }
         try { if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); } catch (e) { console.warn("ek sekme", e); }
+        try { if (root.UYAP_REHIN) root.UYAP_REHIN.sekmeDegisti(state.tur); } catch (e) { console.warn("rehin sekme", e); }
         if (sonVekaletnameMuvekkil) muvekkilAlanlaraUygula(sonVekaletnameMuvekkil, true);
         renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       });
@@ -1434,6 +1436,7 @@
       if (!belgeKuyruk.length) { alert("Önce sayfa/belge ekleyin."); return; }
       const files = belgeKuyruk.map(function (o) { return o.file; });
       if (state.tur === "ilam" && root.UYAP_ILAM) { root.UYAP_ILAM.belgeOku(files); }
+      else if (state.tur === "rehin" && root.UYAP_REHIN) { root.UYAP_REHIN.belgeOku(files); }
       else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) { root.UYAP_EK.belgeOku(state.tur, files); }
       else { geminiBelgeOku(files); }
     }
@@ -1453,6 +1456,7 @@
       if (!belgeKuyruk.length) return;
       const files = belgeKuyruk.map(function (o) { return o.file; });
       if (state.tur === "ilam" && root.UYAP_ILAM) { root.UYAP_ILAM.belgeOku(files); }
+      else if (state.tur === "rehin" && root.UYAP_REHIN) { root.UYAP_REHIN.belgeOku(files); }
       else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) { root.UYAP_EK.belgeOku(state.tur, files); }
       else { geminiBelgeOku(files); }
     });
@@ -1510,12 +1514,12 @@
   }
 
   // ---------- Mobil PWA v12: İlam / Kira / Nafaka / Genel Haciz kartlarında çoklu dosya + kamera + toplu sürükle-bırak ----------
-  const sekmeKuyruklariMobil = { ilam: [], kira: [], nafaka: [], genel: [] };
+  const sekmeKuyruklariMobil = { ilam: [], kira: [], nafaka: [], genel: [], rehin: [] };
   function sekmeKuyrukCizMobil(tur) {
     kuyrukCiz(sekmeKuyruklariMobil[tur], "#m_" + tur + "_kuyrukWrap", "#m_" + tur + "_kuyrukListe", "#m_" + tur + "_kuyrukSayi", "#m_" + tur + "_kuyrukOkuBtn", "Eklenen Belgeler", "🔍 Eklenen Belgeleri Oku");
   }
   function sekmeKutulariBaglaMobil() {
-    ["ilam", "kira", "nafaka", "genel"].forEach(function (tur) {
+    ["ilam", "kira", "nafaka", "genel", "rehin"].forEach(function (tur) {
       const kutu = $("#m_" + tur + "_yukleKutu");
       if (!kutu || kutu.dataset.bagli) return;
       kutu.dataset.bagli = "1";
@@ -1534,6 +1538,7 @@
         if (!k.length) { alert("Önce belge/sayfa ekleyin."); return; }
         const files = k.map(function (o) { return o.file; });
         if (tur === "ilam" && root.UYAP_ILAM) root.UYAP_ILAM.belgeOku(files);
+        else if (tur === "rehin" && root.UYAP_REHIN) root.UYAP_REHIN.belgeOku(files);
         else if (root.UYAP_EK) root.UYAP_EK.belgeOku(tur, files);
       });
       ["dragenter", "dragover"].forEach(function (t) { kutu.addEventListener(t, function (ev) { ev.preventDefault(); ev.stopPropagation(); kutu.classList.add("uzerinde"); }); });
