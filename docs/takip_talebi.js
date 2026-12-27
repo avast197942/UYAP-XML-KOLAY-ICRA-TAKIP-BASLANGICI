@@ -129,6 +129,9 @@
     var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, boEtiket); }).join("");
     bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> Av. " + esc(w.ad || "—") + (w.adres ? "<br><span class=\"ttAdres\">Adres: " + esc(w.adres) + "</span>" : "") + "</div>"; }).join("");
     bo += v.digerTaraflar.map(function (b) { return tarafSatir(b, null, b.rol || "Diğer Taraf"); }).join("");
+    bo += v.borcluVekilleri.length
+      ? "<div style=\"margin-top:4px;padding:4px 8px;background:#e8eefc;border-left:4px solid #1e3a8a\"><b>Tebligat Muhatabı: Borçlu Vekili Av. " + v.borcluVekilleri.map(function (w) { return esc(String(w.ad || "—").replace(/^Av\.?\s*/i, "")); }).join(", Av. ") + " (Tebligat K. m. 11)</b></div>"
+      : "<div style=\"margin-top:4px;padding:4px 8px;background:#f7f5f0;border-left:4px solid #888\"><b>Tebligat Muhatabı: Doğrudan Borçlu</b></div>";
     var kal = v.kalemler.length ? "<table class=\"ttKalem\"><thead><tr><th>Alacak Kalemi</th><th>Kod</th><th>Tutar</th><th>Faiz / Başlangıç</th></tr></thead><tbody>"
       + v.kalemler.map(function (k) { return "<tr><td>" + esc(k.ad) + (k.aciklama && k.aciklama !== k.ad ? " <small>(" + esc(k.aciklama) + ")</small>" : "") + "</td><td>" + esc(k.kod) + "</td><td class=\"ttSag\">" + tl(k.tutar) + " " + esc((k.para || "TL").split(" ")[0]) + "</td><td>" + esc([k.faizTip, k.faizOran ? "%" + k.faizOran : "", k.faizBaslangic].filter(Boolean).join(" · ") || "—") + "</td></tr>"; }).join("")
       + "</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı (Anapara + İşlemiş Faiz)</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr>"

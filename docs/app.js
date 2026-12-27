@@ -1261,6 +1261,20 @@
       sonucEl.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
+    // v19: borçlu vekilini borçlunun adres satırına yaz (UYAP takip talebinde borçlu adı/VKN altında görünsün) + '?' karakter temizliği
+    try {
+      if (res && res.xml && root.UYAP_BVADRES) {
+        const tur0 = state.tur;
+        let bvl = [];
+        if (["ilam", "kira", "nafaka", "genel"].indexOf(tur0) >= 0 && (!root.UYAP_TEBLIGAT || root.UYAP_TEBLIGAT.muhatabi(tur0) !== "borclu")) {
+          if (tur0 === "ilam") { const il = root.UYAP_ILAM && root.UYAP_ILAM.onizlemeVerisi ? root.UYAP_ILAM.onizlemeVerisi() : null; bvl = il ? (il.borclu_vekilleri || []) : []; }
+          else if (root.UYAP_EK && root.UYAP_EK.borcluVekilleri) bvl = root.UYAP_EK.borcluVekilleri(tur0) || [];
+          bvl = bvl.filter(function (v) { return v && String(v.ad_soyad || v.ad || "").trim(); });
+        }
+        if (bvl.length) res.xml = root.UYAP_BVADRES.ekle(res.xml, bvl);
+        res.xml = root.UYAP_BVADRES.temizle(res.xml);
+      }
+    } catch (e) { console.warn("bv adres", e); }
     const uyarilar = res.uyarilar.length ? res.uyarilar.map(function (u) { return '<div class="uyari-kutu sari">' + escHtml(u) + "</div>"; }).join("") : "";
     const ozet = " Toplam Talep: " + trSayi(res.ozet.toplamAlacak) + " " + res.ozet.para;
     if (!paylas) {

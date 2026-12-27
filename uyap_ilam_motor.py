@@ -555,46 +555,127 @@ def _no_bol(no_str: str) -> Tuple[str, str]:
     return "", ""
 
 
+# ==================== v1.19.0: Borçlu vekilini borçlunun adres satırına yaz ====================
+def _bv_adres_notu(bv_list: List[Dict[str, Any]]) -> str:
+    """'Vekili: Av. AD SOYAD - PTT UETS: ... - adres (Tebligat K. m.11)' metni."""
+    import uyap_xml_uretici as _U
+    parcalar = []
+    for vk in bv_list or []:
+        ad = str(vk.get("ad_soyad") or vk.get("ad") or "").strip()
+        ad = re.sub(r"^(av\.?|avukat)\s+", "", ad, flags=re.I).strip()
+        if not ad:
+            continue
+        fiz, kod = _U.uets_adresten_ayir(vk.get("adres") or "", vk.get("uets") or vk.get("uets_adresi") or "")
+        p = ["Vekili: Av. " + ad]
+        if kod:
+            p.append("PTT UETS: " + kod)
+        if fiz:
+            p.append(fiz)
+        parcalar.append(" - ".join(p) + " (Tebligat K. m.11)")
+    return " / ".join(parcalar)
+
+
+def borclu_adresine_vekil_ekle(dosya: ET.Element, bv_list: List[Dict[str, Any]]) -> None:
+    """UYAP takip talebi PDF'inde borçlu adı/VKN'nin hemen altındaki adres satırına borçlu vekilini yazar.
+
+    Borçlu vekili <VekilKisi> olarak da yazılır; ancak UYAP'ın kendi takip talebinde borçlu
+    satırının altında yalnızca borçlunun <adres> metni basıldığı için vekil adı, UETS ve
+    adresi bu satıra da eklenir (icra memuru doğrudan görsün)."""
+    notu = _bv_adres_notu(bv_list)
+    if not notu:
+        return
+    for t in dosya.findall("taraf"):
+        rol = t.find("rolTur")
+        if rol is None or rol.get("rolID") != "22":
+            continue
+        kk = t.find("kisiKurumBilgileri")
+        if kk is None:
+            continue
+        adr = kk.find("adres")
+        if adr is None:
+            adr = ET.SubElement(kk, "adres")
+            adr.set("id", "adres_bv_" + (t.get("id") or "borclu"))
+            kurum = kk.find("kurum") is not None
+            adr.set("adresTuru", "ADRTR00002" if kurum else "ADRTR00001")
+            adr.set("adresTuruAciklama", "Yurt İçi İşyeri Adresi" if kurum else "Yurt İçi İkametgah Adresi")
+        mevcut = (adr.get("adres") or "").strip()
+        if "Vekili: Av." in mevcut:
+            continue
+        adr.set("adres", ((mevcut + " - " + notu) if mevcut else notu)[:500])
+
+
+_UYAP_PDF_KARAKTER = {"\u2014": "-", "\u2013": "-", "\u2012": "-", "\u2015": "-", "\u2212": "-", "\u00b7": "-", "\u2022": "-", "\u2027": "-", "\u2010": "-", "\u2011": "-"}
+
+
+def uyap_xml_karakter_temizle(xml_str: str) -> str:
+    """UYAP takip talebi PDF yazı tipi (Windows-1254) '—', '–', '·', '•' karakterlerini '?' bastığı için
+    XML içindeki bu karakterler düz '-' yapılır."""
+    if not isinstance(xml_str, str):
+        return xml_str
+    for k, v in _UYAP_PDF_KARAKTER.items():
+        if k in xml_str:
+            xml_str = xml_str.replace(k, v)
+    return xml_str
+
+
 def _borclu_vekil_element(dosya: ET.Element, vk: Dict[str, Any], idx: int) -> str:
-    """2026 exchange.dtd uyumlu borçlu vekili (<VekilKisi> + borcluVekiliMi="E")."""
+    """2026 exchange.dtd uyumlu borçlu vekili (<VekilKisi> + borcluVekiliMi="E").
+
+    v1.19.0: Kayıt, UYAP'ın sorunsuz içe aktardığı alacaklı vekili (Sinerji) <VekilKisi>
+    biçimiyle aynı yazılır: ad/soyad YALNIZ <kisiTumBilgileri> içinde, <vekil> üzerinde
+    avukatlikBuroAdi (+ varsa vergiNo), geçerli adresTuru kodu (ADRTR00002 / UETS için
+    ADRTR00013). Önceki biçimde <vekil> üzerinde adi/soyadi ve geçersiz adresTuru="2"
+    vardı; UYAP XML'i kabul ediyor ama borçlu vekilini tarafa bağlamıyordu.
+    """
     vid = f"VekilKisi_B{idx}"
     adsoyad = str(vk.get("ad_soyad") or vk.get("ad") or "").strip()
+    adsoyad = re.sub(r"^(av\.?|avukat)\s+", "", adsoyad, flags=re.I).strip() or adsoyad
     parca = adsoyad.split()
     adi = " ".join(parca[:-1]) if len(parca) > 1 else (adsoyad or "VEKİL")
     soyadi = parca[-1] if len(parca) > 1 else ""
     baro = str(vk.get("baro_sicil") or vk.get("baro_no") or "").strip()
     tbb = str(vk.get("tbb_no") or "").strip()
+    kimlik = re.sub(r"\D", "", str(vk.get("tc") or vk.get("tc_kimlik") or vk.get("kimlik") or vk.get("vergi_no") or ""))
     import uyap_xml_uretici as _U
+    fiz, kod = _U.uets_adresten_ayir(vk.get("adres") or "", vk.get("uets") or vk.get("uets_adresi") or "")
     adres_str = _U.ptt_uets_adres_birlestir(vk.get("adres") or "", vk.get("uets") or vk.get("uets_adresi") or "")
 
     vk_elem = ET.SubElement(dosya, "VekilKisi")
     vk_elem.set("id", vid)
     v = ET.SubElement(vk_elem, "vekil")
-    v.set("id", f"vekil_B{idx}")
-    v.set("adi", adi)
-    if soyadi:
-        v.set("soyadi", soyadi)
+    v.set("kurumAvukatiMi", "H")
+    v.set("avukatlikBuroAdi", adsoyad or "VEKİL")
+    v.set("borcluVekiliMi", "E")
+    v.set("vekilTipi", "S")
+    v.set("sigortaliMi", "H")
+    if kimlik:
+        v.set("vergiNo", kimlik)
     if baro:
         v.set("baroNo", baro)
     if tbb:
         v.set("tbbNo", tbb)
-    v.set("vekilTipi", "B")
-    v.set("kurumAvukatiMi", "H")
-    v.set("sigortaliMi", "H")
-    v.set("borcluVekiliMi", "E")
 
     kisi = ET.SubElement(vk_elem, "kisiTumBilgileri")
     kisi.set("id", f"kisi_vkB{idx}")
+    if len(kimlik) == 11:
+        kisi.set("tcKimlikNo", kimlik)
     kisi.set("adi", adi)
     if soyadi:
         kisi.set("soyadi", soyadi)
 
-    if adres_str:
-        adr = ET.SubElement(vk_elem, "adres")
-        adr.set("id", f"adres_vkB{idx}")
-        adr.set("adres", adres_str[:250])
-        adr.set("adresTuru", "2")
-        adr.set("adresTuruAciklama", "İş Adresi")
+    adr = ET.SubElement(vk_elem, "adres")
+    adr.set("id", f"adres_vkB{idx}")
+    adr.set("adres", (adres_str or "")[:250])
+    if kod and not fiz:
+        adr.set("adresTuru", "ADRTR00013")
+        adr.set("adresTuruAciklama", "Elektronik Tebligat Adresi")
+    else:
+        adr.set("adresTuru", "ADRTR00002")
+        adr.set("adresTuruAciklama", "Yurt İçi İşyeri Adresi")
+    adr.set("ilKodu", "")
+    adr.set("il", "")
+    adr.set("ilce", "")
+    adr.set("ilceKodu", "")
     return vid
 
 
@@ -687,6 +768,9 @@ def ilam_xml_uret(
                     ref = ET.SubElement(borclu_elem, "ref")
                     ref.set("id", bvid)
                     ref.set("to", "VekilKisi")
+
+    if bv_ids:
+        borclu_adresine_vekil_ekle(dosya, bv_list)
 
     ilam = ET.SubElement(dosya, "ilam")
     ilam.set("id", "ilam_1")
@@ -785,7 +869,7 @@ def ilam_xml_uret(
                     r.set("to", "taraf")
 
     ham = ET.tostring(root, encoding="utf-8")
-    return minidom.parseString(ham).toprettyxml(indent="  ", encoding="utf-8").decode("utf-8")
+    return uyap_xml_karakter_temizle(minidom.parseString(ham).toprettyxml(indent="  ", encoding="utf-8").decode("utf-8"))
 
 
 # ==================== MAHKEME KARARI (İLAM) OKUMA & QWEN ÇAPRAZ TEYİT ====================

@@ -1098,7 +1098,10 @@ class UyapXmlOlusturucu:
         
         rough = ET.tostring(root, encoding='unicode')
         reparsed = minidom.parseString(rough)
-        return reparsed.toprettyxml(indent="  ", encoding="utf-8").decode('utf-8')
+        _sonuc = reparsed.toprettyxml(indent="  ", encoding="utf-8").decode('utf-8')
+        for _k in ("\u2014", "\u2013", "\u2012", "\u2015", "\u2212", "\u00b7", "\u2022", "\u2027", "\u2010", "\u2011"):
+            _sonuc = _sonuc.replace(_k, "-")
+        return _sonuc
     
     def _vekil_element(self, parent, vekil: Vekil):
         ve = ET.SubElement(parent, "VekilKisi")

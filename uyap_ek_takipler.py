@@ -75,7 +75,7 @@ def _ay_adi_tr(m: int) -> str:
 def _xml_pretty(root: ET.Element) -> str:
     ham = ET.tostring(root, encoding="utf-8")
     dom = minidom.parseString(ham)
-    return dom.toprettyxml(indent="  ", encoding="UTF-8").decode("utf-8")
+    return IM.uyap_xml_karakter_temizle(dom.toprettyxml(indent="  ", encoding="UTF-8").decode("utf-8"))
 
 
 def _taraf_ve_vekil_kur(
@@ -117,6 +117,8 @@ def _taraf_ve_vekil_kur(
                 for vid in bv_ids:
                     ET.SubElement(b_el, "ref", {"id": vid, "to": "VekilKisi"})
 
+    if bv_ids:
+        IM.borclu_adresine_vekil_ekle(dosya, bv_list)
     return alacakli_tid, borclu_tids
 
 
