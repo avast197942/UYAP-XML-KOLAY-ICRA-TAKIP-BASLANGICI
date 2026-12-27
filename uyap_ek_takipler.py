@@ -130,22 +130,57 @@ def _faiz_tip_bilgi(faiz_turu: str) -> Tuple[str, str]:
 
 
 def _kalem_faiz_hesapla(anapara: float, faiz_turu: str, baslangic: str, takip_tarihi: str, ozel_oran: Optional[float] = None) -> Dict[str, Any]:
+    """v1.16.0: dönemsel (kademeli) basit faiz. Sözleşmesel sabit oran yalnızca kullanıcı elle girdiyse uygulanır."""
+    import uyap_donemsel_faiz as DF
     ft = str(faiz_turu or "yasal").lower().strip()
     if anapara <= 0 or ft in ("yok", "none", "") or not baslangic:
-        return {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz"}
+        return {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz", "son_oran": 0.0, "dokum_metni": "", "sabit": False}
     b_dt = IM.tarih_coz(baslangic)
     t_dt = IM.tarih_coz(takip_tarihi) or date.today()
     if not b_dt or b_dt >= t_dt:
-        return {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Başlangıç takip tarihinden sonra"}
-    if ozel_oran and ozel_oran > 0:
-        gun = (t_dt - b_dt).days
-        faiz = _yuvarla(anapara * (ozel_oran / 100.0) * gun / 365.0)
-        return {"faiz": faiz, "gun": gun, "detay": [{"baslangic": IM.tarih_tr(b_dt), "bitis": IM.tarih_tr(t_dt), "gun": gun, "oran": ozel_oran, "faiz": faiz}], "etiket": f"Özel %{ozel_oran}"}
-    if ft in ("ticari", "avans"):
-        r = IM.ticari_avans_faizi_kademeli(anapara, b_dt, t_dt)
-        return {"faiz": r["faiz"], "gun": (t_dt - b_dt).days, "detay": r.get("dokum") or [], "etiket": "Ticari Avans Faizi"}
-    r = IM.yasal_faiz_kademeli(anapara, b_dt, t_dt)
-    return {"faiz": r["faiz"], "gun": (t_dt - b_dt).days, "detay": r.get("dokum") or [], "etiket": "Yasal Faiz"}
+        return {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Başlangıç takip tarihinden sonra", "son_oran": 0.0, "dokum_metni": "", "sabit": False}
+    sabit = bool(ozel_oran and ozel_oran > 0)
+    r = DF.hesapla(anapara, ft, b_dt, t_dt, sabit_oran=(ozel_oran if sabit else None))
+    if sabit:
+        etiket = f"Sözleşmesel Sabit Faiz %{ozel_oran:g}"
+    elif ft == "mevduat":
+        etiket = "En Yüksek Mevduat Faizi (yıllık devre)"
+    elif ft in ("ticari", "avans", "ticari_avans"):
+        etiket = "Ticari Avans Faizi (dönemsel)"
+    else:
+        etiket = "Yasal Faiz (dönemsel)"
+    return {"faiz": r["faiz"], "gun": (t_dt - b_dt).days, "detay": r.get("dokum") or [], "etiket": etiket,
+            "son_oran": r.get("son_oran", 0.0), "dokum_metni": DF.dokum_metni(r.get("dokum") or []), "sabit": sabit}
+
+
+def _faiz_dokum_alanlari(fh: Dict[str, Any]) -> Dict[str, Any]:
+    return {"faiz_dokum": fh.get("detay") or [], "faiz_dokum_metni": fh.get("dokum_metni") or "",
+            "faiz_etiket": fh.get("etiket") or "", "son_oran": fh.get("son_oran", 0.0), "faiz_sabit": bool(fh.get("sabit"))}
+
+
+def _donem_faiz_kalemleri(parent, k: Dict[str, Any], kid: int, alacakli_tid: str, borclu_tids, ad: str) -> int:
+    """v1.16.0: her faiz dönemi için AYRI 7182 Geçmiş Gün Faizi <alacakKalemi> satırı ekler."""
+    import uyap_donemsel_faiz as DF
+    for d in (k.get("faiz_dokum") or []):
+        if float(d.get("faiz") or 0) <= 0:
+            continue
+        ack = DF.donem_aciklama(ad, d)
+        fk = ET.SubElement(parent, "alacakKalemi", {
+            "id": f"kalem_faiz_{kid}_{d['bas'].replace('/', '')}",
+            "alacakKalemKod": "7182",
+            "alacakKalemKodTuru": "2",
+            "alacakKalemAdi": "Geçmiş Gün Faizi",
+            "alacakKalemKodAciklama": ack[:300],
+            "alacakKalemTutar": f"{float(d['faiz']):.2f}",
+            "alacakKalemIlkTutar": f"{float(d['faiz']):.2f}",
+            "tutarTur": "PRBRMTL",
+            "tutarAdi": "TL - Türk Lirası",
+            "aciklama": ack[:300],
+        })
+        ET.SubElement(fk, "ref", {"id": alacakli_tid, "to": "taraf"})
+        for bt in borclu_tids:
+            ET.SubElement(fk, "ref", {"id": bt, "to": "taraf"})
+    return kid
 
 
 # =====================================================================
@@ -275,6 +310,7 @@ def kira_hesapla(
                 "faiz_turu": ft,
                 "faiz_baslangic": bas,
                 "islemis_faiz": fh["faiz"],
+                **_faiz_dokum_alanlari(fh),
                 "toplam": satir_top,
                 "gun": fh["gun"],
                 "secili": secili,
@@ -440,6 +476,7 @@ def kira_xml_uret(
             ET.SubElement(ak, "ref", {"id": alacakli_tid, "to": "taraf"})
             for bt in borclu_tids:
                 ET.SubElement(ak, "ref", {"id": bt, "to": "taraf"})
+            _donem_faiz_kalemleri(kontrat, k, kid, alacakli_tid, borclu_tids, str(k.get("donem") or "Kira Alacağı"))
             kid += 1
 
     ET.SubElement(kontrat, "ref", {"id": alacakli_tid, "to": "taraf"})
@@ -531,6 +568,7 @@ def nafaka_hesapla(
             "faiz_turu": ft,
             "faiz_baslangic": bas,
             "islemis_faiz": fh["faiz"],
+                **_faiz_dokum_alanlari(fh),
             "toplam": satir_top,
             "gun": fh["gun"],
             "secili": secili,
@@ -660,6 +698,7 @@ def nafaka_xml_uret(
             ET.SubElement(ak, "ref", {"id": alacakli_tid, "to": "taraf"})
             for bt in borclu_tids:
                 ET.SubElement(ak, "ref", {"id": bt, "to": "taraf"})
+            _donem_faiz_kalemleri(da, k, kid, alacakli_tid, borclu_tids, str(k.get("aciklama") or "Birikmiş Nafaka"))
             kid += 1
         ET.SubElement(da, "ref", {"id": alacakli_tid, "to": "taraf"})
         for bt in borclu_tids:
@@ -736,6 +775,7 @@ def nafaka_xml_uret(
             ET.SubElement(ak, "ref", {"id": alacakli_tid, "to": "taraf"})
             for bt in borclu_tids:
                 ET.SubElement(ak, "ref", {"id": bt, "to": "taraf"})
+            _donem_faiz_kalemleri(ilam_el, k, kid, alacakli_tid, borclu_tids, str(k.get("aciklama") or "Birikmiş Nafaka"))
             kid += 1
 
     return {"xml": _xml_pretty(root), "hesap": hesap}
@@ -820,6 +860,7 @@ def genel_hesapla(
             "faiz_turu": ft,
             "faiz_baslangic": bas,
             "islemis_faiz": fh["faiz"],
+                **_faiz_dokum_alanlari(fh),
             "toplam": satir_top,
             "gun": fh["gun"],
             "secili": secili,
@@ -940,6 +981,7 @@ def genel_xml_uret(
         ET.SubElement(ak, "ref", {"id": alacakli_tid, "to": "taraf"})
         for bt in borclu_tids:
             ET.SubElement(ak, "ref", {"id": bt, "to": "taraf"})
+        _donem_faiz_kalemleri(da, k, kid, alacakli_tid, borclu_tids, str(k.get("aciklama") or "Asıl Alacak"))
         kid += 1
 
     ET.SubElement(da, "ref", {"id": alacakli_tid, "to": "taraf"})

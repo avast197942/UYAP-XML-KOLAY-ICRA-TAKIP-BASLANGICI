@@ -35,7 +35,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.15.0"
+APP_VERSION = "1.16.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1093,6 +1093,7 @@ def xml_uret(form):
             tur=tur, tutar=tutar_i, para=para, vade=vade_i, tanzim=tanzim_i,
             tanzim_yeri=_buyuk(g.get("tanzim_yeri") or s.get("tanzim_yeri")),
             faiz_orani=faiz_i, faiz_kaynagi=faiz_kaynak,
+            faiz_sabit=bool(g.get("faiz_elle") or s.get("faiz_elle") or form.get("faiz_elle")),
             komisyon_tutari=komisyon_i, odeme_tutari=odeme_i,
             odeme_turu=(_metin(g.get("odeme_turu")).lower() if tur == "cek" else ""),
             cek_no=_metin(g.get("cek_no")),
@@ -1188,12 +1189,12 @@ def xml_uret(form):
                 faiz_bas = datetime.strptime(sn.ibraz_tarihi or sn.vade, "%d/%m/%Y")
                 gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
                 asil_i = round(max(0.0, sn.tutar - sn.odeme_tutari), 2)
-                islemis = round(asil_i * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                islemis = U.UyapXmlOlusturucu()._donemsel_islemis(sn, asil_i, faiz_bas.strftime("%d/%m/%Y"), takip)
                 toplam_doviz += asil_i + sn.cek_tazminati_tutari + sn.komisyon_tutari + islemis
             else:
                 faiz_bas = (datetime.strptime(sn.vade, "%d/%m/%Y") + timedelta(days=1)) if tur == "bono" else datetime.strptime(takip, "%d/%m/%Y")
                 gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
-                islemis = round(sn.tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                islemis = U.UyapXmlOlusturucu()._donemsel_islemis(sn, sn.tutar, faiz_bas.strftime("%d/%m/%Y"), takip)
                 toplam_doviz += sn.tutar - sn.odeme_tutari + sn.komisyon_tutari + islemis
         doviz.harca_esas_deger_tl = round(toplam_doviz * kur, 2)
 
@@ -1807,6 +1808,20 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
+            if u.path == "/donemsel_faiz.js":
+                try:
+                    _p = BASE / "docs" / "donemsel_faiz.js"
+                    if not _p.exists() and getattr(sys, "frozen", False):
+                        _p = Path(getattr(sys, "_MEIPASS", ".")) / "docs" / "donemsel_faiz.js"
+                    _b = _p.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                    self.send_header("Content-Length", str(len(_b)))
+                    self.end_headers()
+                    self.wfile.write(_b)
+                except Exception as _e:
+                    return self._gonder(404, {"ok": False, "hata": str(_e)})
+                return
             if u.path == "/api/faiz":
                 tur = (q.get("tur") or ["bono"])[0]
                 para = (q.get("para") or ["TL"])[0].upper()
@@ -2369,8 +2384,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.15.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.15.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.16.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.16.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3108,6 +3123,7 @@ button.ana:hover{background:var(--ana2)}
   </div>
 </div>
 
+<script src="/donemsel_faiz.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -4085,7 +4101,7 @@ async function xmlOlustur(){
             cek_no:(girdiBul("senet.cek_no")||{value:""}).value, banka_adi:(girdiBul("senet.banka_adi")||{value:""}).value,
             banka_sube_adi:(girdiBul("senet.banka_sube_adi")||{value:""}).value, banka_sube_kod:(girdiBul("senet.banka_sube_kod")||{value:""}).value,
             hesap_no:(girdiBul("senet.hesap_no")||{value:""}).value, odeme_yeri:(girdiBul("senet.odeme_yeri")||{value:""}).value,
-            faiz_orani:$("#faiz").value, komisyon_tutari:$("#komisyon").value, komisyon_var:$("#komisyonVar")?$("#komisyonVar").checked:true,
+            faiz_orani:$("#faiz").value, faiz_elle: !!durum.faizElle, komisyon_tutari:$("#komisyon").value, komisyon_var:$("#komisyonVar")?$("#komisyonVar").checked:true,
             cek_tazminati_tutari:$("#cekTazminat")?$("#cekTazminat").value:"0", cek_tazminati_var:$("#cekTazminatVar")?$("#cekTazminatVar").checked:false,
             odeme_tutari:$("#odeme").value, odeme_turu:(girdiBul("senet.tur").value==="cek"?cekBankaSecim:""), kur:$("#kur").value},
     senetler: ekBonoTopla(),
@@ -4194,6 +4210,24 @@ function kurumTutarlilik(){
 // ---------- Çoklu bono ----------
 let ekBonolar = [];
 function bonoTarih(v){ const m=String(v||"").trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if(!m) return null; return new Date(+m[3], +m[2]-1, +m[1]); }
+
+// ===== v1.16.0: dönemsel faiz dökümü (özet + önizleme) =====
+function donemFaizSatirlariHtml(dokum){
+  const D = window.UYAP_DONEMSEL; if(!D || !dokum || !dokum.length) return "";
+  return '<ul class="donemFaizListe" style="margin:4px 0 4px 16px;padding:0;font-size:12.5px">' + dokum.map(d =>
+    '<li>' + esc(d.bas) + ' - ' + esc(d.son) + ' arası <b>' + D.oranTr(d.oran) + '</b> — işlemiş faiz: <b>' + trSayi(d.faiz) + ' TL</b> (' + d.gun + ' gün)</li>').join("") + '</ul>';
+}
+function donemFaizOzetHtml(){
+  const D = window.UYAP_DONEMSEL; const L = window.__sonDonemFaiz || [];
+  if(!D || !L.length) return "";
+  return L.map((x,i) => '<div class="kucuk" style="margin-top:6px"><b>' + (L.length>1 ? (i+1) + ". belge — " : "") + 'Dönemsel Faiz Dökümü' + (x.sabit ? ' (Sözleşmesel Sabit Faiz)' : '') + ':</b>'
+    + donemFaizSatirlariHtml(x.dokum) + '<div>Takip tarihinden itibaren işleyecek faiz: <b>' + esc(D.isleyecekMetni(x.sabit ? (x.dokum[0] ? x.dokum[0].oran : x.son_oran) : x.son_oran, x.sabit)) + '</b></div></div>').join("");
+}
+function donemFaizKalemDokumHtml(k){
+  const dk = k.faiz_dokum || k.dokum || [];
+  if(!dk.length) return "";
+  return donemFaizSatirlariHtml(dk);
+}
 function islemisFaizHesap(tutar, oran, vade, takip, tur, odeme){
   const t2 = bonoTarih(takip) || new Date();
   let bas, matrah = tutar;
@@ -4208,6 +4242,18 @@ function islemisFaizHesap(tutar, oran, vade, takip, tur, odeme){
     bas = t2;
   }
   const gun = Math.max(0, Math.round((t2 - bas)/86400000));
+  // v1.16.0: dönemsel (kademeli) basit faiz — elle girilen oran "Sözleşmesel Sabit Faiz" olarak sabit kalır
+  const D = window.UYAP_DONEMSEL;
+  const paraEl = girdiBul("senet.para"); const para = paraEl ? (paraEl.value || "TL") : "TL";
+  if(D && tur !== "adi" && bas < t2){
+    const p2n = n => String(n).padStart(2,"0");
+    const tr = d => p2n(d.getDate())+"/"+p2n(d.getMonth()+1)+"/"+d.getFullYear();
+    const sabitMi = !!durum.faizElle || para !== "TL";
+    const r = D.hesapla(matrah, tur === "adi" ? "yasal" : "ticari", tr(bas), tr(t2), sabitMi ? {sabitOran: oran} : {});
+    window.__sonDonemFaiz = window.__sonDonemFaiz || [];
+    window.__sonDonemFaiz.push({tur, anapara: matrah, sabit: sabitMi, dokum: r.dokum, faiz: r.faiz, son_oran: r.son_oran, bas: tr(bas), takip: tr(t2)});
+    return r.faiz;
+  }
   return Math.round(matrah * (oran/100) * gun / 365 * 100) / 100;
 }
 function ekBonolariCiz(){
@@ -4313,6 +4359,7 @@ function toplamOzetGuncelle(){
       taz:(cekMi && b.tazminat!==false)?Math.round(m*0.10*100)/100:0, od:od});
   });
   let asil=0, faiz=0, kom=0, taz=0, od=0;
+  window.__sonDonemFaiz = [];
   liste.forEach(x=>{ asil+=x.tutar; od+=x.od; kom+=x.kom; taz+=x.taz; faiz+=islemisFaizHesap(x.tutar, x.faiz, x.vade, takip, tur, x.od); });
   const genel = (asil - od) + faiz + taz + kom;
   let html = "<b>Toplam Özet:</b> "+liste.length+(cekMi?" çek":" senet")
@@ -4323,6 +4370,7 @@ function toplamOzetGuncelle(){
     +(od?" · Kısmi ödeme: <b>"+trSayi(od)+" "+para+"</b>":"")
     +" · Genel toplam: <b>"+trSayi(genel)+" "+para+"</b>";
   if(para!=="TL"){ const kur=sayiOku($("#kur").value)||0; if(kur) html += " · TL karşılığı (harca esas): <b>"+trSayi(genel*kur)+" TL</b>"; }
+  html += donemFaizOzetHtml();
   k.innerHTML = html;
   ekBonolar.forEach((b,i)=>{
     const t=sayiOku(b.tutar)||0, od=sayiOku(b.odeme)||0, m=cekMi?Math.max(0,t-od):t;
@@ -5405,7 +5453,7 @@ async function onizlemeAc(){
     dayanakOzet = "Taşınmaz: " + ($("#kira_tasinmaz_adresi").value || "—") + (m==="ornek14" ? " · Taahhüt: "+($("#kira_taahhut_tarihi").value||"—")+" · Tahliye: "+($("#kira_tahliye_tarihi").value||"—") : " · Başlangıç: "+($("#kira_baslangic").value||"—"));
     bvList = ekDurum.kiraBorcluVekilleri;
     const h = ekDurum.kiraSonHesap || {kalemler:[], toplam_anapara:0, toplam_faiz:0, genel_toplam:0, uyarilar:{kirmizi:[], sari:[]}};
-    kalemRows = (h.kalemler||[]).filter(k=>k.secili).map(k => [k.donem, trSayi(k.tutar)+" TL", k.faiz_baslangic||"—", trSayi(k.islemis_faiz)+" TL", trSayi(k.toplam)+" TL"]);
+    kalemRows = (h.kalemler||[]).filter(k=>k.secili).map(k => [k.donem, trSayi(k.tutar)+" TL", k.faiz_baslangic||"—", trSayi(k.islemis_faiz)+" TL", trSayi(k.toplam)+" TL"]).map((r, ri) => { r._dokum = donemFaizKalemDokumHtml((h.kalemler||[]).filter(k=>k.secili)[ri] || {}); return r; });
     toplamHtml = m==="ornek14" ? "Sadece Tahliye Talebi (Para alacağı yok)" : ("Asıl: " + trSayi(h.toplam_anapara) + " TL + Faiz: " + trSayi(h.toplam_faiz) + " TL = <b>" + trSayi(h.genel_toplam) + " TL</b>");
     kirmizi = (h.uyarilar&&h.uyarilar.kirmizi)||[]; sari = (h.uyarilar&&h.uyarilar.sari)||[];
   } else if(tur === "nafaka"){
@@ -5414,7 +5462,7 @@ async function onizlemeAc(){
     dayanakOzet = ($("#naf_mahkeme").value||"—") + " · " + ($("#naf_esas").value||"—") + " E. " + ($("#naf_karar").value ? $("#naf_karar").value+" K." : "");
     bvList = ekDurum.nafakaBorcluVekilleri;
     const h = ekDurum.nafakaSonHesap || {kalemler:[], toplam_anapara:0, toplam_faiz:0, genel_toplam:0, uyarilar:{kirmizi:[], sari:[]}};
-    kalemRows = (h.kalemler||[]).filter(k=>k.secili).map(k => [k.aciklama, trSayi(k.tutar)+" TL", k.faiz_baslangic||"—", trSayi(k.islemis_faiz)+" TL", trSayi(k.toplam)+" TL"]);
+    kalemRows = (h.kalemler||[]).filter(k=>k.secili).map(k => [k.aciklama, trSayi(k.tutar)+" TL", k.faiz_baslangic||"—", trSayi(k.islemis_faiz)+" TL", trSayi(k.toplam)+" TL"]).map((r, ri) => { r._dokum = donemFaizKalemDokumHtml((h.kalemler||[]).filter(k=>k.secili)[ri] || {}); return r; });
     toplamHtml = "Birikmiş: " + trSayi(h.toplam_anapara) + " TL + Faiz: " + trSayi(h.toplam_faiz) + " TL = <b>" + trSayi(h.genel_toplam) + " TL</b>" + ($("#naf_isleyecek").checked ? " + İşleyecek Aylık "+($("#naf_aylik").value||"0")+" TL" : "");
     kirmizi = (h.uyarilar&&h.uyarilar.kirmizi)||[]; sari = (h.uyarilar&&h.uyarilar.sari)||[];
   } else if(tur === "genel"){
@@ -5422,7 +5470,7 @@ async function onizlemeAc(){
     dayanakOzet = ($("#genel_belge_turu").value||"") + " · " + ($("#genel_dayanak").value||"—") + " (" + ($("#genel_belge_tarihi").value||"—") + ")";
     bvList = ekDurum.genelBorcluVekilleri;
     const h = ekDurum.genelSonHesap || {kalemler:[], toplam_anapara:0, toplam_faiz:0, genel_toplam:0, uyarilar:{kirmizi:[], sari:[]}};
-    kalemRows = (h.kalemler||[]).filter(k=>k.secili).map(k => [k.aciklama, trSayi(k.tutar)+" TL", (k.faiz_turu||"yasal")+" / "+(k.faiz_baslangic||"—"), trSayi(k.islemis_faiz)+" TL", trSayi(k.toplam)+" TL"]);
+    kalemRows = (h.kalemler||[]).filter(k=>k.secili).map(k => [k.aciklama, trSayi(k.tutar)+" TL", (k.faiz_turu||"yasal")+" / "+(k.faiz_baslangic||"—"), trSayi(k.islemis_faiz)+" TL", trSayi(k.toplam)+" TL"]).map((r, ri) => { r._dokum = donemFaizKalemDokumHtml((h.kalemler||[]).filter(k=>k.secili)[ri] || {}); return r; });
     toplamHtml = "Asıl: " + trSayi(h.toplam_anapara) + " TL + Faiz: " + trSayi(h.toplam_faiz) + " TL = <b>" + trSayi(h.genel_toplam) + " TL</b>";
     kirmizi = (h.uyarilar&&h.uyarilar.kirmizi)||[]; sari = (h.uyarilar&&h.uyarilar.sari)||[];
   } else if(tur === "ilam"){
@@ -5430,7 +5478,7 @@ async function onizlemeAc(){
     dayanakOzet = ($("#ilam_mahkeme").value||"—") + " · " + ($("#ilam_esas").value||"—") + " E. / " + ($("#ilam_karar").value||"—") + " K. (" + ($("#ilam_karar_tarihi").value||"—") + ")";
     bvList = ilamDurum.borclu_vekilleri || [];
     const io = ilamOnizlemeSatirlari();
-    kalemRows = io.rows;
+    kalemRows = io.rows.map((r, ri) => { const rr = r.slice(); rr._dokum = donemFaizKalemDokumHtml(((ilamDurum.sonHesap||{}).kalemler||[])[ri] || {}); return rr; });
     toplamHtml = io.toplam;
     io.sari.forEach(m => sari.push(m));
     (ilamDurum.okunamayan||[]).forEach(m => { if(!sari.includes(m)) sari.push(m); });
@@ -5441,8 +5489,23 @@ async function onizlemeAc(){
     takipBaslik = tur==="cek" ? "Kambiyo Senetlerine Mahsus Takip — Çek (Örnek 10)" : (tur==="adi" ? "Adi Senet — Genel Haciz (Örnek 7)" : "Kambiyo Senetlerine Mahsus Takip — Bono (Örnek 10)");
     const tEl = girdiBul("senet.tutar"), vEl = girdiBul("senet.vade"), pEl = girdiBul("senet.para");
     dayanakOzet = "Tutar: " + (tEl?tEl.value:"—") + " " + (pEl?pEl.value:"TL") + " · Vade/İbraz: " + (vEl?vEl.value:"—") + " · Takip Tarihi: " + ($("#takip").value||"—");
-    kalemRows = [[takipBaslik, (tEl?tEl.value:"—")+" "+(pEl?pEl.value:"TL"), ($("#faiz").value||"—")+"%", "Otomatik", "Takip Talebi"]];
-    toplamHtml = $("#ozet") ? $("#ozet").textContent.slice(0, 260) : "Hesap özeti";
+    toplamOzetGuncelle();
+    const DL = window.__sonDonemFaiz || [];
+    kalemRows = [];
+    DL.forEach((x, xi) => {
+      (x.dokum||[]).forEach(d => { kalemRows.push([(DL.length>1 ? (xi+1) + ". belge · " : "") + "Geçmiş Gün Faizi (7182)", d.bas + " - " + d.son, window.UYAP_DONEMSEL.oranTr(d.oran) + " · " + d.gun + " gün" + (x.sabit ? " · Sözleşmesel Sabit Faiz" : ""), trSayi(d.faiz) + " TL", ""]); });
+    });
+    if(!kalemRows.length) kalemRows = [[takipBaslik, (tEl?tEl.value:"—")+" "+(pEl?pEl.value:"TL"), ($("#faiz").value||"—")+"%", "—", "Takip Talebi"]];
+    if(DL.length && window.UYAP_DONEMSEL){ const x0 = DL[0]; toplamHtml = ($("#toplamOzet") ? $("#toplamOzet").textContent.slice(0, 300) : "") + " · Takip tarihinden itibaren işleyecek faiz: " + window.UYAP_DONEMSEL.isleyecekMetni(x0.sabit ? (x0.dokum[0] ? x0.dokum[0].oran : x0.son_oran) : x0.son_oran, x0.sabit); }
+    if(DL.length && window.UYAP_DONEMSEL){
+      const anaSatir = [];
+      DL.forEach((x, xi) => { if(x.anapara != null) anaSatir.push([(DL.length>1 ? (xi+1) + ". belge · " : "") + "Asıl Alacak", trSayi(x.anapara) + " TL", "", "", ""]); });
+      kalemRows = anaSatir.concat(kalemRows);
+      const x0 = DL[0];
+      toplamHtml = ($("#ozet") ? $("#ozet").textContent.slice(0, 260) : "Hesap özeti") + " · Takip tarihinden itibaren işleyecek faiz: " + window.UYAP_DONEMSEL.isleyecekMetni(x0.sabit ? (x0.dokum[0] ? x0.dokum[0].oran : x0.son_oran) : x0.son_oran, x0.sabit);
+    } else {
+      toplamHtml = $("#ozet") ? $("#ozet").textContent.slice(0, 260) : "Hesap özeti";
+    }
   }
 
   let html = '<div class="onizlemeBolum"><h4>1. Takip Türü ve Dayanak Belge</h4><div><b>'+esc(takipBaslik)+'</b></div><div class="kucuk" style="margin-top:4px">'+esc(dayanakOzet)+'</div></div>';
@@ -5453,7 +5516,8 @@ async function onizlemeAc(){
     + '</div>';
   html += '<div class="onizlemeBolum"><h4>4. Alacak Kalemleri ve Toplam</h4>'
     + (kalemRows.length ? '<table class="onizlemeTablo"><thead><tr><th>Kalem</th><th>Anapara</th><th>Faiz</th><th>İşlemiş Faiz</th><th>Toplam</th></tr></thead><tbody>'
-      + kalemRows.map(r => '<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join("")+'</tr>').join("") + '</tbody></table>' : '<div class="kucuk">Para alacağı kalemi yok (sadece tahliye).</div>')
+      + kalemRows.map(r => '<tr>'+r.map((c,ci)=>'<td>'+(ci===2 && r._dokum ? esc(c) + r._dokum : esc(c))+'</td>').join("")+'</tr>').join("") + '</tbody></table>' : '<div class="kucuk">Para alacağı kalemi yok (sadece tahliye).</div>')
+    
     + '<div style="margin-top:8px;font-size:14px">'+toplamHtml+'</div></div>';
 
   if(kirmizi.length || sari.length){

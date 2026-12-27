@@ -23,7 +23,7 @@
 
   function tarihCoz(s) {
     if (!s) return null;
-    const m = String(s).trim().match(/^(d{1,2})[./-](d{1,2})[./-](d{4})$/);
+    const m = String(s).trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
     if (!m) return null;
     const d = new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10));
     return isNaN(d.getTime()) ? null : d;
@@ -52,6 +52,31 @@
     [new Date(2026, 0, 1), 43.25],
   ];
 
+  function kademeliFaizDetay(anapara, basStr, sonStr, tur, ozel) {
+    const D = global.UYAP_DONEMSEL;
+    if (!D) return { faiz: 0, dokum: [], son_oran: 0 };
+    const ft = String(tur || "yasal").toLowerCase();
+    if (anapara <= 0 || ft === "yok") return { faiz: 0, dokum: [], son_oran: 0 };
+    return D.hesapla(anapara, ft, basStr, sonStr, (ozel && Number(ozel) > 0) ? { sabitOran: Number(ozel) } : {});
+  }
+  function donemFaizXml(k, ad, tv, indent) {
+    const D = global.UYAP_DONEMSEL;
+    let x = "";
+    (k.dokum || []).forEach(function (d, di) {
+      if (!(Number(d.faiz) > 0)) return;
+      const ack = D ? D.donemAciklama(ad, d) : (ad + " İşlemiş Faizi (" + d.bas + " - " + d.son + ")");
+      x += indent + '<alacakKalemi id="kalem_faiz_' + k.i + '_' + (di + 1) + '" alacakKalemKod="7182" alacakKalemKodTuru="2" alacakKalemAdi="Geçmiş Gün Faizi" alacakKalemKodAciklama="' + escXml(ack) + '" alacakKalemTutar="' + Number(d.faiz).toFixed(2) + '" alacakKalemIlkTutar="' + Number(d.faiz).toFixed(2) + '" tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası" aciklama="' + escXml(ack) + '">\n';
+      x += indent + '  <ref id="' + tv.aId + '" to="taraf"/>\n';
+      tv.bIds.forEach(function (bid) { x += indent + '  <ref id="' + bid + '" to="taraf"/>\n'; });
+      x += indent + '</alacakKalemi>\n';
+    });
+    return x;
+  }
+  function dokumOnizlemeHtml(dokum) {
+    const D = global.UYAP_DONEMSEL;
+    if (!D || !dokum || !dokum.length) return "";
+    return '<ul style="margin:3px 0 3px 14px;padding:0;font-size:11.5px">' + dokum.map(function (d) { return '<li>' + esc(d.bas) + ' - ' + esc(d.son) + ' arası <b>' + D.oranTr(d.oran) + '</b> — işlemiş faiz: <b>' + trSayi(d.faiz) + ' TL</b> (' + d.gun + ' gün)</li>'; }).join("") + '</ul>';
+  }
   function kademeliFaiz(anapara, basStr, sonStr, tur) {
     if (anapara <= 0 || tur === "yok") return 0;
     const bas = tarihCoz(basStr), son = tarihCoz(sonStr) || new Date();
@@ -170,11 +195,12 @@
     const mod = kb.mod || "ornek13";
     const gun = kb.kira_turu === "adi_10" ? "10" : kb.kira_turu === "hasilat_60" ? "60" : "30";
     let anapara = 0, faiz = 0;
-    const aktifK = mod === "ornek14" ? [] : kalemler.filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k) {
+    const aktifK = mod === "ornek14" ? [] : kalemler.filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k, kx) {
       const t = yuvarla(sayiCoz(k.tutar));
-      const f = kademeliFaiz(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal");
+      const fd = kademeliFaizDetay(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal");
+      const f = fd.faiz;
       anapara = yuvarla(anapara + t); faiz = yuvarla(faiz + f);
-      return { donem: k.donem || "Kira Alacağı", tutar: t, faiz: f, bas: k.faiz_baslangic || "", ft: k.faiz_turu || "yasal" };
+      return { i: kx + 1, donem: k.donem || "Kira Alacağı", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: k.faiz_turu || "yasal" };
     });
     const top = yuvarla(anapara + faiz);
     const tYolu = mod === "ornek7" ? "0" : "4";
@@ -199,6 +225,7 @@
       xml += '            <ref id="' + tv.aId + '" to="taraf"/>\n';
       tv.bIds.forEach(function (bid) { xml += '            <ref id="' + bid + '" to="taraf"/>\n'; });
       xml += '          </alacakKalemi>\n';
+      k.i = i; xml += donemFaizXml(k, k.donem || "Kira Alacağı", tv, '          ');
     });
     xml += '          <ref id="' + tv.aId + '" to="taraf"/>\n';
     tv.bIds.forEach(function (bid) { xml += '          <ref id="' + bid + '" to="taraf"/>\n'; });
@@ -221,9 +248,9 @@
     }
     let anapara = 0, faiz = 0;
     const aktifK = kalemler.filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k) {
-      const t = yuvarla(sayiCoz(k.tutar)), f = kademeliFaiz(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal");
+      const t = yuvarla(sayiCoz(k.tutar)), fd = kademeliFaizDetay(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal"), f = fd.faiz;
       anapara = yuvarla(anapara + t); faiz = yuvarla(faiz + f);
-      return { aciklama: k.aciklama || "Birikmiş Nafaka", tutar: t, faiz: f, bas: k.faiz_baslangic || "" };
+      return { aciklama: k.aciklama || "Birikmiş Nafaka", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "" };
     });
     const top = yuvarla(anapara + faiz);
     const talep = (nb.mahkeme || "AİLE MAHKEMESİ") + " " + (nb.esas_no || "") + " E. kararı gereğince birikmiş " + trSayi(top) + " TL nafaka" + (nb.isleyecek_talep && aylik > 0 ? " ile her ay işleyecek aylık " + trSayi(aylik) + " TL nafakanın tahsili talebidir." : " alacağının tahsili talebidir.");
@@ -241,6 +268,7 @@
         xml += '          <ref id="' + tv.aId + '" to="taraf"/>\n';
         tv.bIds.forEach(function (bid) { xml += '          <ref id="' + bid + '" to="taraf"/>\n'; });
         xml += '        </alacakKalemi>\n';
+        k.i = i; xml += donemFaizXml(k, k.aciklama || "Birikmiş Nafaka", tv, '        ');
       });
       xml += '        <ref id="' + tv.aId + '" to="taraf"/>\n';
       tv.bIds.forEach(function (bid) { xml += '        <ref id="' + bid + '" to="taraf"/>\n'; });
@@ -257,6 +285,7 @@
         xml += '          <ref id="' + tv.aId + '" to="taraf"/>\n';
         tv.bIds.forEach(function (bid) { xml += '          <ref id="' + bid + '" to="taraf"/>\n'; });
         xml += '        </alacakKalemi>\n';
+        k.i = i; xml += donemFaizXml(k, k.aciklama || "Birikmiş Nafaka", tv, '        ');
       });
       xml += '      </ilam>\n';
     }
@@ -268,9 +297,9 @@
     const gb = form.genel, takip = form.takip_tarihi || tarihTr(new Date());
     let anapara = 0, faiz = 0;
     const aktifK = (form.kalemler || []).filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k) {
-      const t = yuvarla(sayiCoz(k.tutar)), f = kademeliFaiz(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal");
+      const t = yuvarla(sayiCoz(k.tutar)), fd = kademeliFaizDetay(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal", k.ozel_oran), f = fd.faiz;
       anapara = yuvarla(anapara + t); faiz = yuvarla(faiz + f);
-      return { aciklama: k.aciklama || "Asıl Alacak", tutar: t, faiz: f, bas: k.faiz_baslangic || "", ft: k.faiz_turu || "yasal" };
+      return { aciklama: k.aciklama || "Asıl Alacak", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: k.faiz_turu || "yasal" };
     });
     if (!aktifK.length) throw new Error("En az bir alacak kalemi girin.");
     const top = yuvarla(anapara + faiz);
@@ -291,6 +320,7 @@
       xml += '          <ref id="' + tv.aId + '" to="taraf"/>\n';
       tv.bIds.forEach(function (bid) { xml += '          <ref id="' + bid + '" to="taraf"/>\n'; });
       xml += '        </alacakKalemi>\n';
+      k.i = i; xml += donemFaizXml(k, k.aciklama || "Asıl Alacak", tv, '          ');
     });
     xml += '        <ref id="' + tv.aId + '" to="taraf"/>\n';
     tv.bIds.forEach(function (bid) { xml += '        <ref id="' + bid + '" to="taraf"/>\n'; });
@@ -706,6 +736,28 @@
     return h;
   }
 
+  // Mobil v16: dönemsel faiz dökümü — üretilecek XML'deki 7182 satırları birebir gösterilir
+  function mobDonemFaizOnizleme(tur) {
+    let res;
+    try { res = (tur === "kira" || tur === "nafaka" || tur === "genel") ? aktifEkXmlUret(tur) : global.UYAP_APP_XML(); }
+    catch (e) { return '<div class="uyari-kutu sari">Faiz dökümü hazırlanamadı: ' + esc(e.message) + "</div>"; }
+    if (!res || !res.xml) return "";
+    let doc;
+    try { doc = new DOMParser().parseFromString(res.xml, "application/xml"); } catch (e) { return ""; }
+    const kalemler = Array.prototype.slice.call(doc.querySelectorAll("alacakKalemi"));
+    if (!kalemler.length) return "";
+    let ana = 0, faiz = 0, rows = "";
+    kalemler.forEach(function (k) {
+      const kod = k.getAttribute("alacakKalemKod"), tut = parseFloat(k.getAttribute("alacakKalemTutar")) || 0;
+      const ack = k.getAttribute("alacakKalemKodAciklama") || k.getAttribute("alacakKalemAdi") || "";
+      const fz = kod === "7182" || kod === "7183";
+      if (fz) faiz += tut; else ana += tut;
+      rows += '<tr' + (fz ? ' style="background:#eef6ff"' : "") + '><td>' + esc(fz ? "Geçmiş Gün Faizi" : (k.getAttribute("alacakKalemAdi") || "")) + '<br><small>' + esc(ack) + "</small></td><td>" + esc(kod) + '</td><td style="text-align:right">' + trSayi(tut) + " TL</td></tr>";
+    });
+    return '<div style="overflow-x:auto;margin:6px 0"><b style="font-size:13px">Alacak Kalemleri ve Dönemsel Faiz Dökümü</b><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr><th style="text-align:left">Kalem / Dönem</th><th>Kod</th><th>Tutar</th></tr></thead><tbody>' + rows
+      + '</tbody></table><div style="font-size:13px;margin-top:4px"><b>Genel Toplam: Anapara ' + trSayi(ana) + " TL + İşlemiş Faiz " + trSayi(faiz) + " TL = " + trSayi(ana + faiz) + " TL</b></div></div>";
+  }
+
   function onizlemeAc(tur, paylas, onConfirm) {
     const modal = $("#mobOnizlemeModal");
     if (!modal) return onConfirm();
@@ -725,7 +777,7 @@
     $("#mobOnizlemeIcerik").innerHTML = ''
       + '<div class="uyari-kutu bilgi"><strong>Takip Türü:</strong> ' + esc(baslik) + '</div>'
       + '<div style="font-size:13px;margin:8px 0"><b>Alacaklı:</b> ' + esc(t.alacakli.ad || "—") + '<br>' + (tur === "ilam" ? mobIlamTaraflar(t) : '<b>Borçlu(lar):</b> ' + (t.borclular.map(function (b) { return esc(b.ad || "—"); }).join(", ") || "—")) + '<br><b>Vekil:</b> ' + esc(t.vekil.adsoyad || "—") + '</div>'
-      + (tur === "ilam" ? mobIlamKalemler() : '')
+      + (tur === "ilam" ? mobIlamKalemler() : mobDonemFaizOnizleme(tur))
       + (kirmizi.length ? kirmizi.map(function (m) { return '<div class="uyari-kutu kirmizi">🚨 ' + esc(m) + '</div>'; }).join("") : '<div class="uyari-kutu ok">✅ Kırmızı hukuki uyarı yok. Bilgileri kontrol ettiyseniz XML indirebilirsiniz.</div>');
     $("#mobOnizlemeKirmiziWrap").style.display = kirmizi.length ? "block" : "none";
     $("#mobOnizlemeKirmiziChk").checked = false;

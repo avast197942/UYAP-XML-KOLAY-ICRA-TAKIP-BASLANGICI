@@ -209,6 +209,9 @@ class Senet:
     tanzim_yeri: str = "ALANYA"
     faiz_orani: float = 0.0
     faiz_kaynagi: str = ""
+    faiz_sabit: bool = False  # v1.16.0: kullanıcı elle oran girdiyse Sözleşmesel Sabit Faiz
+    faiz_dokum: Optional[List[Dict[str, Any]]] = None
+    faiz_dokum_metni: str = ""
     komisyon_orani: float = VARSAYILAN_KOMISYON_ORANI
     komisyon_tutari: float = 0.0
     odeme_tutari: float = 0.0
@@ -1058,7 +1061,7 @@ class UyapXmlOlusturucu:
                 d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
                 gun = max(0, (d2 - d1).days)
                 asil_tutar = round(max(0.0, sn.tutar - sn.odeme_tutari), 2)
-                islemis_faiz = round(asil_tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                islemis_faiz = self._donemsel_islemis(sn, asil_tutar, faiz_bas, takip_tarihi)
                 self._cek_element(dosya, sn, pb, faiz_bas, takip_tarihi, islemis_faiz,
                                   taraf_idleri, alacakli_id, borclu_rol_haritasi)
             else:
@@ -1070,7 +1073,7 @@ class UyapXmlOlusturucu:
                 d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
                 d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
                 gun = max(0, (d2 - d1).days)  # faiz vade+1 gününden başlar, takip günü dahil (Sinerji ile aynı)
-                islemis_faiz = round(sn.tutar * (sn.faiz_orani / 100.0) * gun / 365.0, 2)
+                islemis_faiz = self._donemsel_islemis(sn, sn.tutar, faiz_bas, takip_tarihi)
                 self._senet_element(dosya, sn, pb, faiz_bas, takip_tarihi,
                                     islemis_faiz, taraf_idleri)
         
@@ -1175,6 +1178,58 @@ class UyapXmlOlusturucu:
 
         return tid
     
+    # ---------- v1.16.0 dönemsel faiz ----------
+    def _donemsel_islemis(self, senet: "Senet", anapara: float, faiz_bas: str, takip_tarihi: str) -> float:
+        """TL bono/çek: 3095 m.2/2 ticari dönemleri; adi belge: kanuni faiz dönemleri; döviz veya elle girilen oran: sabit."""
+        import uyap_donemsel_faiz as DF
+        b = DF.tarih_coz(faiz_bas); t = DF.tarih_coz(takip_tarihi)
+        sabit_mi = bool(getattr(senet, "faiz_sabit", False)) or (senet.faiz_kaynagi or "").startswith("Manuel") or (senet.para or "TL").upper() != "TL"
+        if sabit_mi:
+            r = DF.sabit(anapara, b, t, float(senet.faiz_orani or 0), "Sözleşmesel Sabit Faiz" if (senet.para or "TL").upper() == "TL" else "Sabit Oran")
+        else:
+            tur = "yasal" if senet.tur == "adi" else "ticari"
+            r = DF.hesapla(anapara, tur, b, t)
+            if r.get("son_oran"):
+                senet.faiz_orani = float(r["son_oran"])  # takip tarihindeki güncel dönem oranı (işleyecek faiz için)
+        senet.faiz_dokum = r.get("dokum") or []
+        senet.faiz_sabit_uygulandi = sabit_mi
+        senet.faiz_dokum_metni = DF.dokum_metni(senet.faiz_dokum)
+        return float(r.get("faiz") or 0.0)
+
+    def _donem_faiz_satirlari(self, parent, senet: "Senet", para_bilgi: Dict, faiz_bas: str, takip_tarihi: str,
+                              islemis_faiz: float, taraf_idleri: List[str]):
+        """Her faiz dönemi için AYRI 7182 Geçmiş Gün Faizi satırı."""
+        import uyap_donemsel_faiz as DF
+        dokum = [d for d in (getattr(senet, "faiz_dokum", None) or []) if float(d.get("faiz") or 0) > 0]
+        if not dokum and islemis_faiz > 0:
+            gun = 0
+            try:
+                gun = max(0, (datetime.strptime(takip_tarihi, "%d/%m/%Y") - datetime.strptime(faiz_bas, "%d/%m/%Y")).days)
+            except Exception:
+                pass
+            dokum = [{"bas": faiz_bas, "son": takip_tarihi, "gun": gun, "oran": float(senet.faiz_orani or 0), "faiz": islemis_faiz}]
+        ad = {"bono": "Bono", "cek": "Çek", "adi": "Alacak"}.get(senet.tur, "Alacak")
+        for d in dokum:
+            fk = ET.SubElement(parent, "alacakKalemi")
+            fk.set("id", self._yeni_id("alacakKalem"))
+            fk.set("alacakKalemAdi", "Geçmiş Gün Faizi")
+            fk.set("alacakKalemKodTuru", "2")
+            fk.set("alacakKalemKod", "7182")
+            ack = DF.donem_aciklama(ad, d)
+            if getattr(senet, "faiz_sabit_uygulandi", False) and (senet.para or "TL").upper() == "TL":
+                ack += " · Sözleşmesel Sabit Faiz"
+            fk.set("alacakKalemKodAciklama", ack[:300])
+            fk.set("aciklama", ack[:300])
+            fk.set("alacakKalemTutar", f"{float(d['faiz']):.2f}")
+            fk.set("alacakKalemIlkTutar", f"{float(d['faiz']):.2f}")
+            fk.set("tutarTur", para_bilgi["kod"])
+            fk.set("tutarAdi", para_bilgi["adi"])
+            fk.set("dovizKurCevrimi", "0")
+            for tid in taraf_idleri:
+                ref = ET.SubElement(fk, "ref")
+                ref.set("id", tid)
+                ref.set("to", "taraf")
+
     def _senet_element(self, parent, senet: Senet, para_bilgi: Dict,
                        faiz_bas: str, takip_tarihi: str, islemis_faiz: float,
                        taraf_idleri: List[str]):
@@ -1219,25 +1274,8 @@ class UyapXmlOlusturucu:
             ref.set("id", tid)
             ref.set("to", "taraf")
         
-        # İşlemiş Faiz
-        if islemis_faiz > 0:
-            fk = ET.SubElement(se, "alacakKalemi")
-            fk.set("id", self._yeni_id("alacakKalem"))
-            fk.set("alacakKalemAdi", "Diğer Faiz")
-            fk.set("alacakKalemKodTuru", "0")
-            fk.set("alacakKalemKod", "7183")
-            fk.set("alacakKalemKodAciklama", f"{faiz_bas if senet.tur in ('bono', 'cek') else senet.vade} - {takip_tarihi} İşlemiş Faiz")
-            fk.set("alacakKalemTutar", f"{islemis_faiz:.2f}")
-            fk.set("alacakKalemIlkTutar", f"{islemis_faiz:.2f}")
-            fk.set("tutarTur", para_bilgi["kod"])
-            fk.set("tutarAdi", para_bilgi["adi"])
-            fk.set("dovizKurCevrimi", "0")
-            
-            for tid in taraf_idleri:
-                ref = ET.SubElement(fk, "ref")
-                ref.set("id", tid)
-                ref.set("to", "taraf")
-        
+        # İşlemiş Faiz — v1.16.0: her dönem AYRI 7182 Geçmiş Gün Faizi satırı
+        self._donem_faiz_satirlari(se, senet, para_bilgi, faiz_bas, takip_tarihi, islemis_faiz, taraf_idleri)
         # Komisyon
         if senet.komisyon_tutari > 0:
             kk = ET.SubElement(se, "alacakKalemi")
@@ -1311,25 +1349,8 @@ class UyapXmlOlusturucu:
             ref.set("id", tid)
             ref.set("to", "taraf")
 
-        # 2) İşlemiş Faiz (ibraz tarihinden takip tarihine kadar, karşılıksız kalan tutar üzerinden)
-        if islemis_faiz > 0:
-            fk = ET.SubElement(ce, "alacakKalemi")
-            fk.set("id", self._yeni_id("alacakKalem"))
-            fk.set("alacakKalemAdi", "Diğer Faiz")
-            fk.set("alacakKalemKodTuru", "0")
-            fk.set("alacakKalemKod", "7183")
-            fk.set("alacakKalemKodAciklama", f"{faiz_bas} - {takip_tarihi} İşlemiş Faiz")
-            fk.set("alacakKalemTutar", f"{islemis_faiz:.2f}")
-            fk.set("alacakKalemIlkTutar", f"{islemis_faiz:.2f}")
-            fk.set("tutarTur", para_bilgi["kod"])
-            fk.set("tutarAdi", para_bilgi["adi"])
-            fk.set("dovizKurCevrimi", "0")
-
-            for tid in taraf_idleri:
-                ref = ET.SubElement(fk, "ref")
-                ref.set("id", tid)
-                ref.set("to", "taraf")
-
+        # İşlemiş Faiz — v1.16.0: her dönem AYRI 7182 Geçmiş Gün Faizi satırı
+        self._donem_faiz_satirlari(ce, senet, para_bilgi, faiz_bas, takip_tarihi, islemis_faiz, taraf_idleri)
         # 3) %10 Çek Tazminatı (TTK m. 783/3) — alacakKalemKod=7176, FAİZ YÜRÜTÜLMEZ
         # Yargıtay 12. HD (E. 2022/8302, K. 2023/1095): yalnızca çeki düzenleyen (keşideci) sorumludur;
         # cirantalar çek tazminatından sorumlu tutulamaz.

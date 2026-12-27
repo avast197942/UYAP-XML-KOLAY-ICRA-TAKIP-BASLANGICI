@@ -23,6 +23,8 @@ from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+import uyap_donemsel_faiz as DF  # v1.16.0 dönemsel faiz motoru
 from xml.dom import minidom
 
 log = logging.getLogger(__name__)
@@ -266,41 +268,8 @@ def mevduat_faizi_yillik_devre(
     oranlar: Optional[Dict[str, float]] = None,
     yil_gun: int = 365,
 ) -> Dict[str, Any]:
-    """Yargıtay 9. HD yıllık devre yöntemi: her 1 yıllık devrenin başındaki en yüksek mevduat oranı."""
-    if anapara <= 0 or bas >= son:
-        return {"yontem": "yillik_devre", "anapara": _yuvarla(anapara), "dokum": [], "faiz": 0.0, "son_oran": 0.0}
-    tablo = oranlar or GOMULU_MT04
-    dokum = []
-    toplam = 0.0
-    son_oran = 0.0
-    k = 0
-    while True:
-        d0 = _yil_ekle(bas, k)
-        if d0 >= son:
-            break
-        d1 = min(_yil_ekle(bas, k + 1), son)
-        o, ay = _mt04_oran_bul(tablo, d0)
-        son_oran = o
-        gun = (d1 - d0).days
-        faiz = _yuvarla(anapara * o / 100.0 * gun / yil_gun)
-        dokum.append({
-            "devre": k + 1,
-            "bas": tarih_tr(d0),
-            "son": tarih_tr(d1),
-            "gun": gun,
-            "oran": o,
-            "oran_ayi": ay,
-            "faiz": faiz,
-        })
-        toplam += faiz
-        k += 1
-    return {
-        "yontem": "yillik_devre",
-        "anapara": _yuvarla(anapara),
-        "dokum": dokum,
-        "faiz": _yuvarla(toplam),
-        "son_oran": son_oran,
-    }
+    """Yargıtay 9. HD yıllık devre yöntemi: her 1 yıllık devrenin başındaki en yüksek mevduat oranı. Basit faiz."""
+    return DF.mevduat_yillik_devre(anapara, bas, son, oranlar or GOMULU_MT04)
 
 
 def yasal_faiz_kademeli(
@@ -310,30 +279,8 @@ def yasal_faiz_kademeli(
     tablo: Optional[List[Tuple[date, float]]] = None,
     yil_gun: int = 365,
 ) -> Dict[str, Any]:
-    if anapara <= 0 or bas >= son:
-        return {"yontem": "kademeli_yasal", "anapara": _yuvarla(anapara), "dokum": [], "faiz": 0.0, "son_oran": 31.0}
-    tablo = tablo or YASAL_FAIZ_TABLOSU
-    dokum = []
-    d = bas
-    son_oran = tablo[-1][1]
-    while d < son:
-        uygun = [r for (t, r) in tablo if t <= d]
-        o = uygun[-1] if uygun else tablo[0][1]
-        son_oran = o
-        sonraki = [t for (t, _) in tablo if t > d]
-        d1 = min(son, sonraki[0]) if sonraki else son
-        gun = (d1 - d).days
-        f = _yuvarla(anapara * o / 100.0 * gun / yil_gun)
-        dokum.append({"bas": tarih_tr(d), "son": tarih_tr(d1), "gun": gun, "oran": o, "faiz": f})
-        d = d1
-    toplam = sum(x["faiz"] for x in dokum)
-    return {
-        "yontem": "kademeli_yasal",
-        "anapara": _yuvarla(anapara),
-        "dokum": dokum,
-        "faiz": _yuvarla(toplam),
-        "son_oran": son_oran,
-    }
+    """3095 s.K. kanuni faiz dönemleri (9 / 24 / 31 / 2027: 29,4 ...). Basit faiz."""
+    return DF.kademeli(anapara, bas, son, tablo or DF.yasal_donem_tablosu(), "kademeli_yasal")
 
 
 def ticari_avans_faizi_kademeli(
@@ -343,36 +290,8 @@ def ticari_avans_faizi_kademeli(
     faiz_satirlari: Optional[List[Tuple[date, float, float]]] = None,
     yil_gun: int = 365,
 ) -> Dict[str, Any]:
-    if anapara <= 0 or bas >= son:
-        return {"yontem": "kademeli_avans", "anapara": _yuvarla(anapara), "dokum": [], "faiz": 0.0, "son_oran": 0.0}
-    if not faiz_satirlari:
-        try:
-            import uyap_xml_uretici as U
-            faiz_satirlari, _ = U.TCMB_API.faiz_tablosu_getir()
-        except Exception:
-            faiz_satirlari = [(date(2024, 1, 1), 43.25, 44.25), (date(2025, 1, 1), 48.25, 49.25)]
-    tablo = sorted([(t, avans) for (t, _r, avans) in faiz_satirlari], key=lambda x: x[0])
-    dokum = []
-    d = bas
-    son_oran = tablo[-1][1]
-    while d < son:
-        uygun = [r for (t, r) in tablo if t <= d]
-        o = uygun[-1] if uygun else tablo[0][1]
-        son_oran = o
-        sonraki = [t for (t, _) in tablo if t > d]
-        d1 = min(son, sonraki[0]) if sonraki else son
-        gun = (d1 - d).days
-        f = _yuvarla(anapara * o / 100.0 * gun / yil_gun)
-        dokum.append({"bas": tarih_tr(d), "son": tarih_tr(d1), "gun": gun, "oran": o, "faiz": f})
-        d = d1
-    toplam = sum(x["faiz"] for x in dokum)
-    return {
-        "yontem": "kademeli_avans",
-        "anapara": _yuvarla(anapara),
-        "dokum": dokum,
-        "faiz": _yuvarla(toplam),
-        "son_oran": son_oran,
-    }
+    """3095 s.K. m.2/2 ticari temerrüt: 31 Aralık / 30 Haziran dönemleri (UYAP faiz modülü ile aynı). Basit faiz."""
+    return DF.kademeli(anapara, bas, son, DF.ticari_donem_tablosu(faiz_satirlari), "kademeli_avans")
 
 
 def gelir_vergisi_ucret_2026(matrah: float, kumulatif_once: float = 0.0) -> float:
@@ -817,23 +736,28 @@ def ilam_xml_uret(
 
         isl = float(k.get("islemis_faiz") or 0.0)
         if isl > 0:
-            k_sayac += 1
-            fk = ET.SubElement(ilam, "alacakKalemi")
-            fk.set("id", f"kalem_{k_sayac}")
-            fk.set("alacakKalemKod", "7182")
-            fk.set("alacakKalemKodTuru", "2")
-            fk.set("alacakKalemAdi", "Geçmiş Gün Faizi")
-            fk.set("alacakKalemKodAciklama", f"{k.get('ad') or uyap_ad} İşlemiş Faizi")
-            fk.set("alacakKalemTutar", f"{isl:.2f}")
-            fk.set("alacakKalemIlkTutar", f"{isl:.2f}")
-            fk.set("tutarTur", "PRBRMTL")
-            fk.set("tutarAdi", "TL - Türk Lirası")
-            bas_str = k.get("faiz_baslangic") or ""
-            fk.set("aciklama", f"{k.get('ad') or uyap_ad} işlemiş faizi ({bas_str} - {takip_tarihi}, {ft})")
-            for tid in taraf_idleri:
-                r = ET.SubElement(fk, "ref")
-                r.set("id", tid)
-                r.set("to", "taraf")
+            # v1.16.0: her faiz dönemi AYRI 7182 Geçmiş Gün Faizi satırı
+            dokum = [d for d in (k.get("dokum") or []) if float(d.get("faiz") or 0) > 0]
+            if not dokum:
+                dokum = [{"bas": k.get("faiz_baslangic") or "", "son": takip_tarihi, "gun": 0, "oran": float(k.get("son_oran") or 0), "faiz": isl}]
+            for d in dokum:
+                k_sayac += 1
+                fk = ET.SubElement(ilam, "alacakKalemi")
+                fk.set("id", f"kalem_{k_sayac}")
+                fk.set("alacakKalemKod", "7182")
+                fk.set("alacakKalemKodTuru", "2")
+                fk.set("alacakKalemAdi", "Geçmiş Gün Faizi")
+                ack = DF.donem_aciklama(str(k.get("ad") or uyap_ad), d)
+                fk.set("alacakKalemKodAciklama", ack[:300])
+                fk.set("alacakKalemTutar", f"{float(d['faiz']):.2f}")
+                fk.set("alacakKalemIlkTutar", f"{float(d['faiz']):.2f}")
+                fk.set("tutarTur", "PRBRMTL")
+                fk.set("tutarAdi", "TL - Türk Lirası")
+                fk.set("aciklama", (ack + f", {ft}")[:300])
+                for tid in taraf_idleri:
+                    r = ET.SubElement(fk, "ref")
+                    r.set("id", tid)
+                    r.set("to", "taraf")
 
     ham = ET.tostring(root, encoding="utf-8")
     return minidom.parseString(ham).toprettyxml(indent="  ", encoding="utf-8").decode("utf-8")

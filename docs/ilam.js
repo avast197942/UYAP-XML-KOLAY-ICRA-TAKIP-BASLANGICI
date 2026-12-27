@@ -159,6 +159,7 @@
   }
 
   function mevduatFaiziYillikDevre(anapara, bas, son) {
+    if (global.UYAP_DONEMSEL) { global.UYAP_DONEMSEL.tcmbGuncelle({ mevduat_faizi_mt04: { oranlar: mt04Oranlar } }); return global.UYAP_DONEMSEL.mevduatYillikDevre(anapara, global.UYAP_DONEMSEL.tarihCoz(bas), global.UYAP_DONEMSEL.tarihCoz(son)); }
     if (anapara <= 0 || !bas || !son || bas >= son) return { faiz: 0, son_oran: 0, dokum: [] };
     let toplam = 0, sonOran = 0, k = 0;
     const dokum = [];
@@ -257,6 +258,10 @@
     let bAna = 0, bFaiz = 0, nAna = 0, nFaiz = 0;
     const calcF = function (ana, ft, bas) {
       if (ana <= 0 || ft === "yok" || !bas || bas >= takip) return { faiz: 0, son_oran: 0, dokum: [] };
+      if (global.UYAP_DONEMSEL) {
+        global.UYAP_DONEMSEL.tcmbGuncelle({ mevduat_faizi_mt04: { oranlar: mt04Oranlar } });
+        return global.UYAP_DONEMSEL.hesapla(ana, ft === "ticari_avans" ? "ticari" : ft, bas, takip);
+      }
       if (ft === "mevduat") return mevduatFaiziYillikDevre(ana, bas, takip);
       if (ft === "ticari_avans") return kademeliFaiz(ana, bas, takip, avansSatirlar.length ? avansSatirlar : [{ t: new Date(2024, 0, 1), o: 44.25 }]);
       return kademeliFaiz(ana, bas, takip, YASAL_KADEME);
@@ -272,7 +277,7 @@
       bAna += tutar; bFaiz += fb.faiz; nAna += netTutar; nFaiz += fn.faiz;
       const esas = (isNet && bn) ? netTutar : tutar;
       const isl = (isNet && bn) ? fn.faiz : fb.faiz;
-      return Object.assign({}, k, { brut_tutar: tutar, net_tutar: netTutar, esas_tutar: esas, islemis_faiz: isl, toplam: yuvarla(esas + isl), son_oran: fb.son_oran });
+      return Object.assign({}, k, { brut_tutar: tutar, net_tutar: netTutar, esas_tutar: esas, islemis_faiz: isl, toplam: yuvarla(esas + isl), son_oran: fb.son_oran, dokum: ((isNet && bn) ? fn.dokum : fb.dokum) || [] });
     });
     return {
       takip_tarihi: tarihTr(takip),
@@ -851,10 +856,17 @@
       tarafIds.forEach(function (tid) { L.push('          <ref id="' + tid + '" to="taraf"/>'); });
       L.push('        </alacakKalemi>');
       if (k.islemis_faiz > 0) {
-        ks++;
-        L.push('        <alacakKalemi id="kalem_' + ks + '" alacakKalemKod="7182" alacakKalemKodTuru="2" alacakKalemAdi="Geçmiş Gün Faizi" alacakKalemKodAciklama="' + xmlEsc((k.ad || info[0]) + " İşlemiş Faizi") + '" alacakKalemTutar="' + k.islemis_faiz.toFixed(2) + '" alacakKalemIlkTutar="' + k.islemis_faiz.toFixed(2) + '" tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası" aciklama="' + xmlEsc((k.ad || info[0]) + " işlemiş faizi (" + (k.faiz_baslangic || "") + " - " + h.takip_tarihi + ")") + '">');
-        tarafIds.forEach(function (tid) { L.push('          <ref id="' + tid + '" to="taraf"/>'); });
-        L.push('        </alacakKalemi>');
+        // Mobil v16: her faiz dönemi AYRI 7182 Geçmiş Gün Faizi satırı
+        const D = global.UYAP_DONEMSEL;
+        let dk = (k.dokum || []).filter(function (d) { return Number(d.faiz) > 0; });
+        if (!dk.length) dk = [{ bas: k.faiz_baslangic || "", son: h.takip_tarihi, gun: 0, oran: Number(k.son_oran) || 0, faiz: k.islemis_faiz }];
+        dk.forEach(function (d) {
+          ks++;
+          const ack = D ? D.donemAciklama(k.ad || info[0], d) : ((k.ad || info[0]) + " İşlemiş Faizi (" + d.bas + " - " + d.son + " · %" + d.oran + " · " + d.gun + " gün)");
+          L.push('        <alacakKalemi id="kalem_' + ks + '" alacakKalemKod="7182" alacakKalemKodTuru="2" alacakKalemAdi="Geçmiş Gün Faizi" alacakKalemKodAciklama="' + xmlEsc(ack) + '" alacakKalemTutar="' + Number(d.faiz).toFixed(2) + '" alacakKalemIlkTutar="' + Number(d.faiz).toFixed(2) + '" tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası" aciklama="' + xmlEsc(ack) + '">');
+          tarafIds.forEach(function (tid) { L.push('          <ref id="' + tid + '" to="taraf"/>'); });
+          L.push('        </alacakKalemi>');
+        });
       }
     });
 
@@ -938,7 +950,10 @@
       const bas = String(k.faiz_baslangic || "").trim();
       let isl = trSayi(k.islemis_faiz) + " TL";
       if (k.faiz_turu !== "yok" && !bas) { isl = "0,00 TL ⚠️ Faiz başlangıç tarihi eksik"; sari.push((k.ad || "Kalem") + ": Faiz başlangıç tarihi eksik — işlemiş faiz 0,00 TL hesaplandı."); }
-      return { ad: k.ad, anapara: trSayi(k.esas_tutar) + " TL", faiz: donem + (ftAd[k.faiz_turu] || k.faiz_turu) + (k.son_oran ? " %" + trSayi(k.son_oran) : "") + " · " + (bas || "—") + " → " + (h.takip_tarihi || "—"), islemis: isl, toplam: trSayi(k.toplam) + " TL" };
+      const D = global.UYAP_DONEMSEL; const dk = k.dokum || [];
+      const dokumTxt = (D && dk.length) ? dk.map(function (d) { return d.bas + " - " + d.son + " arası " + D.oranTr(d.oran) + " — işlemiş faiz: " + trSayi(d.faiz) + " TL (" + d.gun + " gün)"; }).join(" | ") : "";
+      const isl_oran = k.son_oran ? " · Takip tarihinden itibaren işleyecek faiz: " + (D ? D.isleyecekMetni(k.son_oran) : "değişen oranlarda") : "";
+      return { ad: k.ad, anapara: trSayi(k.esas_tutar) + " TL", faiz: donem + (ftAd[k.faiz_turu] || k.faiz_turu) + " · " + (bas || "—") + " → " + (h.takip_tarihi || "—") + (dokumTxt ? " · Dönemsel döküm: " + dokumTxt : "") + isl_oran, islemis: isl, toplam: trSayi(k.toplam) + " TL" };
     });
     return { taraf: st.taraf, rows: rows, sari: sari, borclu_vekilleri: st.borclu_vekilleri || [], islah_tarihi: ($("#m_ilam_islah_tarih") || {}).value || "",
       toplam: "Genel Toplam: Anapara " + trSayi(h.secili_anapara) + " TL + İşlemiş Faiz " + trSayi(h.secili_faiz) + " TL = " + trSayi(h.secili_toplam) + " TL" };

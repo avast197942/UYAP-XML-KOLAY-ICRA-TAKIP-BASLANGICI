@@ -139,6 +139,11 @@ def main():
         veri["mevduat_faizi_mt04"] = dict(eski.get("mevduat_faizi_mt04") or {"canli": False, "oranlar": IM.GOMULU_MT04}, canli=False)
         durum["mevduat_faizi_mt04"] = "yedek"
 
+    try:
+        from upd_donemler import donemler
+        veri = donemler(veri)
+    except Exception as e:
+        print('donem dizileri yazilamadi:', e)
     # Değişiklik kontrolü: yalnızca veri değiştiyse zaman damgasını yenile ve yaz
     kars = lambda d: json.dumps({x: d.get(x) for x in ("cek_banka_sorumluluk", "faiz", "doviz", "mevduat_faizi_mt04")}, sort_keys=True, ensure_ascii=False)
     if eski and kars(eski) == kars(veri):

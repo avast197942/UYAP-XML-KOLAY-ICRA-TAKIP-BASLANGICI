@@ -234,7 +234,7 @@
         kurEl.value = String(d.doviz[state.para]).replace(".", ","); kurEl.dataset.tcmb = "1";
       }
     } catch (e) {}
-    try { renderEvraklar(); guncelleCanliOzet(); if (root.UYAP_ILAM) root.UYAP_ILAM.tcmbGuncelle(d); } catch (e) {}
+    try { renderEvraklar(); guncelleCanliOzet(); if (root.UYAP_DONEMSEL) root.UYAP_DONEMSEL.tcmbGuncelle(d); if (root.UYAP_ILAM) root.UYAP_ILAM.tcmbGuncelle(d); } catch (e) {}
   }
   async function tcmbHerAcilistaKontrol() {
     try { const k = JSON.parse(localStorage.getItem(LS_TCMB) || "null"); if (k) tcmbUygula(k, true); } catch (e) {}
@@ -293,6 +293,37 @@
 
   function attrsStr(obj) {
     return Object.entries(obj).map(function (kv) { return kv[0] + '="' + xmlEsc(kv[1]) + '"'; }).join(" ");
+  }
+
+  // Mobil v16: dönemsel faiz — TL bono/çek ticari (3095 m.2/2) dönemleri; elle girilen oran sabit kalır
+  function mobilDonemselFaiz(anapara, tur, para, faizBas, takipTarihi, oran) {
+    const D = root.UYAP_DONEMSEL;
+    const manuel = !!($("#faizOrani") && $("#faizOrani").dataset.manuel === "1");
+    const sabitMi = manuel || String(para || "TL").toUpperCase() !== "TL" || tur === "adi";
+    if (!D || !faizBas) return { faiz: round2(anapara * (oran / 100) * daysBetween(faizBas, takipTarihi) / 365), dokum: [], son_oran: oran, sabit: sabitMi };
+    const r = D.hesapla(anapara, tur === "adi" ? "yasal" : "ticari", faizBas, takipTarihi, sabitMi ? { sabitOran: oran } : {});
+    if (!sabitMi && r.son_oran) oran = r.son_oran;
+    return { faiz: r.faiz, dokum: r.dokum || [], son_oran: oran, sabit: sabitMi };
+  }
+  function mobilDonemSatirlari(sn, takipTarihi, paraBilgi, tarafIdleri, yeniId) {
+    const D = root.UYAP_DONEMSEL;
+    const out = [];
+    let dk = (sn.faiz_dokum || []).filter(function (d) { return Number(d.faiz) > 0; });
+    if (!dk.length && sn.islemis_faiz > 0) dk = [{ bas: sn.faiz_bas, son: takipTarihi, gun: sn.gun, oran: sn.faiz_orani, faiz: sn.islemis_faiz }];
+    const ad = sn.tur === "cek" ? "Çek" : (sn.tur === "bono" ? "Bono" : "Alacak");
+    dk.forEach(function (d) {
+      let ack = D ? D.donemAciklama(ad, d) : (ad + " İşlemiş Faizi (" + d.bas + " - " + d.son + ")");
+      if (sn.faiz_sabit && sn.para === "TL") ack += " · Sözleşmesel Sabit Faiz";
+      out.push("        <alacakKalemi " + attrsStr({
+        id: yeniId("alacakKalem"), alacakKalemAdi: "Geçmiş Gün Faizi", alacakKalemKodTuru: "2", alacakKalemKod: "7182",
+        alacakKalemKodAciklama: ack, aciklama: ack,
+        alacakKalemTutar: Number(d.faiz).toFixed(2), alacakKalemIlkTutar: Number(d.faiz).toFixed(2),
+        tutarTur: paraBilgi.kod, tutarAdi: paraBilgi.adi, dovizKurCevrimi: "0"
+      }) + ">");
+      (tarafIdleri || []).forEach(function (tid) { out.push('          <ref id="' + tid + '" to="taraf"/>'); });
+      out.push("        </alacakKalemi>");
+    });
+    return out;
   }
 
   function xmlUret(form) {
@@ -411,7 +442,9 @@
       if (tur === "cek") {
         faizBas = ibraz;
         gun = daysBetween(faizBas, takipTarihi);
-        islemisFaiz = round2(asilTutar * (faizOrani / 100) * gun / 365);
+        const dfC = mobilDonemselFaiz(asilTutar, tur, para, faizBas, takipTarihi, faizOrani);
+        islemisFaiz = dfC.faiz;
+        var dfCek = dfC;
         const tazOran = g.cek_tazminati_aktif === false ? 0 : (isFinite(parseSayi(g.cek_tazminati_orani)) ? parseSayi(g.cek_tazminati_orani) / 100 : VARSAYILAN_CEK_TAZMINATI_ORANI);
         const komOran = g.komisyon_aktif === false ? 0 : (isFinite(parseSayi(g.komisyon_orani)) ? parseSayi(g.komisyon_orani) / 100 : VARSAYILAN_KOMISYON_ORANI);
         cekTazminati = round2(asilTutar * tazOran);
@@ -419,7 +452,9 @@
       } else {
         faizBas = tur === "bono" ? addDays(vade, 1) : takipTarihi;
         gun = daysBetween(faizBas, takipTarihi);
-        islemisFaiz = round2(asilTutar * (faizOrani / 100) * gun / 365);
+        const dfB = mobilDonemselFaiz(asilTutar, tur, para, faizBas, takipTarihi, faizOrani);
+        islemisFaiz = dfB.faiz;
+        var dfBono = dfB;
         const komOran = g.komisyon_aktif === false ? 0 : (isFinite(parseSayi(g.komisyon_orani)) ? parseSayi(g.komisyon_orani) / 100 : (tur === "bono" ? VARSAYILAN_KOMISYON_ORANI : 0));
         komisyonTutari = round2(asilTutar * komOran);
         cekTazminati = 0;
@@ -431,7 +466,7 @@
         tanzim_yeri: trUpper(g.tanzim_yeri || ""), odeme_yeri: trUpper(g.odeme_yeri || g.tanzim_yeri || ""),
         cek_no: String(g.cek_no || "").trim(), banka_adi: trUpper(g.banka_adi || ""),
         banka_sube_adi: trUpper(g.banka_sube_adi || ""), banka_sube_kod: String(g.banka_sube_kod || "").trim(),
-        hesap_no: String(g.hesap_no || "").trim(), faiz_orani: faizOrani, faiz_bas: faizBas, gun: gun,
+        hesap_no: String(g.hesap_no || "").trim(), faiz_orani: (tur === "cek" ? (typeof dfCek !== "undefined" ? dfCek.son_oran : faizOrani) : (typeof dfBono !== "undefined" ? dfBono.son_oran : faizOrani)), faiz_dokum: (tur === "cek" ? (typeof dfCek !== "undefined" ? dfCek.dokum : []) : (typeof dfBono !== "undefined" ? dfBono.dokum : [])), faiz_sabit: (tur === "cek" ? (typeof dfCek !== "undefined" && dfCek.sabit) : (typeof dfBono !== "undefined" && dfBono.sabit)), faiz_bas: faizBas, gun: gun,
         islemis_faiz: islemisFaiz, komisyon_tutari: komisyonTutari, cek_tazminati_tutari: cekTazminati,
         cek_tazminati_ciranta_haric: g.cek_tazminati_ciranta_haric !== false
       };
@@ -553,14 +588,7 @@
         emitRefs(tarafIdleri);
         lines.push("        </alacakKalemi>");
         if (sn.islemis_faiz > 0) {
-          lines.push("        <alacakKalemi " + attrsStr({
-            id: yeniId("alacakKalem"), alacakKalemAdi: "Diğer Faiz", alacakKalemKodTuru: "0", alacakKalemKod: "7183",
-            alacakKalemKodAciklama: sn.faiz_bas + " - " + takipTarihi + " İşlemiş Faiz",
-            alacakKalemTutar: sn.islemis_faiz.toFixed(2), alacakKalemIlkTutar: sn.islemis_faiz.toFixed(2),
-            tutarTur: paraBilgi.kod, tutarAdi: paraBilgi.adi, dovizKurCevrimi: "0"
-          }) + ">");
-          emitRefs(tarafIdleri);
-          lines.push("        </alacakKalemi>");
+          mobilDonemSatirlari(sn, takipTarihi, paraBilgi, tarafIdleri, yeniId).forEach(function (ln) { lines.push(ln); });
         }
         if (sn.cek_tazminati_tutari > 0) {
           lines.push("        <alacakKalemi " + attrsStr({
@@ -602,14 +630,7 @@
         emitRefs(tarafIdleri);
         lines.push("        </alacakKalemi>");
         if (sn.islemis_faiz > 0) {
-          lines.push("        <alacakKalemi " + attrsStr({
-            id: yeniId("alacakKalem"), alacakKalemAdi: "Diğer Faiz", alacakKalemKodTuru: "0", alacakKalemKod: "7183",
-            alacakKalemKodAciklama: (sn.tur === "bono" ? sn.faiz_bas : sn.vade) + " - " + takipTarihi + " İşlemiş Faiz",
-            alacakKalemTutar: sn.islemis_faiz.toFixed(2), alacakKalemIlkTutar: sn.islemis_faiz.toFixed(2),
-            tutarTur: paraBilgi.kod, tutarAdi: paraBilgi.adi, dovizKurCevrimi: "0"
-          }) + ">");
-          emitRefs(tarafIdleri);
-          lines.push("        </alacakKalemi>");
+          mobilDonemSatirlari(sn, takipTarihi, paraBilgi, tarafIdleri, yeniId).forEach(function (ln) { lines.push(ln); });
         }
         if (sn.komisyon_tutari > 0) {
           lines.push("        <alacakKalemi " + attrsStr({
@@ -826,13 +847,13 @@
       if (state.tur === "cek") {
         const ibraz = tarihNormalize(ev.ibraz_tarihi);
         const gun = ibraz ? daysBetween(ibraz, takip) : 0;
-        tFaiz += round2(asil * (faizOrani / 100) * gun / 365);
+        tFaiz += ibraz ? mobilDonemselFaiz(asil, state.tur, state.para, ibraz, takip, faizOrani).faiz : 0;
         tTaz += round2(asil * VARSAYILAN_CEK_TAZMINATI_ORANI);
         tKom += round2(asil * VARSAYILAN_KOMISYON_ORANI);
       } else {
         const vade = tarihNormalize(ev.vade);
         const gun = (state.tur === "bono" && vade) ? daysBetween(addDays(vade, 1), takip) : 0;
-        tFaiz += round2(asil * (faizOrani / 100) * gun / 365);
+        tFaiz += (state.tur === "bono" && vade) ? mobilDonemselFaiz(asil, state.tur, state.para, addDays(vade, 1), takip, faizOrani).faiz : 0;
         if (state.tur === "bono") tKom += round2(asil * VARSAYILAN_KOMISYON_ORANI);
       }
     });
@@ -1466,6 +1487,7 @@
   }
 
   root.UYAP_BRIDGE_SEKME_KUTU = sekmeKutulariBaglaMobil;
+  root.UYAP_APP_XML = function () { return xmlUret(formuTopla()); };
   root.UYAP_BRIDGE = {
     getTur: function () { return state.tur; },
     formuTopla: formuTopla,
