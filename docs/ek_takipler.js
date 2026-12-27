@@ -555,7 +555,19 @@
         if (v.onerilen_sekme && v.onerilen_sekme !== "genel") { $("#mobGenelOneri").style.display = "block"; $("#mobGenelOneri").innerHTML = "💡 Önerilen sekme: <b>" + esc(v.onerilen_sekme.toUpperCase()) + "</b> (" + esc(v.oneri_nedeni || "") + ")"; }
         okunamadiKutusuCiz("mobGenelEksik", { belge_tarihi: "mf_gtar", dayanak_aciklama: "mf_gday" }, v.okunamayan_alanlar, v.tereddut_sorulari);
       }
-      if (durumEl) durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan alanları mutlaka kontrol edin.</div>';
+      let oneriHtml = "";
+      try {
+        if (global.UYAP_ILAM && global.UYAP_ILAM.belgeTuruSekmeOnerisi) {
+          const ipucu = tur === "genel" && v.onerilen_sekme && v.onerilen_sekme !== "genel" ? String(v.onerilen_sekme) + " " + (v.oneri_nedeni || "") : [v.belge_turu, v.ozet_notlar, v.oneri_nedeni].filter(Boolean).join(" ");
+          if (tur === "genel" && v.onerilen_sekme && v.onerilen_sekme !== "genel") {
+            const ad = { bono: "Bono", cek: "Çek", ilam: "⚖️ İlam", kira: "🏠 Kira & Tahliye", nafaka: "👨‍👩‍👧 Nafaka / ADM" }[v.onerilen_sekme];
+            if (ad) oneriHtml = '<div class="uyari-kutu sari" style="margin-top:6px">💡 Belge başka bir sekmeye uygun görünüyor: <strong>' + esc(ad) + '</strong> sekmesine geçip orada yükleyebilirsiniz.</div>';
+          } else {
+            oneriHtml = global.UYAP_ILAM.belgeTuruSekmeOnerisi(ipucu, tur);
+          }
+        }
+      } catch (oe) {}
+      if (durumEl) durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan alanları mutlaka kontrol edin.</div>' + oneriHtml;
     } catch (e) {
       if (durumEl) durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Belge okunamadı: ' + esc(e.message) + '</div>';
     }

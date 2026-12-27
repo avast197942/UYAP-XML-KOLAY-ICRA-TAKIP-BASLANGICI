@@ -1073,17 +1073,42 @@ def capraz_karsilastir(g: Dict[str, Any], q: Dict[str, Any]) -> Dict[str, Any]:
     return {"durum": "farkli", "rozet": f"⚠️ Gemini ve Qwen arasında {len(farklar)} fark bulundu", "farklar": farklar}
 
 
+# ===== v1.3.1: OpenRouter ücretsiz model yönetimi (ölü model göçü + 404/429/503 yedeği) =====
+# OpenRouter'da şu an aktif "qwen/...:free" modeli yok (qwen/qwen3-235b-a22b:free 9 Ekim 2026'da kaldırıldı, HTTP 404).
+# Ücretsiz çapraz teyit için OpenRouter'ın ücretsiz yönlendiricisi (openrouter/free) ve canlı doğrulanmış ücretsiz modeller kullanılır.
+OPENROUTER_VARSAYILAN_MODEL = "openrouter/free"
+OPENROUTER_YEDEK_MODELLER = ["openrouter/free", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"]
+OPENROUTER_OLU_MODELLER = {"qwen/qwen3-235b-a22b:free", "qwen/qwen-2.5-72b-instruct:free", "qwen/qwen3-235b-a22b"}
+OPENROUTER_YEDEK_KODLARI = {404, 408, 429, 500, 502, 503, 504}
+
+
+def openrouter_model_gocur(model: str, endpoint: str) -> str:
+    """OpenRouter'da kayıtlı ölü/boş ücretsiz Qwen model adını çalışan ücretsiz modele çevirir."""
+    m = str(model or "").strip()
+    if "openrouter.ai" in str(endpoint or "") and (not m or m in OPENROUTER_OLU_MODELLER):
+        return OPENROUTER_VARSAYILAN_MODEL
+    return m
+
+
+def openrouter_aday_modeller(model: str, endpoint: str) -> List[str]:
+    m = openrouter_model_gocur(model, endpoint) or OPENROUTER_VARSAYILAN_MODEL
+    adaylar = [m]
+    if "openrouter.ai" in str(endpoint or ""):
+        for y in OPENROUTER_YEDEK_MODELLER:
+            if y not in adaylar:
+                adaylar.append(y)
+    return adaylar
+
+
 def qwen_capraz_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], str, str]:
     if not qwen_ayar or not qwen_ayar.get("aktif") or not qwen_ayar.get("api_key"):
         return None, "kapali", ""
     if not metin or len(metin.strip()) < 40:
         return None, "hata", "PDF metni çıkarılamadığı için metin tabanlı Qwen çapraz teyidi atlandı."
     endpoint = str(qwen_ayar.get("endpoint") or "https://openrouter.ai/api/v1/chat/completions").strip()
-    model = str(qwen_ayar.get("model") or "qwen/qwen3-235b-a22b:free").strip()
+    model = str(qwen_ayar.get("model") or OPENROUTER_VARSAYILAN_MODEL).strip()
     api_key = str(qwen_ayar.get("api_key") or "").strip()
-    modeller = [model]
-    if "openrouter.ai" in endpoint and model == "qwen/qwen3-235b-a22b:free":
-        modeller.append("qwen/qwen-2.5-72b-instruct:free")
+    modeller = openrouter_aday_modeller(model, endpoint)
 
     import requests
     son_hata = ""
@@ -1102,15 +1127,30 @@ def qwen_capraz_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]]) -> Tuple[Op
             }
             resp = requests.post(endpoint, headers=headers, json=body, timeout=60)
             if resp.status_code == 200:
-                txt = resp.json()["choices"][0]["message"]["content"].strip()
+                try:
+                    txt = resp.json()["choices"][0]["message"]["content"].strip()
+                except Exception:
+                    son_hata = "yanıt okunamadı"
+                    continue
                 fence = chr(96) * 3
                 txt = re.sub(r"^" + fence + r"(?:json)?\s*|\s*" + fence + r"$", "", txt)
                 m_json = re.search(r"\{[\s\S]*\}", txt)
                 if m_json:
                     txt = m_json.group(0)
-                ham = json.loads(txt)
-                return ilam_sonuc_normalize(ham), f"qwen ({m})", ""
+                try:
+                    ham = json.loads(txt)
+                except Exception:
+                    son_hata = "JSON çözülemedi"
+                    continue
+                kullanilan = m
+                try:
+                    kullanilan = str(resp.json().get("model") or m)
+                except Exception:
+                    pass
+                return ilam_sonuc_normalize(ham), f"qwen ({kullanilan})", ""
             son_hata = f"HTTP {resp.status_code}"
+            if resp.status_code not in OPENROUTER_YEDEK_KODLARI:
+                break
         except Exception as e:
             son_hata = str(e)
             log.warning("Qwen çapraz teyit hatası (%s): %s", m, e)

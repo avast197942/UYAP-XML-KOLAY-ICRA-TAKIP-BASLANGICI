@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1949,7 +1949,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
                 <option value="ozel">Özel (OpenAI-uyumlu)</option>
               </select>
             </div>
-            <div class="alan"><label>Model</label><input id="qwenModel" value="qwen/qwen3-235b-a22b:free" oninput="qwenAyarKaydet()"></div>
+            <div class="alan"><label>Model</label><input id="qwenModel" value="openrouter/free" oninput="qwenAyarKaydet()"></div>
             <div class="alan genis"><label>Endpoint URL</label><input id="qwenEndpoint" value="https://openrouter.ai/api/v1/chat/completions" oninput="qwenAyarKaydet()"></div>
             <div class="alan genis"><label>Qwen / OpenRouter API Anahtarı (yalnızca bu tarayıcıda saklanır)</label><input type="password" id="qwenApiKey" placeholder="İsteğe bağlı — boşsa yalnız Gemini çalışır" oninput="qwenAyarKaydet()"></div>
           </div>
@@ -3469,8 +3469,28 @@ function ilamBorcluVekilleriCiz(){
   ).join("");
 }
 
+const QWEN_VARSAYILAN_MODEL = "openrouter/free";
+const QWEN_OLU_MODELLER = ["qwen/qwen3-235b-a22b:free", "qwen/qwen-2.5-72b-instruct:free", "qwen/qwen3-235b-a22b"];
+function qwenModelGocur(q){
+  q = q || {};
+  const sag = String(q.saglayici || "").toLowerCase(), ep = String(q.endpoint || "");
+  const dash = sag === "dashscope" || /dashscope/i.test(ep);
+  const or = !dash && (sag === "openrouter" || /openrouter\.ai/i.test(ep) || (!sag && !ep));
+  const m = String(q.model || "").trim();
+  if(or && (!m || QWEN_OLU_MODELLER.includes(m))) q.model = QWEN_VARSAYILAN_MODEL;
+  return q;
+}
 function qwenAyarOku(){
-  try{ return JSON.parse(localStorage.getItem("uyap_web_qwen_v1") || "null") || {}; }catch(e){ return {}; }
+  let q = {};
+  try{ q = JSON.parse(localStorage.getItem("uyap_web_qwen_v1") || "null") || {}; }catch(e){ q = {}; }
+  const once = q.model;
+  q = qwenModelGocur(q);
+  if(once !== undefined && q.model !== once){ try{ localStorage.setItem("uyap_web_qwen_v1", JSON.stringify(q)); }catch(e){} }
+  try{
+    const ekHam = localStorage.getItem("uyap_qwen_ayar");
+    if(ekHam){ const ek = JSON.parse(ekHam) || {}; const e0 = ek.model; const e1 = qwenModelGocur(ek); if(e0 !== undefined && e1.model !== e0) localStorage.setItem("uyap_qwen_ayar", JSON.stringify(e1)); }
+  }catch(e){}
+  return q;
 }
 function qwenAyarYukle(){
   const q = qwenAyarOku();
@@ -3482,7 +3502,7 @@ function qwenAyarYukle(){
 }
 function qwenSaglayiciSec(){
   const s = $("#qwenSaglayici").value;
-  if(s === "openrouter"){ $("#qwenEndpoint").value = "https://openrouter.ai/api/v1/chat/completions"; $("#qwenModel").value = "qwen/qwen3-235b-a22b:free"; }
+  if(s === "openrouter"){ $("#qwenEndpoint").value = "https://openrouter.ai/api/v1/chat/completions"; $("#qwenModel").value = QWEN_VARSAYILAN_MODEL; }
   else if(s === "dashscope"){ $("#qwenEndpoint").value = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"; $("#qwenModel").value = "qwen-plus"; }
   qwenAyarKaydet();
 }

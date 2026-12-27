@@ -1033,7 +1033,7 @@ KESİN KURAL (YORUM VE TAHMİN YASAK — BONO/ÇEK STANDARDI):
 def _json_cikar(metin: str) -> Optional[Dict[str, Any]]:
     if not metin:
         return None
-    m = re.search(r"{[sS]*}", metin)
+    m = re.search(r"\{[\s\S]*\}", metin)
     if not m:
         return None
     try:
@@ -1073,6 +1073,33 @@ def _gemini_json_oku(metin: str, gorseller: List[Tuple[str, bytes]], gemini_key:
     return None, son_hata or "Gemini yanıtı çözülemedi"
 
 
+# ===== v1.3.1: OpenRouter ücretsiz model yönetimi (ölü model göçü + 404/429/503 yedeği) =====
+# OpenRouter'da şu an aktif "qwen/...:free" modeli yok (qwen/qwen3-235b-a22b:free 9 Ekim 2026'da kaldırıldı, HTTP 404).
+# Ücretsiz çapraz teyit için OpenRouter'ın ücretsiz yönlendiricisi (openrouter/free) ve canlı doğrulanmış ücretsiz modeller kullanılır.
+OPENROUTER_VARSAYILAN_MODEL = "openrouter/free"
+OPENROUTER_YEDEK_MODELLER = ["openrouter/free", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"]
+OPENROUTER_OLU_MODELLER = {"qwen/qwen3-235b-a22b:free", "qwen/qwen-2.5-72b-instruct:free", "qwen/qwen3-235b-a22b"}
+OPENROUTER_YEDEK_KODLARI = {404, 408, 429, 500, 502, 503, 504}
+
+
+def openrouter_model_gocur(model: str, endpoint: str) -> str:
+    """OpenRouter'da kayıtlı ölü/boş ücretsiz Qwen model adını çalışan ücretsiz modele çevirir."""
+    m = str(model or "").strip()
+    if "openrouter.ai" in str(endpoint or "") and (not m or m in OPENROUTER_OLU_MODELLER):
+        return OPENROUTER_VARSAYILAN_MODEL
+    return m
+
+
+def openrouter_aday_modeller(model: str, endpoint: str) -> List[str]:
+    m = openrouter_model_gocur(model, endpoint) or OPENROUTER_VARSAYILAN_MODEL
+    adaylar = [m]
+    if "openrouter.ai" in str(endpoint or ""):
+        for y in OPENROUTER_YEDEK_MODELLER:
+            if y not in adaylar:
+                adaylar.append(y)
+    return adaylar
+
+
 def _qwen_json_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]], prompt: str) -> Tuple[Optional[Dict[str, Any]], str]:
     if not qwen_ayar or not qwen_ayar.get("aktif"):
         return None, ""
@@ -1080,30 +1107,43 @@ def _qwen_json_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]], prompt: str)
     if not api_key:
         return None, "Qwen API anahtarı boş"
     endpoint = str(qwen_ayar.get("endpoint") or "https://openrouter.ai/api/v1/chat/completions").strip()
-    model = str(qwen_ayar.get("model") or "qwen/qwen3-235b-a22b:free").strip()
-    try:
-        r = requests.post(
-            endpoint,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={
-                "model": model,
-                "temperature": 0.1,
-                "messages": [
-                    {"role": "system", "content": "Yalnızca geçerli JSON döndür."},
-                    {"role": "user", "content": prompt + "\n\nBELGE METNİ:\n" + (metin or "")[:20000]},
-                ],
-            },
-            timeout=45,
-        )
-        if r.status_code != 200:
-            return None, f"Qwen HTTP {r.status_code}"
-        txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        obj = _json_cikar(txt)
-        if obj:
-            return obj, f"qwen ({model})"
-        return None, "Qwen JSON çözülemedi"
-    except Exception as e:
-        return None, f"Qwen hata: {e}"
+    model = str(qwen_ayar.get("model") or OPENROUTER_VARSAYILAN_MODEL).strip()
+    son_hata = "Qwen yanıt vermedi"
+    for m in openrouter_aday_modeller(model, endpoint):
+        try:
+            r = requests.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={
+                    "model": m,
+                    "temperature": 0.1,
+                    "messages": [
+                        {"role": "system", "content": "Yalnızca geçerli JSON döndür."},
+                        {"role": "user", "content": prompt + "\n\nBELGE METNİ:\n" + (metin or "")[:20000]},
+                    ],
+                },
+                timeout=45,
+            )
+            if r.status_code != 200:
+                son_hata = f"Qwen HTTP {r.status_code}"
+                if r.status_code in OPENROUTER_YEDEK_KODLARI and "openrouter.ai" in endpoint:
+                    continue
+                return None, son_hata
+            txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            obj = _json_cikar(txt)
+            if obj:
+                kullanilan = m
+                try:
+                    kullanilan = str(r.json().get("model") or m)
+                except Exception:
+                    pass
+                return obj, f"qwen ({kullanilan})"
+            son_hata = "Qwen JSON çözülemedi"
+            if "openrouter.ai" not in endpoint:
+                return None, son_hata
+        except Exception as e:
+            son_hata = f"Qwen hata: {e}"
+    return None, son_hata
 
 
 def _capraz_fark_bul(g: Dict[str, Any], q: Dict[str, Any], alanlar: List[str]) -> Dict[str, Any]:

@@ -10,6 +10,86 @@
   const LS_GEMINI = "uyap_pwa_gemini_key_v1";
   const $ = function (s, p) { return (p || document).querySelector(s); };
   const esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); };
+
+  // ===== v7: OpenRouter ücretsiz model yönetimi (ölü model göçü + 404/429/503 yedeği) =====
+  // Not: OpenRouter'da şu an aktif "qwen/...:free" modeli yok (qwen3-235b-a22b:free 9 Ekim 2026'da kaldırıldı).
+  // Bu yüzden ücretsiz çapraz teyit için OpenRouter'ın ücretsiz yönlendiricisi ve canlı doğrulanmış ücretsiz modeller kullanılır.
+  const QWEN_VARSAYILAN_MODEL = "openrouter/free";
+  const QWEN_YEDEK_MODELLER = ["openrouter/free", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"];
+  const QWEN_OLU_MODELLER = ["qwen/qwen3-235b-a22b:free", "qwen/qwen-2.5-72b-instruct:free", "qwen/qwen3-235b-a22b"];
+  function qwenOpenRouterMi(qa) {
+    const sag = String((qa && qa.saglayici) || "").toLowerCase();
+    const ep = String((qa && qa.endpoint) || "");
+    if (sag === "dashscope" || /dashscope/i.test(ep)) return false;
+    return sag === "openrouter" || /openrouter\.ai/i.test(ep) || (!sag && !ep);
+  }
+  function qwenModelGocur(qa) {
+    qa = qa || {};
+    const m = String(qa.model || "").trim();
+    if (qwenOpenRouterMi(qa) && (!m || QWEN_OLU_MODELLER.indexOf(m) >= 0)) { qa.model = QWEN_VARSAYILAN_MODEL; return { ayar: qa, degisti: true }; }
+    return { ayar: qa, degisti: false };
+  }
+  function qwenAyarGocVeKaydet() {
+    try {
+      const ham = localStorage.getItem(LS_QWEN);
+      if (!ham) return;
+      const qa = JSON.parse(ham) || {};
+      const g = qwenModelGocur(qa);
+      if (g.degisti) { localStorage.setItem(LS_QWEN, JSON.stringify(g.ayar)); }
+    } catch (e) {}
+  }
+  function qwenJsonAyikla(txt) {
+    txt = String(txt || "").trim().replace(/^\s*\x60{3}(?:json)?\s*|\s*\x60{3}\s*$/g, "").trim();
+    const jm = txt.match(/\{[\s\S]*\}/);
+    return JSON.parse(jm ? jm[0] : txt);
+  }
+  // Döner: {ok, parsed, model, status, hata}
+  async function qwenCagirYedekli(qa, messages) {
+    const g = qwenModelGocur(Object.assign({}, qa));
+    const ilk = String(g.ayar.model || QWEN_VARSAYILAN_MODEL).trim();
+    const adaylar = [ilk];
+    if (qwenOpenRouterMi(qa)) QWEN_YEDEK_MODELLER.forEach(function (m) { if (adaylar.indexOf(m) < 0) adaylar.push(m); });
+    let sonDurum = 0, sonHata = "";
+    for (let i = 0; i < adaylar.length; i++) {
+      try {
+        const qr = await fetch(qa.endpoint, {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + qa.api_key, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: adaylar[i], temperature: 0.0, messages: messages })
+        });
+        sonDurum = qr.status;
+        if (qr.ok) {
+          const qd = await qr.json();
+          try {
+            const parsed = qwenJsonAyikla(((((qd.choices || [])[0] || {}).message || {}).content || ""));
+            return { ok: true, parsed: parsed, model: (qd && qd.model) || adaylar[i], status: 200 };
+          } catch (je) { sonHata = "JSON çözülemedi"; if (!qwenOpenRouterMi(qa)) break; continue; }
+        }
+        sonHata = "HTTP " + qr.status;
+        if (!(qwenOpenRouterMi(qa) && [404, 408, 429, 500, 502, 503, 504].indexOf(qr.status) >= 0)) break;
+      } catch (ne) { sonHata = ne.message || String(ne); if (!qwenOpenRouterMi(qa)) break; }
+    }
+    return { ok: false, status: sonDurum, hata: sonHata || ("HTTP " + sonDurum) };
+  }
+  // Belge türü farklıysa doğru sekmeyi öner
+  const SEKME_ADLARI = { bono: "Bono", cek: "Çek", adi: "Adi Senet", ilam: "⚖️ İlam", kira: "🏠 Kira & Tahliye", nafaka: "👨‍👩‍👧 Nafaka / ADM", genel: "📄 Genel Haciz (7)" };
+  function belgeTuruSekmeOnerisi(metin, mevcutSekme) {
+    const t = String(metin || "").toLocaleLowerCase("tr-TR");
+    if (!t) return "";
+    const farkliBelge = /(değil|degil|olmayıp|olmayip|ait değil)|fatura|e-arşiv|e arşiv|dekont|makbuz|sözleşme|kira|tahliye taahh|nafaka|bono|senet|çek\b/.test(t);
+    if (!farkliBelge) return "";
+    let hedef = "";
+    if (/fatura|e-arşiv|e arşiv|dekont|makbuz|cari hesap/.test(t)) hedef = "genel";
+    else if (/nafaka|çocuk teslim/.test(t)) hedef = "nafaka";
+    else if (/kira sözleşme|tahliye taahh|kira kontrat/.test(t)) hedef = "kira";
+    else if (/\bbono\b/.test(t)) hedef = "bono";
+    else if (/\bçek\b/.test(t)) hedef = "cek";
+    else if (/senet/.test(t)) hedef = "adi";
+    else if (/sözleşme/.test(t)) hedef = "genel";
+    if (!hedef || hedef === mevcutSekme) return "";
+    return '<div class="uyari-kutu sari" style="margin-top:6px">💡 <strong>Bu belge ' + esc(SEKME_ADLARI[mevcutSekme] || mevcutSekme) + ' sekmesine uygun görünmüyor.</strong> Lütfen üstteki <strong>' + esc(SEKME_ADLARI[hedef]) + '</strong> sekmesine geçip belgeyi orada yükleyin.</div>';
+  }
+  qwenAyarGocVeKaydet();
   const xmlEsc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]; }); };
   const yuvarla = function (x) { return Math.round((Number(x) + Number.EPSILON) * 100) / 100; };
   const trSayi = function (x, b) { if (b === undefined) b = 2; return Number(x || 0).toLocaleString("tr-TR", { minimumFractionDigits: b, maximumFractionDigits: b }); };
@@ -216,7 +296,7 @@
     sonHesap: null, sonKes: null
   };
 
-  function loadQwenAyar() { try { return JSON.parse(localStorage.getItem(LS_QWEN) || "null") || {}; } catch (e) { return {}; } }
+  function loadQwenAyar() { try { const qa = JSON.parse(localStorage.getItem(LS_QWEN) || "null") || {}; return qwenModelGocur(qa).ayar; } catch (e) { return {}; } }
   function saveQwenAyar(o) { try { localStorage.setItem(LS_QWEN, JSON.stringify(o)); } catch (e) {} }
 
   function guncelleHesap() {
@@ -482,37 +562,26 @@
       const dvVar = st.tumKalemler.some(function (k) { return k.taraf === "davaci"; });
       const dlVar = st.tumKalemler.some(function (k) { return k.taraf === "davali"; });
       tarafSec(!dvVar && dlVar ? "davali" : "davaci");
-      durumEl.innerHTML = '<div class="uyari-kutu ok"><strong>Karar okundu!</strong> ' + esc(st.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.") + '</div>';
+      durumEl.innerHTML = '<div class="uyari-kutu ok"><strong>Karar okundu!</strong> ' + esc(st.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.") + '</div>'
+        + belgeTuruSekmeOnerisi([parsed.ozet_notlar, parsed.belge_turu, parsed.dava_turu].filter(Boolean).join(" "), "ilam");
 
       // Opsiyonel Qwen çapraz teyit (OpenRouter / DashScope)
       const qa = loadQwenAyar();
       if (qa.aktif && qa.api_key && qa.endpoint) {
         if (teyitEl) { teyitEl.style.display = "block"; teyitEl.className = "uyari-kutu bilgi"; teyitEl.textContent = "Qwen çapraz teyidi yapılıyor…"; }
         try {
-          const qr = await fetch(qa.endpoint, {
-            method: "POST",
-            headers: { "Authorization": "Bearer " + qa.api_key, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: qa.model || "qwen/qwen3-235b-a22b:free",
-              temperature: 0.0,
-              messages: [
-                { role: "system", content: ILAM_ISTEM },
-                { role: "user", content: "Aşağıdaki mahkeme kararı özetini ve kalemlerini bağımsız denetle, aynı JSON şemasıyla yanıtla:\n" + JSON.stringify(parsed) }
-              ]
-            })
-          });
-          if (qr.ok) {
-            const qd = await qr.json();
-            let qtxt = ((((qd.choices || [])[0] || {}).message || {}).content || "").trim();
-            const jm = qtxt.match(/\{[\s\S]*\}/);
-            const qParsed = JSON.parse(jm ? jm[0] : qtxt);
-            const ct = caprazKarsilastir(parsed, qParsed);
+          const sonuc = await qwenCagirYedekli(qa, [
+            { role: "system", content: ILAM_ISTEM },
+            { role: "user", content: "Aşağıdaki mahkeme kararı özetini ve kalemlerini bağımsız denetle, aynı JSON şemasıyla yanıtla:\n" + JSON.stringify(parsed) }
+          ]);
+          if (sonuc.ok) {
+            const ct = caprazKarsilastir(parsed, sonuc.parsed);
             if (teyitEl) {
               teyitEl.className = ct.durum === "mutabik" ? "uyari-kutu ok" : "uyari-kutu sari";
-              teyitEl.innerHTML = "<strong>" + esc(ct.rozet) + "</strong>" + (ct.farklar.length ? "<br>" + ct.farklar.map(esc).join("<br>") : "");
+              teyitEl.innerHTML = "<strong>" + esc(ct.rozet) + "</strong> <small>(" + esc(sonuc.model || "") + ")</small>" + (ct.farklar.length ? "<br>" + ct.farklar.map(esc).join("<br>") : "");
             }
           } else if (teyitEl) {
-            teyitEl.className = "uyari-kutu sari"; teyitEl.textContent = "⚠️ Qwen çapraz teyidi yapılamadı (HTTP " + qr.status + ")";
+            teyitEl.className = "uyari-kutu sari"; teyitEl.textContent = "⚠️ Qwen çapraz teyidi yapılamadı (" + (sonuc.hata || ("HTTP " + sonuc.status)) + "; ücretsiz yedek modeller de denendi)";
           }
         } catch (qe) {
           if (teyitEl) { teyitEl.className = "uyari-kutu sari"; teyitEl.textContent = "⚠️ Qwen çapraz teyidi yapılamadı: " + qe.message; }
@@ -686,11 +755,11 @@
       if ($("#ay_qwen_aktif")) $("#ay_qwen_aktif").checked = !!qa.aktif;
       if ($("#ay_qwen_saglayici")) $("#ay_qwen_saglayici").value = qa.saglayici || "openrouter";
       if ($("#ay_qwen_endpoint")) $("#ay_qwen_endpoint").value = qa.endpoint || "https://openrouter.ai/api/v1/chat/completions";
-      if ($("#ay_qwen_model")) $("#ay_qwen_model").value = qa.model || "qwen/qwen3-235b-a22b:free";
+      if ($("#ay_qwen_model")) $("#ay_qwen_model").value = qa.model || QWEN_VARSAYILAN_MODEL;
       if ($("#ay_qwen_key")) $("#ay_qwen_key").value = qa.api_key || "";
     });
     if (qSag) qSag.addEventListener("change", function () {
-      if (qSag.value === "openrouter") { $("#ay_qwen_endpoint").value = "https://openrouter.ai/api/v1/chat/completions"; $("#ay_qwen_model").value = "qwen/qwen3-235b-a22b:free"; }
+      if (qSag.value === "openrouter") { $("#ay_qwen_endpoint").value = "https://openrouter.ai/api/v1/chat/completions"; $("#ay_qwen_model").value = QWEN_VARSAYILAN_MODEL; }
       else if (qSag.value === "dashscope") { $("#ay_qwen_endpoint").value = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"; $("#ay_qwen_model").value = "qwen-plus"; }
     });
     if (qKaydet) qKaydet.addEventListener("click", function () {
@@ -710,6 +779,9 @@
     belgeOku: belgeOku,
     xmlUret: xmlUret,
     ilamHesapla: ilamHesapla,
+    qwenCagirYedekli: qwenCagirYedekli,
+    qwenModelGocur: qwenModelGocur,
+    belgeTuruSekmeOnerisi: belgeTuruSekmeOnerisi,
     kesinlesmeKontrol: kesinlesmeKontrol
   };
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
