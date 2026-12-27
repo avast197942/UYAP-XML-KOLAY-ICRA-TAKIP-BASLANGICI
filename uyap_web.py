@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1904,32 +1904,32 @@ SAYFA = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UYAP e-İcra XML Üretici</title>
 <style>
-:root{--bg:#f7f3ec;--kart:#fffdf9;--cizgi:#e6dccb;--yazi:#2b2620;--soluk:#7a6f60;--ana:#8a4b2a;--ana2:#a85d36;
+:root{--bg:#f2f6fb;--kart:#ffffff;--cizgi:#d6e4f2;--yazi:#1f2f40;--soluk:#5d7186;--ana:#326ca6;--ana2:#28598a;
 --yesil:#1f7a4d;--yesilb:#e6f4ec;--sari:#9a6b00;--sarib:#fff4d1;--saric:#e0b040;--kirmizi:#b42318;--kirmizib:#fdecea;--kirmizic:#e58a80;}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--yazi);font-family:"Segoe UI",Arial,sans-serif;font-size:15px}
 header{display:flex;align-items:center;gap:8px;padding:9px 16px;background:#fff;border-bottom:1px solid var(--cizgi);position:sticky;top:0;z-index:20;flex-wrap:wrap}
 header h1{font-size:18px;margin:0;color:var(--ana);flex:0 0 auto;display:flex;align-items:center;gap:7px}
-.surumRozet{background:#fdf3e7;border:1px solid #d9b892;color:var(--ana);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
-.rozet{background:#f1e9dc;border:1px solid var(--cizgi);border-radius:20px;padding:4px 10px;font-size:12px;color:#4d4338}
-.rozetBtn{border-radius:20px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--cizgi);background:#f1e9dc;color:#4d4338}
+.surumRozet{background:#eaf2fb;border:1px solid #b9d2ea;color:var(--ana);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+.rozet{background:#eaf2fb;border:1px solid var(--cizgi);border-radius:20px;padding:4px 10px;font-size:12px;color:#3b5068}
+.rozetBtn{border-radius:20px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--cizgi);background:#eaf2fb;color:#3b5068}
 .rozetBtn.aktif{background:var(--yesilb);border-color:#7fbf9c;color:var(--yesil)}
 .rozetBtn.kapali{background:var(--kirmizib);border-color:var(--kirmizic);color:var(--kirmizi)}
-.ayarBtn{background:#fdf3e7;border:1.5px solid var(--ana);color:var(--ana);font-weight:600;padding:5px 10px;font-size:13px;border-radius:8px;cursor:pointer}
-.ayarBtn:hover{background:#f7e4cd}
+.ayarBtn{background:#eaf2fb;border:1.5px solid var(--ana);color:var(--ana);font-weight:600;padding:5px 10px;font-size:13px;border-radius:8px;cursor:pointer}
+.ayarBtn:hover{background:#dceaf9}
 .ustSekmeBar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding:10px 12px;background:#fff;border:1px solid var(--cizgi);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
-.ustSekmeBar button{flex:1;min-width:145px;padding:9px 11px;font-weight:600;font-size:13.5px;border:2px solid var(--cizgi);background:#fffdf9;border-radius:10px;cursor:pointer;transition:.12s;color:var(--yazi)}
-.ustSekmeBar button:hover{border-color:var(--ana2);background:#fdf7ee}
-.ustSekmeBar button.aktif{border-color:var(--ana);background:#fdf3e7;color:var(--ana);box-shadow:0 0 0 1px rgba(138,75,42,.15)}
+.ustSekmeBar button{flex:1;min-width:145px;padding:9px 11px;font-weight:600;font-size:13.5px;border:2px solid var(--cizgi);background:#ffffff;border-radius:10px;cursor:pointer;transition:.12s;color:var(--yazi)}
+.ustSekmeBar button:hover{border-color:var(--ana2);background:#eef5fc}
+.ustSekmeBar button.aktif{border-color:var(--ana);background:#eaf2fb;color:var(--ana);box-shadow:0 0 0 1px rgba(50,108,166,.15)}
 .bosluk{flex:1}
 button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--cizgi);background:#fff;padding:7px 13px}
-button:hover{background:#faf5ec}
+button:hover{background:#f3f8fd}
 button.ana{background:var(--ana);color:#fff;border-color:var(--ana);font-size:17px;padding:13px 22px;font-weight:600}
 button.ana:hover{background:var(--ana2)}
 button.ana:disabled{opacity:.6;cursor:wait}
 main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
-#birak{border:3px dashed #c9b596;border-radius:16px;background:var(--kart);padding:34px;text-align:center;transition:.15s;cursor:pointer}
-#birak.uzerinde{border-color:var(--ana);background:#fdf3e7}
+#birak{border:3px dashed #b9d2ea;border-radius:16px;background:var(--kart);padding:34px;text-align:center;transition:.15s;cursor:pointer}
+#birak.uzerinde{border-color:var(--ana);background:#eaf2fb}
 #birak h2{margin:0 0 6px;font-size:22px}
 #birak p{margin:4px 0;color:var(--soluk)}
 #calisma{display:none;grid-template-columns:minmax(340px,44%) 1fr;gap:18px;margin-top:18px}
@@ -1941,8 +1941,8 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .kart h3{margin:0 0 10px;font-size:17px;color:var(--ana);display:flex;align-items:center;gap:8px}
 .izgara{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px}
 .izgara .genis{grid-column:span 3}
-.alan label{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#4d4338;margin-bottom:3px;gap:6px}
-.alan input,.alan select{width:100%;font:inherit;padding:7px 9px;border:1.5px solid #d8ccb8;border-radius:7px;background:#fff}
+.alan label{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#3b5068;margin-bottom:3px;gap:6px}
+.alan input,.alan select{width:100%;font:inherit;padding:7px 9px;border:1.5px solid #c9dcf0;border-radius:7px;background:#fff}
 .alan .neden{font-size:12px;margin-top:3px;display:none}
 .alan.kesin input,.alan.kesin select{border-color:#7fbf9c;background:#fbfffc}
 .alan.supheli input,.alan.supheli select{border-color:var(--saric);background:var(--sarib)}
@@ -1965,40 +1965,40 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .vekiller{display:flex;gap:8px;flex-wrap:wrap}
 .vekiller label{border:1.5px solid var(--cizgi);border-radius:8px;padding:7px 12px;cursor:pointer;background:#fff}
 .vekiller input{margin-right:6px}
-.vekiller label.secili{border-color:var(--ana);background:#fdf3e7;font-weight:600}
+.vekiller label.secili{border-color:var(--ana);background:#eaf2fb;font-weight:600}
 .borcluKart{border:1px solid var(--cizgi);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
 .borcluKart .bas{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}
 .kucuk{font-size:12px;color:var(--soluk)}
 #sonuc{display:none;margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--yesilb);border:1px solid #7fbf9c}
 #sonuc.hata{background:var(--kirmizib);border-color:var(--kirmizic)}
 #yukleniyor{display:none;position:fixed;inset:0;background:rgba(255,255,255,.7);z-index:50;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:20px}
-.donen{width:54px;height:54px;border:6px solid #e6dccb;border-top-color:var(--ana);border-radius:50%;animation:d 1s linear infinite}
+.donen{width:54px;height:54px;border:6px solid #d6e4f2;border-top-color:var(--ana);border-radius:50%;animation:d 1s linear infinite}
 @keyframes d{to{transform:rotate(360deg)}}
 #digerVekil{display:none;margin-top:10px}
 .ipucu{font-size:12px;color:var(--soluk);margin-top:4px}
 .ibanKutu{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--cizgi)}
 .ibanSatir{display:flex;gap:6px;align-items:center}
-.ibanSatir select{flex:1;font:inherit;padding:7px 9px;border:1.5px solid #d8ccb8;border-radius:7px;background:#fff}
+.ibanSatir select{flex:1;font:inherit;padding:7px 9px;border:1.5px solid #c9dcf0;border-radius:7px;background:#fff}
 #ibanGiris{font-family:Consolas,"Courier New",monospace;letter-spacing:.5px}
 .mersisUnvanUyari{display:none;margin-top:5px;padding:6px 8px;border:1px solid var(--saric);background:var(--sarib);color:var(--sari);border-radius:6px;font-size:12.5px;font-weight:600}
 .mersisUnvanUyari button{margin-top:5px;font-size:12px;padding:3px 8px}
-.toplamOzet{margin-top:10px;padding:8px 10px;border:1px solid #d8ccb8;border-radius:8px;background:#fbf8f2;font-size:13px}
+.toplamOzet{margin-top:10px;padding:8px 10px;border:1px solid #c9dcf0;border-radius:8px;background:#f5f9fd;font-size:13px}
 .bonoKart{border:1px solid var(--cizgi);border-radius:10px;padding:10px 12px;margin-top:10px;background:#fff}
 .bonoKart .bas{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}
 .evrakSekme{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
 .evrakSekme button{flex:1;min-width:160px;padding:10px 14px;font-weight:600;border:2px solid var(--cizgi);background:#fff;border-radius:10px;transition:.12s}
-.evrakSekme button.aktif{border-color:var(--ana);background:#fdf3e7;color:var(--ana)}
+.evrakSekme button.aktif{border-color:var(--ana);background:#eaf2fb;color:var(--ana)}
 .cekAlan{display:none}
-.cekBankaPanel{display:none;border:1.5px solid #c9b596;border-radius:10px;background:#fffdf8;padding:10px 12px;margin:10px 0}
+.cekBankaPanel{display:none;border:1.5px solid #b9d2ea;border-radius:10px;background:#f7fbff;padding:10px 12px;margin:10px 0}
 .cekBankaPanel .secenekler{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
 .cekBankaPanel .secenekler label{border:1.5px solid var(--cizgi);border-radius:18px;padding:5px 11px;background:#fff;cursor:pointer;font-size:13px}
-.cekBankaPanel .secenekler label.secili{border-color:var(--ana);background:#fdf3e7;font-weight:600}
+.cekBankaPanel .secenekler label.secili{border-color:var(--ana);background:#eaf2fb;font-weight:600}
 .cekBankaPanel .ikili{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px;margin-top:6px}
 .cekBankaHata{display:none;color:var(--kirmizi);font-weight:600;font-size:12.5px;margin-top:5px}
 .cekBilgiKutu{display:none;background:#fff8eb;border:1px solid #e6c27a;border-radius:9px;padding:10px 12px;margin:10px 0;font-size:12.5px;color:#5a3e00;line-height:1.45}
 .cekBilgiKutu b{color:#3d2800}
 .cekCirantaUyari{display:none;background:#fdecea;border:1px solid #d98276;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:12.5px;color:#7a1a12}
-.sifatKutu{margin:4px 0 10px;padding:8px 10px;border:1px solid #d8ccb8;border-radius:8px;background:#fbf8f2;font-size:13px}
+.sifatKutu{margin:4px 0 10px;padding:8px 10px;border:1px solid #c9dcf0;border-radius:8px;background:#f5f9fd;font-size:13px}
 .sifatKutu label{margin-left:12px;cursor:pointer}
 .hamilBanner{margin-top:8px;padding:7px 9px;border:1px solid #7a9cc6;background:#f5f9ff;border-radius:6px;font-weight:600}
 .cirantaUyari{margin-top:8px;padding:7px 9px;border:1px solid var(--saric);background:var(--sarib);color:var(--sari);border-radius:6px;font-weight:600}
@@ -2014,10 +2014,10 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .ilamTarafSec button.aktif{background:var(--ana);color:#fff;border-color:var(--ana)}
 .ilamTablo{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 .ilamTablo th,.ilamTablo td{border:1px solid var(--cizgi);padding:6px;text-align:left;vertical-align:middle}
-.ilamTablo th{background:#f5efe4}
+.ilamTablo th{background:#eaf2fb}
 .ilamTablo input,.ilamTablo select{width:100%;padding:5px 6px;font-size:13px;border:1px solid var(--cizgi);border-radius:6px}
 .ilamOzetKutu{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0}
-.ilamOzetKart{background:#f8f3ea;border:1px solid var(--cizgi);border-radius:8px;padding:10px 12px}
+.ilamOzetKart{background:#f5f9fd;border:1px solid var(--cizgi);border-radius:8px;padding:10px 12px}
 .ilamOzetKart.ana{background:#e6f4ec;border-color:#1f7a4d}
 .ilamBilgiKutu{background:#f4f4f6;border:1px solid #d4d4d8;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px;color:#3f3f46}
 .ilamKarsiKutu{background:#fff8e6;border:1px solid #e0b040;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px;color:#6b4e00}
@@ -2030,7 +2030,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .ekUyariSari{background:#fff8e6;border:1px solid #d97706;border-radius:8px;padding:8px 10px;margin:6px 0;color:#78350f;font-size:13px}
 .ekUyariBilgi{background:#eef6ff;border:1px solid #2563eb;border-radius:8px;padding:8px 10px;margin:6px 0;color:#1e3a8a;font-size:13px}
 .secimBar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.secimBar button{padding:8px 12px;border:1px solid #c5b8a3;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px}
+.secimBar button{padding:8px 12px;border:1px solid #c5dbf0;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px}
 .secimBar button.aktif{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
 .modalArka{position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:9999;display:none;align-items:center;justify-content:center;padding:16px}
 .modalKutu{background:#fff;border-radius:14px;max-width:860px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
@@ -2042,63 +2042,74 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .onizlemeTablo th{background:#f1f5f9;font-weight:700}
 
 
-/* ===== v1.5.0: Mobil PWA teması (sıcak kahve / krem) ===== */
-:root{--bg:#f7f3ec;--kart:#fffdf9;--cizgi:#e6dccb;--ana:#8a4b2a;--ana2:#a85d36;--kahve1:#7a3b1e;--kahve2:#854423;}
-body{background:var(--bg)}
-header{background:linear-gradient(135deg,var(--kahve1) 0%,var(--kahve2) 55%,#9a5430 100%);color:#fff;border-bottom:none;padding:12px 22px;gap:10px;flex-wrap:nowrap;box-shadow:0 2px 10px rgba(60,25,8,.22)}
+/* ===== v1.6.0: Yumuşak mavi tema ===== */
+:root{--bg:#f2f6fb;--arka:#f2f6fb;--kart:#ffffff;--cizgi:#d6e4f2;--yazi:#1f2f40;--soluk:#5d7186;--ana:#326ca6;--ana2:#28598a;--anaAcik:#eaf2fb;--mavi1:#2c5d8f;--mavi2:#3d75ab;}
+body{background:var(--bg);color:var(--yazi)}
+header{background:linear-gradient(135deg,var(--mavi1) 0%,var(--mavi2) 100%);color:#fff;border-bottom:none;padding:12px 22px;gap:10px;flex-wrap:nowrap;box-shadow:0 2px 10px rgba(36,82,130,.18)}
 .baslikBlok{display:flex;flex-direction:column;gap:2px;min-width:0;flex:0 1 auto}
 header h1{color:#fff;font-size:20px;font-weight:700;letter-spacing:.1px;white-space:nowrap}
-header .altBaslik{font-size:12px;color:rgba(255,255,255,.88);white-space:nowrap}
+header .altBaslik{font-size:12px;color:rgba(255,255,255,.9);white-space:nowrap}
 .surumRozet{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.42);color:#fff;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
 header .rozet{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.38);color:#fff;backdrop-filter:blur(6px);white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}
 header .rozetBtn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.42);color:#fff;backdrop-filter:blur(6px);white-space:nowrap}
 header .rozetBtn.aktif{background:rgba(214,245,226,.92);border-color:#b8dfc8;color:#155c39}
 header .rozetBtn.kapali{background:rgba(255,236,232,.92);border-color:#f0b4ac;color:#9b1c13}
-header .ayarBtn,header .yeniBtn{background:rgba(255,255,255,.12);border:1.5px solid rgba(255,255,255,.6);color:#fff;font-weight:600;padding:7px 13px;font-size:13px;border-radius:10px;cursor:pointer;white-space:nowrap;transition:.15s}
-header .ayarBtn:hover,header .yeniBtn:hover{background:rgba(255,255,255,.26)}
-.gizlilikSerit{max-width:1180px;margin:16px auto 0;background:#e6f4ec;color:#1f7a4d;border:1px solid #b8dfc8;border-radius:12px;padding:9px 14px;font-size:13px;line-height:1.45}
+header .ayarBtn,header .yeniBtn{background:rgba(255,255,255,.14);border:1.5px solid rgba(255,255,255,.6);color:#fff;font-weight:600;padding:7px 13px;font-size:13px;border-radius:10px;cursor:pointer;white-space:nowrap;transition:.15s;backdrop-filter:blur(6px)}
+header .ayarBtn:hover,header .yeniBtn:hover{background:rgba(255,255,255,.28)}
+.gizlilikSerit{max-width:1180px;margin:16px auto 0;background:#eaf6f4;color:#1b5e54;border:1px solid #b8e2dc;border-radius:12px;padding:9px 14px;font-size:13px;line-height:1.45}
 main{max-width:1224px;padding:14px 22px 60px}
-.sekmeKart{background:var(--kart);border:1px solid var(--cizgi);border-radius:16px;padding:14px 16px 16px;margin-bottom:16px;box-shadow:0 2px 8px rgba(90,55,25,.06)}
-.sekmeKartBaslik{margin:0 0 10px;font-size:15px;color:var(--ana);font-weight:700}
+.sekmeKart{background:var(--kart);border:1px solid var(--cizgi);border-radius:16px;padding:14px 16px 16px;margin-bottom:16px;box-shadow:0 2px 8px rgba(36,82,130,.07)}
+.sekmeKartBaslik{margin:0 0 10px;font-size:15px;color:#224b75;font-weight:700}
 .ustSekmeBar{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:0;padding:0;background:transparent;border:none;border-radius:0;box-shadow:none}
-.ustSekmeBar button{flex:none;min-width:0;min-height:46px;padding:10px 6px;font-weight:600;font-size:14px;border:1.5px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:11px;cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s,background .12s;white-space:nowrap}
-.ustSekmeBar button:hover{border-color:var(--ana2);background:#fdf7ee;transform:translateY(-1px);box-shadow:0 3px 8px rgba(122,59,30,.12)}
-.ustSekmeBar button.aktif,.ustSekmeBar button.aktif:hover{background:var(--ana);color:#fff;border-color:var(--ana);box-shadow:0 3px 10px rgba(122,59,30,.25);transform:none}
-#birak{border:2.5px dashed var(--ana2);border-radius:16px;background:#fdf8f0;padding:38px 28px 30px;text-align:center;box-shadow:0 2px 8px rgba(90,55,25,.05)}
-#birak.uzerinde{border-color:var(--kahve1);background:#fbeedd}
+.ustSekmeBar button{flex:none;min-width:0;min-height:46px;padding:10px 6px;font-weight:600;font-size:14px;border:1.5px solid #d0e0f0;background:#fff;color:var(--yazi);border-radius:11px;cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s,background .12s;white-space:nowrap}
+.ustSekmeBar button:hover{border-color:#8fb7de;background:#eef5fc;transform:translateY(-1px);box-shadow:0 3px 8px rgba(36,82,130,.10)}
+.ustSekmeBar button.aktif,.ustSekmeBar button.aktif:hover{background:#326ca6;color:#fff;border-color:#326ca6;box-shadow:0 3px 10px rgba(50,108,166,.25);transform:none}
+#birak{border:2.5px dashed #8fb7de;border-radius:16px;background:#f7fbff;padding:38px 28px 30px;text-align:center;box-shadow:0 2px 8px rgba(36,82,130,.07)}
+#birak.uzerinde{border-color:#326ca6;background:#edf5fe}
 #birak .birakIkon{font-size:40px;line-height:1;margin-bottom:10px}
-#birak h2{margin:0 0 4px;font-size:22px;color:var(--ana);font-weight:700}
-#birak .birakAlt{color:#5b4a3a;font-size:14px;font-weight:600;margin-bottom:6px}
+#birak h2{margin:0 0 4px;font-size:22px;color:#224b75;font-weight:700}
+#birak .birakAlt{color:#3b5878;font-size:14px;font-weight:600;margin-bottom:6px}
 #birak p{margin:4px 0;color:var(--soluk);font-size:13.5px}
-#birak .elleBaslik{margin-top:18px;padding-top:14px;border-top:1px dashed var(--cizgi);font-size:13px;color:var(--soluk);font-weight:600}
-#birak .elleBtnler button{background:#efe7da;border:1px solid #e0d3bf;color:#3d3228;border-radius:10px;padding:8px 14px;font-weight:600;font-size:13.5px;transition:.12s}
-#birak .elleBtnler button:hover{background:#e6d9c5;border-color:var(--ana2);color:var(--ana)}
-.kart{border-radius:16px;box-shadow:0 2px 8px rgba(90,55,25,.05)}
+#birak .elleBaslik{margin-top:18px;padding-top:14px;border-top:1px dashed #c5dbf0;font-size:15px;color:#224b75;font-weight:700;letter-spacing:.2px}
+#birak .elleBtnler button{background:#eaf2fb;border:1px solid #c5dbf0;color:#1f4973;border-radius:10px;padding:8px 14px;font-weight:600;font-size:13.5px;transition:.12s}
+#birak .elleBtnler button:hover{background:#dceaf9;border-color:#8fb7de;color:#1a3f66}
+.kart,#sol{background:var(--kart);border-color:var(--cizgi)}
+.kart{border-radius:16px;box-shadow:0 2px 8px rgba(36,82,130,.07)}
 #sol{border-radius:16px}
-button{border-radius:10px;background:#fffdf9}
-button:hover{background:#f6efe3}
+button{border-radius:10px;background:#ffffff;border-color:#d0e0f0}
+button:hover{background:#eef5fc}
 button.ana{background:var(--ana);color:#fff;border-color:var(--ana);border-radius:11px}
 button.ana:hover{background:var(--ana2)}
 #onizlemeOnaylaBtn{background:#1f7a4d!important;border-color:#1f7a4d!important;color:#fff!important}
 #onizlemeOnaylaBtn:hover{background:#186640!important}
-.modalArka{background:rgba(43,30,20,.55)}
-.modalKutu{background:var(--kart);border:1px solid var(--cizgi);border-radius:16px;box-shadow:0 20px 50px rgba(60,30,10,.35)}
-.modalBaslik{border-bottom:2px solid var(--cizgi)}
-.modalBaslik h3{color:var(--ana)!important}
-.onizlemeBolum{border:1px solid var(--cizgi);border-radius:12px;background:#faf7f1}
-.onizlemeBolum h4{color:var(--ana)}
-.onizlemeTablo th{background:#f5efe4}
+.alan label{color:#3b5068}
+.alan input,.alan select,.ibanSatir select,.modalKutu input,.modalKutu select{border-color:#c9dcf0}
+.alan input:focus,.alan select:focus,.modalKutu input:focus,.modalKutu select:focus,.modalKutu textarea:focus{outline:none;border-color:#326ca6;box-shadow:0 0 0 3px rgba(50,108,166,.18)}
+.vekiller label.secili,.evrakSekme button.aktif,.cekBankaPanel .secenekler label.secili{border-color:var(--ana);background:#eaf2fb;color:#1f4973}
+.evrakSekme button{border-color:#d0e0f0}
+.cekBankaPanel{border-color:#c5dbf0;background:#f7fbff}
+.toplamOzet,.sifatKutu{border-color:#d6e4f2;background:#f5f9fd}
+.ilamTablo th{background:#eaf2fb;color:#1f4973}
+.ilamOzetKart{background:#f5f9fd}
+.secimBar button{border-color:#c5dbf0}
+.donen{border-color:#d6e4f2;border-top-color:var(--ana)}
+.modalArka{background:rgba(24,48,76,.5)}
+.modalKutu{background:#ffffff;border:1px solid var(--cizgi);border-radius:16px;box-shadow:0 20px 50px rgba(24,48,76,.3)}
+.modalBaslik{border-bottom:2px solid #d6e4f2;background:linear-gradient(135deg,#eaf2fb 0%,#f7fbff 100%);margin:-20px -20px 14px;padding:14px 20px 12px;border-radius:16px 16px 0 0}
+.modalBaslik h3{color:#224b75!important}
+.onizlemeBolum{border:1px solid var(--cizgi);border-radius:12px;background:#f7fbff}
+.onizlemeBolum h4{color:#224b75}
+.onizlemeTablo th{background:#eaf2fb;color:#1f4973}
 .onizlemeTablo th,.onizlemeTablo td{border-bottom:1px solid var(--cizgi)}
 .modalKutu input,.modalKutu select{border-radius:9px}
 @media (max-width:1100px){header{flex-wrap:wrap}.ustSekmeBar{grid-template-columns:repeat(4,1fr)}}
-
 </style>
 </head>
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.5.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.5.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.6.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.6.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2128,10 +2139,11 @@ button.ana:hover{background:var(--ana2)}
     <div class="birakAlt">Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura</div>
     <p>veya tıklayıp dosya seçin (PDF, JPG, PNG, WEBP). İsterseniz yukarıdaki 7 takip türünden birine tıklayıp belgesiz olarak doğrudan forma geçebilirsiniz.</p>
     <p>Okunabilen alanlar otomatik dolar. En ufak tereddütte sistem tahmin yapmaz, sizi uyarır.</p>
-    <div class="elleBaslik">veya belgesiz, elle giriş yapın:</div>
+    <div class="elleBaslik">Manuel Giriş</div>
     <p class="elleBtnler" style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-      <button type="button" onclick="event.stopPropagation();belgesizBasla('bono')">📄 Elle Bono</button>
-      <button type="button" onclick="event.stopPropagation();belgesizBasla('cek')">🏦 Elle Çek</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('bono')">📄 Bono</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('cek')">🏦 Çek</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('adi')">📝 Adi Senet</button>
       <button type="button" onclick="event.stopPropagation();belgesizBasla('ilam')">⚖️ İlam (Mahkeme Kararı)</button>
       <button type="button" onclick="event.stopPropagation();belgesizBasla('kira')">🏠 Kira &amp; Tahliye</button>
       <button type="button" onclick="event.stopPropagation();belgesizBasla('nafaka')">👨‍👩‍👧 Nafaka / ADM</button>
@@ -2177,7 +2189,7 @@ button.ana:hover{background:var(--ana2)}
         </h3>
         <div class="kucuk" id="ilamOkumaDurum" style="margin-bottom:8px">Mahkeme kararını (PDF/fotoğraf) yükleyin; hüküm kalemleri, faiz türleri, tarihler, karşı taraf vekilleri ve kesinleşme şartı otomatik okunur. İsterseniz elle de girebilirsiniz.</div>
         <div id="ilamTeyitKutu" style="display:none;padding:10px 12px;border-radius:8px;margin-bottom:10px;font-size:13px"></div>
-        <details style="margin-bottom:10px;background:#faf5ec;border:1px solid var(--cizgi);border-radius:8px;padding:8px 10px">
+        <details style="margin-bottom:10px;background:#f3f8fd;border:1px solid var(--cizgi);border-radius:8px;padding:8px 10px">
           <summary style="cursor:pointer;font-weight:600;font-size:13px">🤖 Opsiyonel: Qwen ile Çapraz Teyit Ayarları (Gemini + Qwen)</summary>
           <div class="izgara" style="margin-top:8px">
             <div class="alan genis"><label><input type="checkbox" id="qwenAktif" onchange="qwenAyarKaydet()" style="width:auto"> Gemini okumasına ek olarak Qwen ile bağımsız çapraz teyit yap</label></div>
@@ -2220,7 +2232,7 @@ button.ana:hover{background:var(--ana2)}
           <div class="alan genis"><label>Dava Türü</label><input id="ilam_dava_turu" placeholder="Örn: İşçilik Alacağı / Menfi Tespitten Dönüşen İstirdat" oninput="ilamHesaplaCanli()"></div>
         </div>
 
-        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:12px;padding:8px 10px;background:#faf5ec;border:1px solid var(--cizgi);border-radius:8px">
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:12px;padding:8px 10px;background:#f3f8fd;border:1px solid var(--cizgi);border-radius:8px">
           <b>Hesaplama Modu:</b>
           <label><input type="radio" name="ilamHesapMod" value="brut" checked onchange="ilamHesaplaCanli()"> Brüt üzerinden hesapla (Standart)</label>
           <label><input type="radio" name="ilamHesapMod" value="net" onchange="ilamHesaplaCanli()"> Tahmini Net üzerinden hesapla (2026 SGK/GV/DV)</label>
@@ -2283,7 +2295,7 @@ button.ana:hover{background:var(--ana2)}
           </div>
         </div>
 
-        <div id="kiraSozlesmeEkleKutu" style="display:none;background:#faf5ec;border:1px solid #d97706;border-radius:8px;padding:10px 12px;margin-bottom:10px">
+        <div id="kiraSozlesmeEkleKutu" style="display:none;background:#f3f8fd;border:1px solid #d97706;border-radius:8px;padding:10px 12px;margin-bottom:10px">
           <b>📎 Örnek 14 — Kira Sözleşmesi Eklensin mi?</b>
           <div style="margin-top:6px;display:flex;gap:14px;flex-wrap:wrap;font-size:13px">
             <label><input type="radio" name="kiraSozEkle" value="evet" checked onchange="kiraHesaplaCanli()"> <b>Evet</b> — Kira sözleşmesini de ekle ve talep metninde belirt</label>
@@ -2622,7 +2634,7 @@ button.ana:hover{background:var(--ana2)}
       <div class="kucuk" style="margin-bottom:8px">Anahtarınız yalnızca bu bilgisayarda yerel ayar dosyasında saklanır, internete veya GitHub'a gönderilmez. Ücretsiz anahtar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></div>
       <div id="ayarGeminiDurum" class="kucuk" style="margin-bottom:6px;font-weight:600"></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <input type="password" id="ayarGeminiKey" placeholder="AIza... (mevcut anahtarı korumak için boş bırakın)" style="flex:1;min-width:240px;padding:8px 10px;border:1.5px solid #d8ccb8;border-radius:7px;font:inherit">
+        <input type="password" id="ayarGeminiKey" placeholder="AIza... (mevcut anahtarı korumak için boş bırakın)" style="flex:1;min-width:240px;padding:8px 10px;border:1.5px solid #c9dcf0;border-radius:7px;font:inherit">
         <button type="button" onclick="const e=$('#ayarGeminiKey');e.type=e.type==='password'?'text':'password'">👁 Göster</button>
         <label style="font-size:12.5px;cursor:pointer"><input type="checkbox" id="ayarGeminiTemizle" style="width:auto"> Anahtarı sil</label>
       </div>
@@ -4010,7 +4022,7 @@ function ilamKalemSil(i){
 function ilamKalemCiz(){
   const tb = $("#ilamKalemGovde"); if(!tb) return;
   if(!ilamDurum.kalemler.length){
-    tb.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#7a6f60;padding:12px">Henüz kalem yok — yukarıdan karar PDF yükleyin veya "+ Alacak Kalemi Ekle" butonuna tıklayın.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#5d7186;padding:12px">Henüz kalem yok — yukarıdan karar PDF yükleyin veya "+ Alacak Kalemi Ekle" butonuna tıklayın.</td></tr>';
     return;
   }
   const hKalem = (ilamDurum.sonHesap && ilamDurum.sonHesap.kalemler) || [];
