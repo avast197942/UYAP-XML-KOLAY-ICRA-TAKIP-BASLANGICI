@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.11.0"
+APP_VERSION = "1.12.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2251,6 +2251,14 @@ button.ana:hover{background:var(--ana2)}
 .kuyrukSil{border:none;background:#fdecea;color:#b42318;width:24px;height:24px;border-radius:50%;font-weight:800;cursor:pointer;flex-shrink:0;font-size:12px}
 .kuyrukOkuBtn{width:100%;padding:11px 16px;border:none;border-radius:10px;background:linear-gradient(135deg,#326ca6 0%,#28598a 100%);color:#fff;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(40,89,138,.2)}
 .kuyrukOkuBtn:hover{filter:brightness(1.06)}
+.sekmeYukleKutu{border:2px dashed #8fb7de;border-radius:12px;padding:10px 12px;background:#f7fbff;margin:4px 0 10px;transition:background .15s,border-color .15s}
+.sekmeYukleKutu.uzerinde{border-color:#1f6fb2;background:#e3effb;box-shadow:0 0 0 3px rgba(31,111,178,.18)}
+.sekmeYukleBaslik{font-size:13.5px;font-weight:700;color:#224b75;text-align:center}
+.sekmeYukleIpucu{font-size:12px;color:#3b5878;text-align:center;margin-top:2px}
+.sekmeYukleKutu .yukleAksiyonSatir{margin:8px 0 4px}
+.sekmeYukleKutu .yukleAksiyonBtn{padding:8px 13px;font-size:13.5px}
+.sekmeKuyrukPanel{margin:8px 0 2px;max-width:none}
+
 .vekaletUstKart{background:linear-gradient(180deg,#ffffff 0%,#f7fbff 100%);border:1.5px solid #b8d3ec;border-radius:14px;padding:12px 16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(40,89,138,.06)}
 .vekaletUstKart>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px;font-weight:700;color:#1f4973}
 .vekaletUstKart>summary::-webkit-details-marker{display:none}
@@ -2268,8 +2276,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.11.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.11.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.12.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.12.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2387,9 +2395,27 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="ilamAlani" style="display:none">
         <h3>⚖️ 2. İlam (Mahkeme Kararı) Bilgileri &amp; Kalem Hesabı
           <span class="bosluk"></span>
-          <input type="file" id="ilamDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) ilamDosyaYukle(ok);})(this)">
-          <button type="button" class="ana" style="font-size:14px;padding:8px 14px" onclick="$('#ilamDosya').click()">📄 Karar PDF / Fotoğraf Yükle (Gemini)</button>
         </h3>
+          <div class="sekmeYukleKutu" id="ilamYukleKutu" data-sekme="ilam">
+            <div class="sekmeYukleBaslik">📥 Karar PDF / Fotoğraf — Çoklu Yükleme (25 sayfaya kadar)</div>
+            <div class="sekmeYukleIpucu">Birden fazla fotoğraf ve PDF'yi birlikte seçin veya bu kutuya toplu sürükleyip bırakın; dosyalar listeye eklenir, sonra birlikte okunur.</div>
+            <div class="yukleAksiyonSatir">
+              <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('ilam')">📷 Kamera ile Çek</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('ilamFoto').click()">🖼️ Fotoğraf Ekle</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('ilamPdf').click()">📄 PDF Ekle</button>
+            </div>
+            <input type="file" id="ilamDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+            <input type="file" id="ilamFoto" accept="image/*" multiple style="display:none">
+            <input type="file" id="ilamPdf" accept="application/pdf,.pdf" multiple style="display:none">
+            <div class="kuyrukPanel sekmeKuyrukPanel" id="ilamKuyrukPanel" style="display:none">
+              <div class="kuyrukUst">
+                <span id="ilamKuyrukSayi">Eklenen Belgeler (0)</span>
+                <button type="button" class="kuyrukTemizleBtn" onclick="kuyrukTemizleMasa('ilam')">Listeyi Temizle</button>
+              </div>
+              <div class="kuyrukGrid" id="ilamKuyrukGrid"></div>
+              <button type="button" class="kuyrukOkuBtn" id="ilamKuyrukOkuBtn" onclick="sekmeKuyruguOku('ilam')">🔍 Eklenen Belgeleri Oku (0 dosya)</button>
+            </div>
+          </div>
         <div class="kucuk" id="ilamOkumaDurum" style="margin-bottom:8px">Mahkeme kararını (PDF/fotoğraf) yükleyin; hüküm kalemleri, faiz türleri, tarihler, karşı taraf vekilleri ve kesinleşme şartı otomatik okunur. İsterseniz elle de girebilirsiniz.</div>
         <div id="ilamTeyitKutu" style="display:none;padding:10px 12px;border-radius:8px;margin-bottom:10px;font-size:13px"></div>
         <details style="margin-bottom:10px;background:#f3f8fd;border:1px solid var(--cizgi);border-radius:8px;padding:8px 10px">
@@ -2482,9 +2508,27 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="kiraAlani" style="display:none">
         <h3>🏠 2. Kira &amp; Tahliye (Örnek 7 / 13 / 14)
           <span class="bosluk"></span>
-          <input type="file" id="kiraDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) kiraDosyaYukle(ok);})(this)">
-          <button type="button" class="ana" style="font-size:13px;padding:7px 12px" onclick="$('#kiraDosya').click()">📄 Sözleşme / Taahhüt Yükle (Gemini + Qwen)</button>
         </h3>
+          <div class="sekmeYukleKutu" id="kiraYukleKutu" data-sekme="kira">
+            <div class="sekmeYukleBaslik">📥 Sözleşme / Taahhüt — Çoklu Yükleme (25 sayfaya kadar)</div>
+            <div class="sekmeYukleIpucu">Birden fazla fotoğraf ve PDF'yi birlikte seçin veya bu kutuya toplu sürükleyip bırakın; dosyalar listeye eklenir, sonra birlikte okunur.</div>
+            <div class="yukleAksiyonSatir">
+              <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('kira')">📷 Kamera ile Çek</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('kiraFoto').click()">🖼️ Fotoğraf Ekle</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('kiraPdf').click()">📄 PDF Ekle</button>
+            </div>
+            <input type="file" id="kiraDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+            <input type="file" id="kiraFoto" accept="image/*" multiple style="display:none">
+            <input type="file" id="kiraPdf" accept="application/pdf,.pdf" multiple style="display:none">
+            <div class="kuyrukPanel sekmeKuyrukPanel" id="kiraKuyrukPanel" style="display:none">
+              <div class="kuyrukUst">
+                <span id="kiraKuyrukSayi">Eklenen Belgeler (0)</span>
+                <button type="button" class="kuyrukTemizleBtn" onclick="kuyrukTemizleMasa('kira')">Listeyi Temizle</button>
+              </div>
+              <div class="kuyrukGrid" id="kiraKuyrukGrid"></div>
+              <button type="button" class="kuyrukOkuBtn" id="kiraKuyrukOkuBtn" onclick="sekmeKuyruguOku('kira')">🔍 Eklenen Belgeleri Oku (0 dosya)</button>
+            </div>
+          </div>
         <div class="kucuk" id="kiraOkumaDurum" style="margin-bottom:8px">Kira sözleşmesi veya yazılı tahliye taahhüdünü yükleyin; sistem otomatik algılar, okunamayan alanları ASLA tahmin etmez ve size sorar.</div>
         <div id="kiraTeyitKutu" style="display:none;padding:9px 12px;border-radius:8px;margin-bottom:8px;font-size:13px"></div>
         <div id="kiraEksikKutu" class="eksikKutu" style="display:none"></div>
@@ -2560,9 +2604,27 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="nafakaAlani" style="display:none">
         <h3>👨‍👩‍👧 2. Nafaka &amp; Çocuk Teslimi (ADM)
           <span class="bosluk"></span>
-          <input type="file" id="nafakaDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) nafakaDosyaYukle(ok);})(this)">
-          <button type="button" class="ana" style="font-size:13px;padding:7px 12px" onclick="$('#nafakaDosya').click()">📄 Karar / Ara Karar Yükle (Gemini + Qwen)</button>
         </h3>
+          <div class="sekmeYukleKutu" id="nafakaYukleKutu" data-sekme="nafaka">
+            <div class="sekmeYukleBaslik">📥 Karar / Ara Karar — Çoklu Yükleme (25 sayfaya kadar)</div>
+            <div class="sekmeYukleIpucu">Birden fazla fotoğraf ve PDF'yi birlikte seçin veya bu kutuya toplu sürükleyip bırakın; dosyalar listeye eklenir, sonra birlikte okunur.</div>
+            <div class="yukleAksiyonSatir">
+              <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('nafaka')">📷 Kamera ile Çek</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('nafakaFoto').click()">🖼️ Fotoğraf Ekle</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('nafakaPdf').click()">📄 PDF Ekle</button>
+            </div>
+            <input type="file" id="nafakaDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+            <input type="file" id="nafakaFoto" accept="image/*" multiple style="display:none">
+            <input type="file" id="nafakaPdf" accept="application/pdf,.pdf" multiple style="display:none">
+            <div class="kuyrukPanel sekmeKuyrukPanel" id="nafakaKuyrukPanel" style="display:none">
+              <div class="kuyrukUst">
+                <span id="nafakaKuyrukSayi">Eklenen Belgeler (0)</span>
+                <button type="button" class="kuyrukTemizleBtn" onclick="kuyrukTemizleMasa('nafaka')">Listeyi Temizle</button>
+              </div>
+              <div class="kuyrukGrid" id="nafakaKuyrukGrid"></div>
+              <button type="button" class="kuyrukOkuBtn" id="nafakaKuyrukOkuBtn" onclick="sekmeKuyruguOku('nafaka')">🔍 Eklenen Belgeleri Oku (0 dosya)</button>
+            </div>
+          </div>
         <div class="kucuk" id="nafakaOkumaDurum" style="margin-bottom:8px">Mahkeme ilamı veya ara kararı yükleyin; sistem takip yolunu önerir, tereddütte ASLA yorum yapmaz ve size sorar.</div>
         <div id="nafakaTeyitKutu" style="display:none;padding:9px 12px;border-radius:8px;margin-bottom:8px;font-size:13px"></div>
         <div id="nafakaEksikKutu" class="eksikKutu" style="display:none"></div>
@@ -2645,9 +2707,27 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="genelAlani" style="display:none">
         <h3>📄 2. Genel Haciz — İlamsız Takip (Örnek 7 · Kod 1407)
           <span class="bosluk"></span>
-          <input type="file" id="genelDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) genelDosyaYukle(ok);})(this)">
-          <button type="button" class="ana" style="font-size:13px;padding:7px 12px" onclick="$('#genelDosya').click()">📄 Sözleşme / Fatura / Dekont Yükle (Gemini + Qwen)</button>
         </h3>
+          <div class="sekmeYukleKutu" id="genelYukleKutu" data-sekme="genel">
+            <div class="sekmeYukleBaslik">📥 Sözleşme / Fatura / Dekont — Çoklu Yükleme (25 sayfaya kadar)</div>
+            <div class="sekmeYukleIpucu">Birden fazla fotoğraf ve PDF'yi birlikte seçin veya bu kutuya toplu sürükleyip bırakın; dosyalar listeye eklenir, sonra birlikte okunur.</div>
+            <div class="yukleAksiyonSatir">
+              <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('genel')">📷 Kamera ile Çek</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('genelFoto').click()">🖼️ Fotoğraf Ekle</button>
+              <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('genelPdf').click()">📄 PDF Ekle</button>
+            </div>
+            <input type="file" id="genelDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+            <input type="file" id="genelFoto" accept="image/*" multiple style="display:none">
+            <input type="file" id="genelPdf" accept="application/pdf,.pdf" multiple style="display:none">
+            <div class="kuyrukPanel sekmeKuyrukPanel" id="genelKuyrukPanel" style="display:none">
+              <div class="kuyrukUst">
+                <span id="genelKuyrukSayi">Eklenen Belgeler (0)</span>
+                <button type="button" class="kuyrukTemizleBtn" onclick="kuyrukTemizleMasa('genel')">Listeyi Temizle</button>
+              </div>
+              <div class="kuyrukGrid" id="genelKuyrukGrid"></div>
+              <button type="button" class="kuyrukOkuBtn" id="genelKuyrukOkuBtn" onclick="sekmeKuyruguOku('genel')">🔍 Eklenen Belgeleri Oku (0 dosya)</button>
+            </div>
+          </div>
         <div class="kucuk" id="genelOkumaDurum" style="margin-bottom:8px">Sözleşme, fatura, makbuz, banka dekontu veya cari hesap özeti yükleyin; Gemini + Qwen en uygun takip yolunu önerir, okunamayanları size sorar.</div>
         <div id="genelTeyitKutu" style="display:none;padding:9px 12px;border-radius:8px;margin-bottom:8px;font-size:13px"></div>
         <div id="genelOneriKutu" style="display:none" class="ekUyariBilgi"></div>
@@ -2760,7 +2840,7 @@ button.ana:hover{background:var(--ana2)}
           <summary><b>Vekaletname (İsteğe Bağlı — Alacaklı TC/VKN ve Adresini Otomatik Al)</b></summary>
           <div class="kucuk" style="margin:6px 0">Vekaletname var ise yüklemek isterseniz: alacaklının vekaletnamesini buraya PDF veya fotoğraf olarak yükleyebilirsiniz; vekil edenin (alacaklının) TC/VKN ve adres bilgileri otomatik doldurulur. Okunamayan alanlar kırmızı işaretlenir, elle doldurabilirsiniz.</div>
           <div class="vekaletSatir">
-            <input type="file" id="vekaletDosya" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*">
+            <input type="file" id="vekaletDosya" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*" multiple>
             <button type="button" id="vekaletBtn" onclick="vekaletnameYukle()">Vekaletnameyi Oku</button>
           </div>
           <div id="vekaletDurum" class="ipucu" style="margin-top:6px"></div>
@@ -2979,6 +3059,9 @@ async function vekilKaydet(){
 
 const birak=$("#birak"), dosya=$("#dosya");
 const anaKuyruk=[], ustVekKuyruk=[];
+// v1.12.0: İlam / Kira / Nafaka / Genel Haciz kartlarının kendi çoklu dosya listeleri
+const sekmeKuyruklari = {ilam:[], kira:[], nafaka:[], genel:[]};
+function kuyrukBulMasa(hedef){ if(hedef==="vekalet") return ustVekKuyruk; if(sekmeKuyruklari[hedef]) return sekmeKuyruklari[hedef]; return anaKuyruk; }
 let sonVekaletnameMuvekkil=null, aktifKameraHedef="ana", kameraStream=null;
 
 
@@ -3089,11 +3172,12 @@ async function dosyalarJsonGovde(files){
 }
 
 function kuyrukCizMasa(hedef){
-  const k = hedef==="vekalet" ? ustVekKuyruk : anaKuyruk;
-  const panel = $(hedef==="vekalet" ? "#ustVekKuyrukPanel" : "#anaKuyrukPanel");
-  const grid = $(hedef==="vekalet" ? "#ustVekKuyrukGrid" : "#anaKuyrukGrid");
-  const sayi = $(hedef==="vekalet" ? "#ustVekKuyrukSayi" : "#anaKuyrukSayi");
-  const btn = $(hedef==="vekalet" ? "#ustVekOkuBtn" : "#anaKuyrukOkuBtn");
+  const k = kuyrukBulMasa(hedef);
+  const sekme = !!sekmeKuyruklari[hedef];
+  const panel = $(sekme ? "#"+hedef+"KuyrukPanel" : (hedef==="vekalet" ? "#ustVekKuyrukPanel" : "#anaKuyrukPanel"));
+  const grid = $(sekme ? "#"+hedef+"KuyrukGrid" : (hedef==="vekalet" ? "#ustVekKuyrukGrid" : "#anaKuyrukGrid"));
+  const sayi = $(sekme ? "#"+hedef+"KuyrukSayi" : (hedef==="vekalet" ? "#ustVekKuyrukSayi" : "#anaKuyrukSayi"));
+  const btn = $(sekme ? "#"+hedef+"KuyrukOkuBtn" : (hedef==="vekalet" ? "#ustVekOkuBtn" : "#anaKuyrukOkuBtn"));
   if(!panel || !grid) return;
   if(!k.length){ panel.style.display="none"; grid.innerHTML=""; return; }
   panel.style.display="block";
@@ -3116,7 +3200,7 @@ function kuyrukCizMasa(hedef){
 }
 
 function kuyrugaEkleMasa(hedef, fileList){
-  const k = hedef==="vekalet" ? ustVekKuyruk : anaKuyruk;
+  const k = kuyrukBulMasa(hedef);
   for(const f of Array.from(fileList||[])){
     if(!f) continue;
     if(k.length >= MAX_DOSYA_TOPLU){ alert("Listeye en fazla " + MAX_DOSYA_TOPLU + " dosya/sayfa eklenebilir."); break; }
@@ -3129,7 +3213,7 @@ function kuyrugaEkleMasa(hedef, fileList){
 }
 
 function kuyrukTemizleMasa(hedef){
-  const k = hedef==="vekalet" ? ustVekKuyruk : anaKuyruk;
+  const k = kuyrukBulMasa(hedef);
   k.forEach(o=>{ if(o.url){ try{URL.revokeObjectURL(o.url);}catch(e){} } });
   k.length=0;
   kuyrukCizMasa(hedef);
@@ -3151,7 +3235,7 @@ async function kameraAc(hedef){
     if(hata){
       hata.style.display="block";
       hata.innerHTML = "⚠️ Kamera açılamadı (" + (e.message||"izin yok") + "). Bunun yerine bilgisayarınızdan fotoğraf seçebilirsiniz: "
-        + '<button type="button" class="yukleAksiyonBtn" style="padding:4px 10px;font-size:12.5px;margin-left:6px" onclick="kameraKapat();document.getElementById(\'' + (aktifKameraHedef==="vekalet"?"ustVekFoto":"dosyaFoto") + '\').click()">🖼️ Fotoğraf Seç</button>';
+        + '<button type="button" class="yukleAksiyonBtn" style="padding:4px 10px;font-size:12.5px;margin-left:6px" onclick="kameraKapat();document.getElementById(\'' + (aktifKameraHedef==="vekalet"?"ustVekFoto":(sekmeKuyruklari[aktifKameraHedef]?aktifKameraHedef+"Foto":"dosyaFoto")) + '\').click()">🖼️ Fotoğraf Seç</button>';
     }
   }
 }
@@ -3258,6 +3342,42 @@ document.addEventListener("dragleave", ev=>{ev.preventDefault(); birak.classList
 document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const sol=$("#sol"); if(sol) sol.classList.remove("birakUzerinde"); const fs=Array.from((ev.dataTransfer && ev.dataTransfer.files) || []); if(!fs.length) return; dosyalariBellegeAlMasa(fs).then(async k=>{ k = bosDosyalariAyiklaMasa(k); if(!k.length) return; if(!calismaAcikMiMasa()){ kuyrugaEkleMasa("ana", topluSinirlaMasa(k)); } else { const solUstu = !!(sol && ev.target && sol.contains(ev.target)); await calismaDosyalariUygulaMasa(k, solUstu); } }).catch(e=>alert("Belge okunamadı: " + e.message)); });
 ["dragenter","dragover"].forEach(e=>document.addEventListener(e, ev=>{ const sol=$("#sol"); if(sol && calismaAcikMiMasa() && ev.target && sol.contains(ev.target)) sol.classList.add("birakUzerinde"); }));
 document.addEventListener("dragleave", ev=>{ const sol=$("#sol"); if(sol && (!ev.relatedTarget || !sol.contains(ev.relatedTarget))) sol.classList.remove("birakUzerinde"); });
+
+// ---------- v1.12.0: İlam / Kira / Nafaka / Genel Haciz kartlarında çoklu dosya + toplu sürükle-bırak + kamera ----------
+async function sekmeGirdiSecildiMasa(tur, input){
+  const fs = Array.from(input.files || []);
+  let kopya = [];
+  try { kopya = await dosyalariBellegeAlMasa(fs); } finally { input.value = ""; }
+  if(!kopya.length) return;
+  kopya = bosDosyalariAyiklaMasa(kopya);
+  if(kopya.length) kuyrugaEkleMasa(tur, kopya);
+}
+async function sekmeKuyruguOku(tur){
+  const k = sekmeKuyruklari[tur];
+  if(!k || !k.length){ alert("Önce belge/sayfa ekleyin."); return; }
+  const files = k.map(o=>o.file);
+  calismaBelgeDosyalari = files.slice();
+  if(tur === "ilam") await ilamDosyaYukle(files);
+  else if(tur === "kira") await kiraDosyaYukle(files);
+  else if(tur === "nafaka") await nafakaDosyaYukle(files);
+  else if(tur === "genel") await genelDosyaYukle(files);
+  if(sonVekaletnameMuvekkil) vekaletnameyiFormBossaUygula(sonVekaletnameMuvekkil, true);
+  await calismaOnizlemeYenileMasa();
+}
+["ilam","kira","nafaka","genel"].forEach(tur=>{
+  [tur+"Dosya", tur+"Foto", tur+"Pdf"].forEach(id=>{ const el = document.getElementById(id); if(el) el.addEventListener("change", e=>sekmeGirdiSecildiMasa(tur, e.target)); });
+  const kutu = document.getElementById(tur+"Alani");
+  if(!kutu) return;
+  ["dragenter","dragover"].forEach(t=>kutu.addEventListener(t, ev=>{ ev.preventDefault(); ev.stopPropagation(); kutu.classList.add("uzerinde"); }));
+  kutu.addEventListener("dragleave", ev=>{ if(!ev.relatedTarget || !kutu.contains(ev.relatedTarget)) kutu.classList.remove("uzerinde"); });
+  kutu.addEventListener("drop", ev=>{
+    ev.preventDefault(); ev.stopPropagation(); kutu.classList.remove("uzerinde");
+    const fs = Array.from((ev.dataTransfer && ev.dataTransfer.files) || []);
+    if(!fs.length) return;
+    dosyalariBellegeAlMasa(fs).then(k=>{ k = bosDosyalariAyiklaMasa(k); if(k.length) kuyrugaEkleMasa(tur, k); }).catch(e=>alert("Belge eklenemedi: " + e.message));
+  });
+});
+
 if($("#sayfaEkleDosya")) $("#sayfaEkleDosya").onchange = e => calismaDosyaSecildiMasa(e.target, true);
 if($("#baskaBelgeDosya")) $("#baskaBelgeDosya").onchange = e => calismaDosyaSecildiMasa(e.target, false);
 
@@ -4205,7 +4325,7 @@ function cirantaSorusu(v){
 
 // ---------- Vekaletname (alacaklı TC/adres) ----------
 async function vekaletnameYukle(){
-  const inp=$("#vekaletDosya"); const f=inp.files && inp.files[0];
+  const inp=$("#vekaletDosya"); const vf=bosDosyalariAyiklaMasa(await dosyalariBellegeAlMasa(inp.files)); const f=vf[0];
   const d=$("#vekaletDurum");
   if(!f){ d.textContent="Önce vekaletname dosyasını seçin."; return; }
   if(!girdiBul("alacakli.ad")){ d.textContent="Önce senedi yükleyin veya elle giriş başlatın."; return; }
@@ -4213,7 +4333,7 @@ async function vekaletnameYukle(){
   $("#vekaletBtn").disabled=true;
   d.textContent="Vekaletname okunuyor…";
   try{
-    const r=await fetch("/api/vekaletname-oku",{method:"POST",headers:{"X-Dosya-Adi":encodeURIComponent(f.name),"Content-Type":"application/octet-stream"},body:f});
+    const r=await fetch("/api/vekaletname-oku",{method:"POST",headers:{"Content-Type":"application/json"},body:await dosyalarJsonGovde(vf)});
     const j=await r.json();
     if(!r.ok || !j.ok) throw new Error(j.hata||"Okuma başarısız");
     d.textContent = vekaletnameUygula(j);

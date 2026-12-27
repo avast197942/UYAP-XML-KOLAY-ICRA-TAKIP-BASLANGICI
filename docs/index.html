@@ -115,7 +115,7 @@ header .alt{font-size:11px;opacity:.9}
 <header>
   <div>
     <h1>UYAP-XML Kolay İcra Takip</h1>
-    <div class="alt">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · Mobil PWA v11</div>
+    <div class="alt">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · Mobil PWA v12</div>
   </div>
   <div class="baslik-sag">
     <button type="button" class="btn-kur" id="telefonaKurBtn" hidden>📲 Telefona Kur</button>
@@ -223,6 +223,26 @@ header .alt{font-size:11px;opacity:.9}
 
   <div class="kart" id="ilamKart" style="display:none">
     <h2>⚖️ 2. İlam (Mahkeme Kararı)</h2>
+    <div class="yukle-kutu sekme-yukle-kutu" id="m_ilam_yukleKutu" data-sekme="ilam" style="margin:6px 0 10px">
+      <div class="yukle-baslik">📥 Karar PDF / Fotoğraf — Çoklu Yükleme (25 sayfaya kadar)</div>
+      <div class="yukle-ipucu" style="font-size:12px;margin:2px 0 6px;text-align:center">Birden fazla fotoğraf ve PDF birlikte eklenebilir; dosyalar listeye eklenir, sonra birlikte okunur.</div>
+      <div class="yukle-btnler">
+        <label class="yukle-btn" for="m_ilam_kamera"><span class="ikon">📷</span><span>Kamera ile Çek</span></label>
+        <label class="yukle-btn" for="m_ilam_foto"><span class="ikon">🖼️</span><span>Fotoğraf Ekle</span></label>
+        <label class="yukle-btn" for="m_ilam_pdf"><span class="ikon">📄</span><span>PDF Ekle</span></label>
+      </div>
+      <input type="file" id="m_ilam_kamera" accept="image/*" capture="environment" class="dosya-gizli" aria-label="Kamera ile Fotoğraf Çek">
+      <input type="file" id="m_ilam_foto" accept="image/*" multiple class="dosya-gizli" aria-label="Fotoğraf Ekle">
+      <input type="file" id="m_ilam_pdf" accept="application/pdf,.pdf" multiple class="dosya-gizli" aria-label="PDF Ekle">
+      <div class="kuyruk-wrap" id="m_ilam_kuyrukWrap" style="display:none">
+        <div class="kuyruk-ust">
+          <span id="m_ilam_kuyrukSayi">Eklenen Belgeler (0)</span>
+          <button type="button" class="kuyruk-temizle" id="m_ilam_kuyrukTemizle">Listeyi Temizle</button>
+        </div>
+        <div class="kuyruk-liste" id="m_ilam_kuyrukListe"></div>
+        <button type="button" class="btn btn-ana" id="m_ilam_kuyrukOkuBtn" style="width:100%">🔍 Eklenen Belgeleri Oku (0 dosya)</button>
+      </div>
+    </div>
     <div id="m_ilam_teyit" class="uyari-kutu" style="display:none"></div>
     <div id="m_ilam_kes_uyari" class="uyari-kutu kirmizi" style="display:none;border-width:2px">
       <div id="m_ilam_kes_baslik" style="font-weight:700;font-size:15px;margin-bottom:4px"></div>
@@ -406,9 +426,9 @@ header .alt{font-size:11px;opacity:.9}
   </div>
 </div>
 <script>window.TT_ORTAM = "mobil";</script>
-<script src="./takip_talebi.js?v=11"></script>
-<script src="./app.js?v=11"></script>
-<script src="./ilam.js?v=11"></script>
-<script src="./ek_takipler.js?v=11"></script>
+<script src="./takip_talebi.js?v=12"></script>
+<script src="./app.js?v=12"></script>
+<script src="./ilam.js?v=12"></script>
+<script src="./ek_takipler.js?v=12"></script>
 </body>
 </html>

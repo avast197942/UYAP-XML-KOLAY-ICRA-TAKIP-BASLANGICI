@@ -1409,6 +1409,7 @@
     var ttBtn = $("#ttOnizleBtn"); if (ttBtn) ttBtn.addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, false, function () { xmlSonucIsle(false); }); else xmlSonucIsle(false); });
     $("#xmlPaylasBtn").addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, true, function () { xmlSonucIsle(true); }); else xmlSonucIsle(true); });
     kurulumArayuzuHazirla();
+    sekmeKutulariBaglaMobil();
     tcmbHerAcilistaKontrol();
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").then(function (reg) {
@@ -1425,6 +1426,45 @@
       }).catch(function () {});
     }
   }
+
+  // ---------- Mobil PWA v12: İlam / Kira / Nafaka / Genel Haciz kartlarında çoklu dosya + kamera + toplu sürükle-bırak ----------
+  const sekmeKuyruklariMobil = { ilam: [], kira: [], nafaka: [], genel: [] };
+  function sekmeKuyrukCizMobil(tur) {
+    kuyrukCiz(sekmeKuyruklariMobil[tur], "#m_" + tur + "_kuyrukWrap", "#m_" + tur + "_kuyrukListe", "#m_" + tur + "_kuyrukSayi", "#m_" + tur + "_kuyrukOkuBtn", "Eklenen Belgeler", "🔍 Eklenen Belgeleri Oku");
+  }
+  function sekmeKutulariBaglaMobil() {
+    ["ilam", "kira", "nafaka", "genel"].forEach(function (tur) {
+      const kutu = $("#m_" + tur + "_yukleKutu");
+      if (!kutu || kutu.dataset.bagli) return;
+      kutu.dataset.bagli = "1";
+      ["kamera", "foto", "pdf"].forEach(function (tip) {
+        const inp = $("#m_" + tur + "_" + tip);
+        if (inp) inp.addEventListener("change", function (e) {
+          const el = e.target;
+          dosyalariBellegeAlMobil(el.files).then(function (k) { el.value = ""; if (k.length) kuyrugaEkle(sekmeKuyruklariMobil[tur], k, function () { sekmeKuyrukCizMobil(tur); }); });
+        });
+      });
+      const temizle = $("#m_" + tur + "_kuyrukTemizle");
+      if (temizle) temizle.addEventListener("click", function () { kuyrukTemizle(sekmeKuyruklariMobil[tur], function () { sekmeKuyrukCizMobil(tur); }); });
+      const oku = $("#m_" + tur + "_kuyrukOkuBtn");
+      if (oku) oku.addEventListener("click", function () {
+        const k = sekmeKuyruklariMobil[tur];
+        if (!k.length) { alert("Önce belge/sayfa ekleyin."); return; }
+        const files = k.map(function (o) { return o.file; });
+        if (tur === "ilam" && root.UYAP_ILAM) root.UYAP_ILAM.belgeOku(files);
+        else if (root.UYAP_EK) root.UYAP_EK.belgeOku(tur, files);
+      });
+      ["dragenter", "dragover"].forEach(function (t) { kutu.addEventListener(t, function (ev) { ev.preventDefault(); ev.stopPropagation(); kutu.classList.add("uzerinde"); }); });
+      kutu.addEventListener("dragleave", function () { kutu.classList.remove("uzerinde"); });
+      kutu.addEventListener("drop", function (ev) {
+        ev.preventDefault(); ev.stopPropagation(); kutu.classList.remove("uzerinde");
+        const fs = Array.from((ev.dataTransfer && ev.dataTransfer.files) || []);
+        if (fs.length) dosyalariBellegeAlMobil(fs).then(function (k) { if (k.length) kuyrugaEkle(sekmeKuyruklariMobil[tur], k, function () { sekmeKuyrukCizMobil(tur); }); });
+      });
+    });
+  }
+
+  root.UYAP_BRIDGE_SEKME_KUTU = sekmeKutulariBaglaMobil;
   root.UYAP_BRIDGE = {
     getTur: function () { return state.tur; },
     formuTopla: formuTopla,
