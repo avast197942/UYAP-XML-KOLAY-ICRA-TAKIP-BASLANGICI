@@ -310,20 +310,28 @@
     });
   }
 
-  async function geminiOku(file, prompt) {
-    const key = (localStorage.getItem("uyap_gemini_key") || "").trim();
+  async function geminiOku(fileOrFiles, prompt) {
+    const key = (localStorage.getItem("uyap_pwa_gemini_key_v1") || localStorage.getItem("uyap_gemini_key") || "").trim();
     if (!key) throw new Error("Gemini API anahtarı ayarlı değil (Ayarlar / Vekil bölümünden ücretsiz anahtar girin).");
-    const b64 = await dosyaBase64(file);
-    const mime = file.type || "application/pdf";
+    const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
+    let parcalar = [];
+    if (global.UYAP_BRIDGE && global.UYAP_BRIDGE.dosyalarGeminiParcalari) {
+      parcalar = await global.UYAP_BRIDGE.dosyalarGeminiParcalari(liste);
+    } else {
+      for (let i = 0; i < liste.length; i++) {
+        const f = liste[i];
+        parcalar.push({ inline_data: { mime_type: f.type || "application/pdf", data: await dosyaBase64(f) } });
+      }
+    }
     const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(key);
     const resp = await fetch(url, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt + NO_GUESS_MOBILE }, { inline_data: { mime_type: mime, data: b64 } }] }], generationConfig: { temperature: 0.1 } })
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt + NO_GUESS_MOBILE }].concat(parcalar) }], generationConfig: { temperature: 0.1 } })
     });
     if (!resp.ok) throw new Error("Gemini HTTP " + resp.status);
     const d = await resp.json();
     const txt = (((d.candidates || [])[0] || {}).content || {}).parts ? d.candidates[0].content.parts.map(function (p) { return p.text || ""; }).join("") : "";
-    const m = txt.match(/{[sS]*}/);
+    const m = txt.match(/\{[\s\S]*\}/);
     if (!m) throw new Error("Gemini JSON çözülemedi");
     return JSON.parse(m[0]);
   }

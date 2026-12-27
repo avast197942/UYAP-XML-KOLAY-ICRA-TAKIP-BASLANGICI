@@ -505,19 +505,30 @@
       : { durum: "mutabik", rozet: "✅ Gemini ve Qwen tam mutabık", farklar: [] };
   }
 
-  async function belgeOku(file) {
+  async function belgeOku(fileOrFiles) {
+    const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
+    if (!liste.length) return;
+    const file = liste[0];
     const durumEl = $("#ocrDurum"), teyitEl = $("#m_ilam_teyit");
     const key = (localStorage.getItem(LS_GEMINI) || "").trim();
     if (!key) {
       durumEl.innerHTML = '<div class="uyari-kutu sari">Mahkeme kararını otomatik okumak için <strong>Ayarlar / Vekil</strong> bölümüne ücretsiz Gemini API anahtarınızı girin veya kalemleri aşağıya elle ekleyin.</div>';
       return;
     }
-    durumEl.innerHTML = '<div class="uyari-kutu bilgi">Mahkeme kararı Gemini ile okunuyor…</div>';
+    durumEl.innerHTML = '<div class="uyari-kutu bilgi">Mahkeme kararı Gemini ile okunuyor (' + liste.length + ' dosya)…</div>';
     if (teyitEl) teyitEl.style.display = "none";
     try {
-      const pdfMi = file.type === "application/pdf" || /.pdf$/i.test(file.name);
-      const b64 = pdfMi ? await dosyaBase64(file) : await gorselKucult(file);
-      const mime = pdfMi ? "application/pdf" : "image/jpeg";
+      let parcalar = [];
+      if (root.UYAP_BRIDGE && root.UYAP_BRIDGE.dosyalarGeminiParcalari) {
+        parcalar = await root.UYAP_BRIDGE.dosyalarGeminiParcalari(liste);
+      } else {
+        for (let k = 0; k < liste.length; k++) {
+          const f = liste[k];
+          const pdfMi = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+          const b64 = pdfMi ? await dosyaBase64(f) : await gorselKucult(f);
+          parcalar.push({ inline_data: { mime_type: pdfMi ? "application/pdf" : "image/jpeg", data: b64 } });
+        }
+      }
       const modeller = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modeller.length; i++) {
@@ -525,7 +536,7 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: ILAM_ISTEM }, { inline_data: { mime_type: mime, data: b64 } }] }],
+            contents: [{ parts: [{ text: ILAM_ISTEM }].concat(parcalar) }],
             generationConfig: { temperature: 0.0, responseMimeType: "application/json" }
           })
         });

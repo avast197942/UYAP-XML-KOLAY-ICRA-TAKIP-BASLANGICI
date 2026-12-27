@@ -917,26 +917,216 @@
     }
   }
 
-  async function geminiBelgeOku(file) {
+
+  const belgeKuyruk = [];
+  const vekKuyruk = [];
+  let sonVekaletnameMuvekkil = null;
+
+  function dosyaBoyutYaz(b) {
+    if (!b || b < 1024) return (b || 0) + " B";
+    if (b < 1024 * 1024) return (b / 1024).toFixed(0) + " KB";
+    return (b / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function pdfDosyaMi(f) {
+    return !!(f && (f.type === "application/pdf" || /.pdf$/i.test(f.name || "")));
+  }
+
+  function dosyaBase64Raw(file) {
+    return new Promise(function (resolve, reject) {
+      const fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result || "").split(",")[1] || ""); };
+      fr.onerror = reject;
+      fr.readAsDataURL(file);
+    });
+  }
+
+  async function dosyalarGeminiParcalari(files) {
+    const liste = Array.isArray(files) ? files : (files ? [files] : []);
+    const parcalar = [];
+    for (let i = 0; i < liste.length; i++) {
+      const f = liste[i];
+      if (!f) continue;
+      if (pdfDosyaMi(f)) {
+        const b64 = await dosyaBase64Raw(f);
+        parcalar.push({ inline_data: { mime_type: "application/pdf", data: b64 } });
+      } else {
+        const hazir = await gorselKucult(f);
+        parcalar.push({ inline_data: { mime_type: hazir.mime, data: hazir.b64 } });
+      }
+    }
+    return parcalar;
+  }
+
+  function kuyrukCiz(kuyruk, wrapSel, listeSel, sayiSel, btnSel, baslikOn, btnOn) {
+    const wrap = $(wrapSel), liste = $(listeSel), sayi = $(sayiSel), btn = $(btnSel);
+    if (!wrap || !liste) return;
+    if (!kuyruk.length) { wrap.style.display = "none"; liste.innerHTML = ""; return; }
+    wrap.style.display = "block";
+    if (sayi) sayi.textContent = baslikOn + " (" + kuyruk.length + ")";
+    if (btn) btn.textContent = btnOn + " (" + kuyruk.length + " dosya)";
+    liste.innerHTML = "";
+    kuyruk.forEach(function (oge, idx) {
+      const kart = document.createElement("div");
+      kart.className = "kuyruk-oge";
+      if (oge.pdf) {
+        kart.innerHTML = '<div class="kuyruk-pdf">PDF</div>';
+      } else {
+        const img = document.createElement("img");
+        img.className = "kuyruk-oniz";
+        img.src = oge.url || "";
+        img.alt = oge.file.name || "Fotoğraf";
+        kart.appendChild(img);
+      }
+      const meta = document.createElement("div");
+      meta.className = "kuyruk-meta";
+      meta.innerHTML = '<div class="kuyruk-ad">' + xmlEsc(oge.file.name || ("Belge " + (idx + 1))) + '</div><div class="kuyruk-boyut">' + dosyaBoyutYaz(oge.file.size) + '</div>';
+      kart.appendChild(meta);
+      const sil = document.createElement("button");
+      sil.type = "button";
+      sil.className = "kuyruk-sil";
+      sil.title = "Kaldır";
+      sil.textContent = "✕";
+      sil.addEventListener("click", function () {
+        if (oge.url) { try { URL.revokeObjectURL(oge.url); } catch (e) {} }
+        kuyruk.splice(idx, 1);
+        kuyrukCiz(kuyruk, wrapSel, listeSel, sayiSel, btnSel, baslikOn, btnOn);
+      });
+      kart.appendChild(sil);
+      liste.appendChild(kart);
+    });
+  }
+
+  function kuyrugaEkle(kuyruk, fileList, redrawFn) {
+    if (!fileList || !fileList.length) return;
+    for (let i = 0; i < fileList.length; i++) {
+      const f = fileList[i];
+      if (!f) continue;
+      const pdf = pdfDosyaMi(f);
+      let url = "";
+      if (!pdf) { try { url = URL.createObjectURL(f); } catch (e) {} }
+      kuyruk.push({ file: f, pdf: pdf, url: url });
+    }
+    redrawFn();
+  }
+
+  function kuyrukTemizle(kuyruk, redrawFn) {
+    kuyruk.forEach(function (o) { if (o.url) { try { URL.revokeObjectURL(o.url); } catch (e) {} } });
+    kuyruk.length = 0;
+    redrawFn();
+  }
+
+  function belgeKuyrukCiz() {
+    kuyrukCiz(belgeKuyruk, "#belgeKuyrukWrap", "#belgeKuyrukListe", "#belgeKuyrukSayi", "#belgeKuyrukOkuBtn", "Eklenen Belgeler", "🔍 Eklenen Belgeleri Oku");
+  }
+  function vekKuyrukCiz() {
+    kuyrukCiz(vekKuyruk, "#vekKuyrukWrap", "#vekKuyrukListe", "#vekKuyrukSayi", "#vekKuyrukOkuBtn", "Eklenen Vekaletname", "📜 Vekaletnameden Müvekkil Bilgilerini Oku");
+  }
+
+  function muvekkilAlanlaraUygula(m, sadeceBossa) {
+    if (!m) return;
+    const doluAd = ($("#al_ad").value || "").trim();
+    const doluKim = ($("#al_kimlik").value || "").trim();
+    if (sadeceBossa && (doluAd || doluKim)) return;
+    if (m.tip === "kisi" || m.tip === "kurum") {
+      $("#al_tip").value = m.tip;
+      $("#al_tip").dispatchEvent(new Event("change"));
+    }
+    if (m.ad) $("#al_ad").value = m.ad;
+    if (m.kimlik) $("#al_kimlik").value = m.kimlik;
+    if (m.mersis) $("#al_mersis").value = m.mersis;
+    if (m.adres) $("#al_adres").value = m.adres;
+    if (m.il) $("#al_il").value = m.il;
+    if (m.ilce) $("#al_ilce").value = m.ilce;
+    guncelleCanliOzet();
+  }
+
+  async function vekaletnameBelgeOku(files) {
+    const durumEl = $("#vekDurum");
+    const rozet = $("#vekaletRozet");
+    const key = (localStorage.getItem(LS_GEMINI) || "").trim();
+    if (!key) {
+      durumEl.innerHTML = '<div class="uyari-kutu sari">Vekaletname okumak için <strong>Ayarlar / Vekil</strong> bölümünden ücretsiz Google Gemini API anahtarınızı ekleyin.</div>';
+      return;
+    }
+    if (!files || !files.length) return;
+    durumEl.innerHTML = '<div class="uyari-kutu bilgi">Vekaletname okunuyor (' + files.length + ' dosya · doğrudan cihazınızdan Gemini API)...</div>';
+    try {
+      const parcalar = await dosyalarGeminiParcalari(files);
+      const prompt = 'Sen bir Türk noter vekaletnamesi okuma asistanısın. Ekteki tüm sayfalar/görüntüler aynı vekaletnameye aittir. GÖREV: YALNIZCA VEKİL EDEN (müvekkil / alacaklı) bilgilerini çıkar. ASLA avukat (vekil), noter, noter çalışanı veya tanık bilgilerini alma. ASLA tahmin yapma, eksik veya silik TC/VKN/adres üretme; emin olmadığın alanları null bırak ve "okunamayan_alanlar" dizisine yaz. Şirket ise tip "kurum", kimlik 10 haneli VKN (temsilcinin şahsi TC sini şirketin VKN si yazma!). Gerçek kişi ise tip "kisi", kimlik 11 haneli TC. Yalnızca şu JSON şemasında yanıt ver: {"tip":"kisi|kurum","ad":null,"kimlik":null,"mersis":null,"adres":null,"il":null,"ilce":null,"noter_ozet":null,"okunamayan_alanlar":[]}';
+      const modelleri = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash-preview"];
+      let parsed = null, sonHata = "";
+      for (let i = 0; i < modelleri.length; i++) {
+        const m = modelleri[i];
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent?key=" + encodeURIComponent(key), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }].concat(parcalar) }], generationConfig: { temperature: 0, responseMimeType: "application/json" } })
+        });
+        if (r.ok) {
+          const j = await r.json();
+          const txt = (j.candidates && j.candidates[0] && j.candidates[0].content.parts.map(function (p) { return p.text || ""; }).join("")) || "";
+          parsed = JSON.parse(txt.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "").trim());
+          break;
+        }
+        sonHata = m + " HTTP " + r.status;
+      }
+      if (!parsed) throw new Error(sonHata || "Gemini yanıt vermedi");
+      const okunamayan = Array.isArray(parsed.okunamayan_alanlar) ? parsed.okunamayan_alanlar.slice() : [];
+      let kimlik = String(parsed.kimlik || "").replace(/\D/g, "");
+      if (parsed.tip === "kurum") {
+        if (kimlik && kimlik.length !== 10) { kimlik = ""; if (okunamayan.indexOf("kimlik (VKN)") < 0) okunamayan.push("kimlik (VKN)"); }
+      } else {
+        if (kimlik && !tcGecerli(kimlik)) { kimlik = ""; if (okunamayan.indexOf("kimlik (TC)") < 0) okunamayan.push("kimlik (TC)"); }
+      }
+      const muv = {
+        tip: parsed.tip === "kurum" ? "kurum" : "kisi",
+        ad: (parsed.ad || "").trim(),
+        kimlik: kimlik,
+        mersis: String(parsed.mersis || "").replace(/\D/g, "").slice(0, 16),
+        adres: (parsed.adres || "").trim(),
+        il: (parsed.il || "").trim().toLocaleUpperCase("tr-TR"),
+        ilce: (parsed.ilce || "").trim().toLocaleUpperCase("tr-TR"),
+        noter_ozet: (parsed.noter_ozet || "").trim()
+      };
+      if (!muv.ad && okunamayan.indexOf("ad") < 0) okunamayan.push("ad");
+      if (!muv.kimlik && okunamayan.indexOf("kimlik") < 0 && okunamayan.indexOf("kimlik (TC)") < 0 && okunamayan.indexOf("kimlik (VKN)") < 0) okunamayan.push("kimlik");
+      if (!muv.adres && okunamayan.indexOf("adres") < 0) okunamayan.push("adres");
+      sonVekaletnameMuvekkil = muv;
+      muvekkilAlanlaraUygula(muv, false);
+      if (rozet) { rozet.textContent = "✓ Müvekkil Dolduruldu"; rozet.classList.add("ok"); }
+      let html = '<div class="uyari-kutu ok"><strong>✅ Müvekkil (Alacaklı) bilgileri dolduruldu:</strong> '
+        + xmlEsc(muv.ad || "—") + (muv.kimlik ? " · " + xmlEsc(muv.kimlik) : "")
+        + (muv.noter_ozet ? '<div class="kucuk" style="margin-top:4px;color:#1f5e3b">📜 ' + xmlEsc(muv.noter_ozet) + '</div>' : "")
+        + '</div>';
+      if (okunamayan.length) {
+        html += '<div class="uyari-kutu sari"><strong>⚠️ Okunamadı — elle doldurun:</strong> ' + xmlEsc(okunamayan.join(", ")) + '</div>';
+      }
+      durumEl.innerHTML = html;
+    } catch (e) {
+      durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Vekaletname okunamadı: ' + xmlEsc(e.message || String(e)) + '</div>';
+    }
+  }
+
+  async function geminiBelgeOku(files) {
+    const liste = Array.isArray(files) ? files : (files ? [files] : []);
+    if (!liste.length) return;
     const key = (localStorage.getItem(LS_GEMINI) || "").trim();
     const durumEl = $("#ocrDurum");
     if (!key) {
       durumEl.innerHTML = '<div class="uyari-kutu sari">Otomatik okuma için Ayarlar düğmesinden kendi ücretsiz Google Gemini API anahtarınızı ekleyin (yalnızca cihazınızda saklanır). Anahtar olmadan tüm alanları çevrimdışı elle doldurabilirsiniz.</div>';
       return;
     }
-    durumEl.innerHTML = '<div class="uyari-kutu bilgi">Belge okunuyor (doğrudan cihazınızdan Gemini API)...</div>';
+    durumEl.innerHTML = '<div class="uyari-kutu bilgi">Belgeler okunuyor (' + liste.length + ' dosya · doğrudan cihazınızdan Gemini API)...</div>';
     try {
-      const hazir = await gorselKucult(file);
-      const b64 = hazir.b64;
-      const mimeTuru = hazir.mime;
-      const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki bono, çek veya vekaletname görüntüsünü oku. ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""}}';
-      const modelleri = ["gemini-3-flash-preview", "gemini-flash-latest"];
+      const parcalar = await dosyalarGeminiParcalari(liste);
+      const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""}}';
+      const modelleri = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash-preview"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modelleri.length; i++) {
         const m = modelleri[i];
         const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent?key=" + encodeURIComponent(key), {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mimeTuru, data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } })
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }].concat(parcalar) }], generationConfig: { temperature: 0, responseMimeType: "application/json" } })
         });
         if (r.ok) {
           const j = await r.json();
@@ -1091,6 +1281,7 @@
         const fo = $("#faizOrani"); if (fo) fo.dataset.manuel = "";
         try { if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); } catch (e) { console.warn("ilam sekme", e); }
         try { if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); } catch (e) { console.warn("ek sekme", e); }
+        if (sonVekaletnameMuvekkil) muvekkilAlanlaraUygula(sonVekaletnameMuvekkil, true);
         renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       });
     });
@@ -1131,7 +1322,33 @@
         state.borclular.push(yeniBorclu("ciranta")); renderBorclular(); guncelleCanliOzet();
       }
     });
-    $("#belgeDosya").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) { if (state.tur === "ilam" && root.UYAP_ILAM) { root.UYAP_ILAM.belgeOku(e.target.files[0]); } else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) { root.UYAP_EK.belgeOku(state.tur, e.target.files[0]); } else { geminiBelgeOku(e.target.files[0]); } e.target.value = ""; } });
+    ["#belgeKamera", "#belgeFoto", "#belgePdf"].forEach(function (sel) {
+      const inp = $(sel);
+      if (inp) inp.addEventListener("change", function (e) {
+        if (e.target.files && e.target.files.length) kuyrugaEkle(belgeKuyruk, e.target.files, belgeKuyrukCiz);
+        e.target.value = "";
+      });
+    });
+    if ($("#belgeKuyrukTemizle")) $("#belgeKuyrukTemizle").addEventListener("click", function () { kuyrukTemizle(belgeKuyruk, belgeKuyrukCiz); });
+    if ($("#belgeKuyrukOkuBtn")) $("#belgeKuyrukOkuBtn").addEventListener("click", function () {
+      if (!belgeKuyruk.length) return;
+      const files = belgeKuyruk.map(function (o) { return o.file; });
+      if (state.tur === "ilam" && root.UYAP_ILAM) { root.UYAP_ILAM.belgeOku(files); }
+      else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) { root.UYAP_EK.belgeOku(state.tur, files); }
+      else { geminiBelgeOku(files); }
+    });
+    ["#vekKamera", "#vekFoto", "#vekPdf"].forEach(function (sel) {
+      const inp = $(sel);
+      if (inp) inp.addEventListener("change", function (e) {
+        if (e.target.files && e.target.files.length) kuyrugaEkle(vekKuyruk, e.target.files, vekKuyrukCiz);
+        e.target.value = "";
+      });
+    });
+    if ($("#vekKuyrukTemizle")) $("#vekKuyrukTemizle").addEventListener("click", function () { kuyrukTemizle(vekKuyruk, vekKuyrukCiz); });
+    if ($("#vekKuyrukOkuBtn")) $("#vekKuyrukOkuBtn").addEventListener("click", function () {
+      if (!vekKuyruk.length) return;
+      vekaletnameBelgeOku(vekKuyruk.map(function (o) { return o.file; }));
+    });
     const modal = $("#ayarlarModal");
     $("#ayarlarAcBtn").addEventListener("click", function () {
       const v = loadVekil();
@@ -1175,6 +1392,8 @@
     loadVekil: loadVekil,
     alacakliTopla: function () { return { tip: $("#al_tip").value, ad: $("#al_ad").value.trim(), kimlik: $("#al_kimlik").value.trim(), adres: $("#al_adres").value.trim(), il: $("#al_il").value.trim(), ilce: $("#al_ilce").value.trim(), iban: $("#al_iban").value.trim() }; },
     borclularTopla: function () { return state.borclular.map(function (b) { return { tip: b.tip || "kisi", ad: (b.ad || "").trim(), kimlik: (b.kimlik || "").trim(), adres: (b.adres || "").trim(), il: (b.il || "").trim(), ilce: (b.ilce || "").trim() }; }); },
+    dosyalarGeminiParcalari: dosyalarGeminiParcalari,
+    getSonVekaletnameMuvekkil: function () { return sonVekaletnameMuvekkil; },
     setIlkBorclu: function (bo) { if (!state.borclular.length) state.borclular.push(yeniBorclu("borclu")); Object.assign(state.borclular[0], { tip: bo.tip || "kisi", ad: bo.ad || "", kimlik: bo.kimlik || "", adres: bo.adres || "", il: bo.il || "", ilce: bo.ilce || "" }); renderBorclular(); }
   };
   document.addEventListener("DOMContentLoaded", initApp);

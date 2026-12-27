@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -150,7 +150,7 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("UYAP_PORT") or os.environ.get("UYAP_WEB_PORT") or "8765")
 CIKTI = BASE / "cikti"
 MAX_BOYUT = 30 * 1024 * 1024
-MAX_SAYFA = 2
+MAX_SAYFA = 12
 GEMINI_MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]
 
 (BASE / "logs").mkdir(exist_ok=True)
@@ -1179,6 +1179,7 @@ JSON ŞEMASI (yalnızca JSON döndür):
   "adres": {"deger": "..." | null, "durum": "...", "neden": "..."},
   "il": {"deger": "..." | null, "durum": "...", "neden": "..."},
   "ilce": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "noter_ozet": "Noterlik adı, tarih ve yevmiye no özeti (okunabiliyorsa, yoksa null)",
   "vekil_eden_sayisi": 1
 }
 """
@@ -1351,9 +1352,18 @@ def vekaletname_oku(veri: bytes, dosya_adi: str):
         ozet = "Vekaletname okundu: TC/VKN ve adres dolduruldu. Kontrol ediniz."
     if sayi > 1:
         ozet += f" Vekaletnamede {sayi} vekil eden görünüyor; alacaklı olanı kontrol edin."
+    noter_ozet = ""
+    if isinstance(ham, dict):
+        no_raw = ham.get("noter_ozet")
+        if isinstance(no_raw, dict):
+            noter_ozet = _metin(no_raw.get("deger"))
+        elif isinstance(no_raw, str):
+            noter_ozet = no_raw.strip()
+    okunamayan_alanlar = [ad for k, ad in (("ad", "Ad/Unvan"), ("kimlik", "TC/VKN"), ("adres", "Adres"), ("il", "İl"), ("ilce", "İlçe")) if alanlar[k]["durum"] == "okunamadi"]
     sonuc = dict(alanlar)
     sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "", "mesaj": mesaj,
-                  "okuma_ozeti": ozet, "toplam_sayfa": h["toplam_sayfa"], "dosya_adi": dosya_adi})
+                  "okuma_ozeti": ozet, "noter_ozet": noter_ozet, "okunamayan_alanlar": okunamayan_alanlar,
+                  "toplam_sayfa": h["toplam_sayfa"], "dosya_adi": dosya_adi})
     return sonuc
 
 
@@ -1543,6 +1553,71 @@ def genel_xml_uret_web(form):
     if res["hesap"]["uyarilar"]["kirmizi_var"] and not form.get("uyari_onay"):
         raise ValueError("KIRMIZI UYARI: " + " | ".join(res["hesap"]["uyarilar"]["kirmizi"]))
     return _xml_kaydet_ve_don(res["xml"], "GENEL_ORNEK7", res["hesap"])
+
+
+
+def _coklu_dosyalari_birlestir(dosyalar: list) -> tuple:
+    """Birden fazla PDF ve/veya görsel dosyasını tek çok-sayfalı PDF bytes olarak birleştirir."""
+    if not dosyalar:
+        raise ValueError("En az bir dosya ekleyin.")
+    if len(dosyalar) == 1:
+        d0 = dosyalar[0]
+        ad0 = str(d0.get("ad") or "belge.pdf")
+        veri0 = base64.b64decode(str(d0.get("b64") or ""))
+        if not veri0:
+            raise ValueError("Dosya boş.")
+        return veri0, ad0
+    birlesik = fitz.open()
+    adlar = []
+    try:
+        for idx, d in enumerate(dosyalar):
+            ad = str(d.get("ad") or f"belge_{idx+1}.png")
+            b64 = str(d.get("b64") or "")
+            if not b64:
+                continue
+            veri = base64.b64decode(b64)
+            uz = Path(ad).suffix.lower()
+            tip = "pdf" if uz == ".pdf" else uz.lstrip(".")
+            if tip == "jpg":
+                tip = "jpeg"
+            if tip not in ("pdf", "jpeg", "png", "webp"):
+                tip = "pdf" if veri[:4] == b"%PDF" else "png"
+            kaynak = fitz.open(stream=veri, filetype=tip)
+            try:
+                if kaynak.needs_pass:
+                    raise ValueError(f"{ad}: PDF şifreli; şifresini kaldırıp tekrar yükleyin.")
+                if tip == "pdf":
+                    birlesik.insert_pdf(kaynak)
+                else:
+                    pdf_bytes = kaynak.convert_to_pdf()
+                    img_pdf = fitz.open("pdf", pdf_bytes)
+                    try:
+                        birlesik.insert_pdf(img_pdf)
+                    finally:
+                        img_pdf.close()
+                adlar.append(ad)
+            finally:
+                kaynak.close()
+        if birlesik.page_count == 0:
+            raise ValueError("Birleştirilecek geçerli sayfa bulunamadı.")
+        cikti = birlesik.tobytes()
+        ozet_ad = f"birlestirilmis_{len(adlar)}dosya.pdf"
+        return cikti, ozet_ad
+    finally:
+        birlesik.close()
+
+
+def _istekten_belge_al(handler, varsayilan_ad: str) -> tuple:
+    ct = (handler.headers.get("Content-Type") or "").lower()
+    raw = handler._govde()
+    if not raw:
+        raise ValueError("Dosya boş")
+    if "application/json" in ct:
+        payload = json.loads(raw.decode("utf-8") or "{}")
+        dosyalar = payload.get("dosyalar") or []
+        return _coklu_dosyalari_birlestir(dosyalar)
+    ad = unquote(handler.headers.get("X-Dosya-Adi") or varsayilan_ad)
+    return raw, ad
 
 
 class Istek(BaseHTTPRequestHandler):
@@ -1735,25 +1810,16 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/guncelle":
                 return self._gonder(200, guncelleme_uygula())
             if u.path == "/api/oku":
-                veri = self._govde()
-                if not veri:
-                    raise ValueError("Dosya boş")
-                ad = unquote(self.headers.get("X-Dosya-Adi") or "belge.pdf")
+                veri, ad = _istekten_belge_al(self, "belge.pdf")
                 return self._gonder(200, BelgeOkuyucu.oku(veri, ad))
             if u.path == "/api/vekaletname-oku":
-                veri = self._govde()
-                if not veri:
-                    raise ValueError("Dosya boş")
-                ad = unquote(self.headers.get("X-Dosya-Adi") or "vekaletname.pdf")
+                veri, ad = _istekten_belge_al(self, "vekaletname.pdf")
                 return self._gonder(200, vekaletname_oku(veri, ad))
             if u.path == "/api/xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, xml_uret(form))
             if u.path == "/api/ilam-oku":
-                veri = self._govde()
-                if not veri:
-                    raise ValueError("Dosya boş")
-                ad = unquote(self.headers.get("X-Dosya-Adi") or "ilam.pdf")
+                veri, ad = _istekten_belge_al(self, "ilam.pdf")
                 return self._gonder(200, {"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
             if u.path == "/api/ilam-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
@@ -1772,10 +1838,7 @@ class Istek(BaseHTTPRequestHandler):
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, ilam_xml_uret_web(form))
             if u.path == "/api/kira-oku":
-                veri = self._govde()
-                if not veri:
-                    raise ValueError("Dosya boş")
-                ad = unquote(self.headers.get("X-Dosya-Adi") or "kira.pdf")
+                veri, ad = _istekten_belge_al(self, "kira.pdf")
                 return self._gonder(200, {"ok": True, **EK.kira_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
             if u.path == "/api/kira-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
@@ -1785,10 +1848,7 @@ class Istek(BaseHTTPRequestHandler):
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, kira_xml_uret_web(form))
             if u.path == "/api/nafaka-oku":
-                veri = self._govde()
-                if not veri:
-                    raise ValueError("Dosya boş")
-                ad = unquote(self.headers.get("X-Dosya-Adi") or "nafaka.pdf")
+                veri, ad = _istekten_belge_al(self, "nafaka.pdf")
                 return self._gonder(200, {"ok": True, **EK.nafaka_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
             if u.path == "/api/nafaka-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
@@ -1801,10 +1861,7 @@ class Istek(BaseHTTPRequestHandler):
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, EK.cocuk_teslimi_adm_ozet(form))
             if u.path == "/api/genel-oku":
-                veri = self._govde()
-                if not veri:
-                    raise ValueError("Dosya boş")
-                ad = unquote(self.headers.get("X-Dosya-Adi") or "belge.pdf")
+                veri, ad = _istekten_belge_al(self, "belge.pdf")
                 return self._gonder(200, {"ok": True, **EK.genel_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
             if u.path == "/api/genel-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
@@ -2102,14 +2159,42 @@ button.ana:hover{background:var(--ana2)}
 .onizlemeTablo th{background:#eaf2fb;color:#1f4973}
 .onizlemeTablo th,.onizlemeTablo td{border-bottom:1px solid var(--cizgi)}
 .modalKutu input,.modalKutu select{border-radius:9px}
+
+.yukleAksiyonSatir{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0 8px}
+.yukleAksiyonBtn{display:inline-flex;align-items:center;gap:7px;padding:10px 16px;border-radius:10px;border:1.5px solid #9ec2e6;background:#ffffff;color:#1f4973;font-size:14.5px;font-weight:700;cursor:pointer;box-shadow:0 1px 4px rgba(40,89,138,.08);transition:all .15s}
+.yukleAksiyonBtn:hover{background:#eaf2fb;border-color:#326ca6;transform:translateY(-1px)}
+.kuyrukPanel{margin:12px auto 6px;max-width:780px;background:#ffffff;border:1.5px solid #c5dbf0;border-radius:12px;padding:12px 14px;text-align:left}
+.kuyrukUst{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;font-size:13.5px;font-weight:700;color:#1f4973}
+.kuyrukTemizleBtn{background:none;border:none;color:#b42318;font-size:12.5px;font-weight:700;cursor:pointer;text-decoration:underline;padding:2px 6px}
+.kuyrukGrid{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.kuyrukChip{display:flex;align-items:center;gap:8px;background:#f7fbff;border:1px solid #c5dbf0;border-radius:9px;padding:5px 8px 5px 5px;max-width:250px}
+.kuyrukThumb{width:38px;height:38px;border-radius:6px;object-fit:cover;border:1px solid #d6e4f2;flex-shrink:0}
+.kuyrukPdfRozet{width:38px;height:38px;border-radius:6px;background:#fdecea;color:#b42318;border:1px solid #f5c2be;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11.5px;flex-shrink:0}
+.kuyrukBilgi{min-width:0;overflow:hidden}
+.kuyrukAd{font-size:12.5px;font-weight:700;color:#1f2f40;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:155px}
+.kuyrukBoyut{font-size:11px;color:#5d7186}
+.kuyrukSil{border:none;background:#fdecea;color:#b42318;width:24px;height:24px;border-radius:50%;font-weight:800;cursor:pointer;flex-shrink:0;font-size:12px}
+.kuyrukOkuBtn{width:100%;padding:11px 16px;border:none;border-radius:10px;background:linear-gradient(135deg,#326ca6 0%,#28598a 100%);color:#fff;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(40,89,138,.2)}
+.kuyrukOkuBtn:hover{filter:brightness(1.06)}
+.vekaletUstKart{background:linear-gradient(180deg,#ffffff 0%,#f7fbff 100%);border:1.5px solid #b8d3ec;border-radius:14px;padding:12px 16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(40,89,138,.06)}
+.vekaletUstKart>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px;font-weight:700;color:#1f4973}
+.vekaletUstKart>summary::-webkit-details-marker{display:none}
+.vekDurumRozet{background:#eaf2fb;color:#28598a;border:1px solid #c5dbf0;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:700}
+.vekDurumRozet.ok{background:#e6f4ec;color:#1f7a4d;border-color:#b8dfc8}
+.vekBannerOk{margin-top:10px;padding:10px 12px;border-radius:10px;background:#e6f4ec;border:1px solid #b8dfc8;color:#165b38;font-size:13.5px;line-height:1.45}
+.vekBannerUyari{margin-top:8px;padding:9px 12px;border-radius:10px;background:#fff4d1;border:1px solid #e0b040;color:#7a5300;font-size:13px;line-height:1.45}
+.vekBannerHata{margin-top:10px;padding:9px 12px;border-radius:10px;background:#fdecea;border:1px solid #e58a80;color:#b42318;font-size:13px}
+#kameraModal .modalKutu{max-width:560px;text-align:center}
+#kameraVideo{width:100%;max-height:360px;background:#0f1f30;border-radius:10px;object-fit:cover}
+
 @media (max-width:1100px){header{flex-wrap:wrap}.ustSekmeBar{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.6.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.6.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.7.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.7.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2133,12 +2218,50 @@ button.ana:hover{background:var(--ana2)}
   </nav>
   </section>
 
+  <details class="vekaletUstKart" id="ustVekaletKart">
+    <summary>
+      <span>📜 Vekaletname Ekle (Müvekkil / Alacaklı Bilgileri)</span>
+      <span class="vekDurumRozet" id="ustVekRozet">İsteğe Bağlı · Tüm 7 Sekmede Geçerli</span>
+    </summary>
+    <div class="kucuk" style="margin:8px 0 6px;line-height:1.45">
+      Vekaletnamenin 1 veya birden fazla sayfasını fotoğraf, anlık kamera veya PDF olarak ekleyin. Yalnızca <b>müvekkil (alacaklı)</b> bilgileri okunur ve seçtiğiniz tüm takip sekmelerindeki alacaklı alanlarına otomatik doldurulur; okunamayan yerler tahmin edilmeden uyarılır.
+    </div>
+    <div class="yukleAksiyonSatir" style="justify-content:flex-start;margin:8px 0">
+      <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('vekalet')">📷 Kamera ile Çek</button>
+      <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('ustVekFoto').click()">🖼️ Fotoğraf Ekle</button>
+      <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('ustVekPdf').click()">📄 PDF Ekle</button>
+    </div>
+    <input type="file" id="ustVekFoto" accept="image/*" multiple style="display:none">
+    <input type="file" id="ustVekPdf" accept="application/pdf,.pdf" multiple style="display:none">
+    <div class="kuyrukPanel" id="ustVekKuyrukPanel" style="display:none;max-width:100%">
+      <div class="kuyrukUst">
+        <span id="ustVekKuyrukSayi">Eklenen Vekaletname (0)</span>
+        <button type="button" class="kuyrukTemizleBtn" onclick="kuyrukTemizleMasa('vekalet')">Listeyi Temizle</button>
+      </div>
+      <div class="kuyrukGrid" id="ustVekKuyrukGrid"></div>
+      <button type="button" class="kuyrukOkuBtn" id="ustVekOkuBtn" onclick="ustVekaletnameOku()">📜 Vekaletnameden Müvekkil Bilgilerini Oku (0 dosya)</button>
+    </div>
+    <div id="ustVekDurum"></div>
+  </details>
+
   <div id="birak">
     <div class="birakIkon" aria-hidden="true">📄</div>
-    <h2>Fotoğraf / PDF Sürükleyin veya Seçin</h2>
-    <div class="birakAlt">Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura</div>
-    <p>veya tıklayıp dosya seçin (PDF, JPG, PNG, WEBP). İsterseniz yukarıdaki 7 takip türünden birine tıklayıp belgesiz olarak doğrudan forma geçebilirsiniz.</p>
-    <p>Okunabilen alanlar otomatik dolar. En ufak tereddütte sistem tahmin yapmaz, sizi uyarır.</p>
+    <h2>Çoklu Fotoğraf &amp; PDF Ekleyin veya Sürükleyin</h2>
+    <div class="birakAlt">Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura · Birden fazla fotoğraf ve PDF birlikte eklenebilir</div>
+    <div class="yukleAksiyonSatir" onclick="event.stopPropagation()">
+      <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('ana')">📷 Kamera ile Çek</button>
+      <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('dosyaFoto').click()">🖼️ Fotoğraf Ekle</button>
+      <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('dosyaPdf').click()">📄 PDF Ekle</button>
+    </div>
+    <div class="kuyrukPanel" id="anaKuyrukPanel" style="display:none" onclick="event.stopPropagation()">
+      <div class="kuyrukUst">
+        <span id="anaKuyrukSayi">Eklenen Belgeler (0)</span>
+        <button type="button" class="kuyrukTemizleBtn" onclick="kuyrukTemizleMasa('ana')">Listeyi Temizle</button>
+      </div>
+      <div class="kuyrukGrid" id="anaKuyrukGrid"></div>
+      <button type="button" class="kuyrukOkuBtn" id="anaKuyrukOkuBtn" onclick="anaKuyruguOku()">🔍 Eklenen Belgeleri Oku (0 dosya)</button>
+    </div>
+    <p style="margin-top:8px">Dosyaları bu alana sürükleyip bırakarak da listeye ekleyebilirsiniz. Okunabilen alanlar otomatik dolar; en ufak tereddütte sistem tahmin yapmaz, sizi uyarır.</p>
     <div class="elleBaslik">Manuel Giriş</div>
     <p class="elleBtnler" style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
       <button type="button" onclick="event.stopPropagation();belgesizBasla('bono')">📄 Bono</button>
@@ -2150,6 +2273,8 @@ button.ana:hover{background:var(--ana2)}
       <button type="button" onclick="event.stopPropagation();belgesizBasla('genel')">📄 Genel Haciz (7)</button>
     </p>
     <input type="file" id="dosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+    <input type="file" id="dosyaFoto" accept="image/*" multiple style="display:none">
+    <input type="file" id="dosyaPdf" accept="application/pdf,.pdf" multiple style="display:none">
   </div>
 
   <div id="calisma">
@@ -2688,6 +2813,23 @@ button.ana:hover{background:var(--ana2)}
 </div>
 
 <div id="yukleniyor"><div class="donen"></div><div>Belge okunuyor…</div><div class="kucuk">Genellikle 10–30 saniye sürer.</div></div>
+
+<div class="modalArka" id="kameraModal" onclick="if(event.target===this)kameraKapat()">
+  <div class="modalKutu">
+    <div class="modalBaslik">
+      <h3 style="margin:0">📷 Anlık Kamera ile Belge Çek</h3>
+      <button type="button" onclick="kameraKapat()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#1f4973">✕</button>
+    </div>
+    <div id="kameraHata" class="vekBannerUyari" style="display:none;margin-bottom:10px"></div>
+    <video id="kameraVideo" autoplay playsinline muted></video>
+    <canvas id="kameraCanvas" style="display:none"></canvas>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px">
+      <button type="button" class="kuyrukOkuBtn" id="kameraCekBtn" style="width:auto;padding:10px 20px" onclick="kameraFotoCek()">📸 Fotoğraf Çek ve Listeye Ekle</button>
+      <button type="button" class="yukleAksiyonBtn" onclick="kameraKapat()">Kapat</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -2758,11 +2900,186 @@ async function vekilKaydet(){
 }
 
 const birak=$("#birak"), dosya=$("#dosya");
-birak.onclick=()=>dosya.click();
-dosya.onchange=()=>{ if(dosya.files.length) dosyalariYukle(Array.from(dosya.files)); dosya.value=""; };
+const anaKuyruk=[], ustVekKuyruk=[];
+let sonVekaletnameMuvekkil=null, aktifKameraHedef="ana", kameraStream=null;
+
+function dosyaBoyutMasa(b){ if(!b||b<1024) return (b||0)+" B"; if(b<1048576) return (b/1024).toFixed(0)+" KB"; return (b/1048576).toFixed(1)+" MB"; }
+function pdfMiMasa(f){ return !!(f && (f.type==="application/pdf" || /\.pdf$/i.test(f.name||""))); }
+function dosyaBase64Masa(f){
+  return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result||"").split(",")[1]||""); fr.onerror=rej; fr.readAsDataURL(f); });
+}
+async function dosyalarJsonGovde(files){
+  const out=[];
+  for(const f of files){ out.push({ad: f.name || "belge.png", b64: await dosyaBase64Masa(f)}); }
+  return JSON.stringify({dosyalar: out});
+}
+
+function kuyrukCizMasa(hedef){
+  const k = hedef==="vekalet" ? ustVekKuyruk : anaKuyruk;
+  const panel = $(hedef==="vekalet" ? "#ustVekKuyrukPanel" : "#anaKuyrukPanel");
+  const grid = $(hedef==="vekalet" ? "#ustVekKuyrukGrid" : "#anaKuyrukGrid");
+  const sayi = $(hedef==="vekalet" ? "#ustVekKuyrukSayi" : "#anaKuyrukSayi");
+  const btn = $(hedef==="vekalet" ? "#ustVekOkuBtn" : "#anaKuyrukOkuBtn");
+  if(!panel || !grid) return;
+  if(!k.length){ panel.style.display="none"; grid.innerHTML=""; return; }
+  panel.style.display="block";
+  if(sayi) sayi.textContent = (hedef==="vekalet" ? "Eklenen Vekaletname (" : "Eklenen Belgeler (") + k.length + ")";
+  if(btn) btn.textContent = (hedef==="vekalet" ? "📜 Vekaletnameden Müvekkil Bilgilerini Oku (" : "🔍 Eklenen Belgeleri Oku (") + k.length + " dosya)";
+  grid.innerHTML="";
+  k.forEach((o, idx)=>{
+    const chip=document.createElement("div"); chip.className="kuyrukChip";
+    if(o.pdf){ chip.innerHTML='<div class="kuyrukPdfRozet">PDF</div>'; }
+    else { const img=document.createElement("img"); img.className="kuyrukThumb"; img.src=o.url||""; img.alt=o.file.name||"Fotoğraf"; chip.appendChild(img); }
+    const b=document.createElement("div"); b.className="kuyrukBilgi";
+    const adEl=document.createElement("div"); adEl.className="kuyrukAd"; adEl.textContent=o.file.name||("Belge "+(idx+1));
+    const boyEl=document.createElement("div"); boyEl.className="kuyrukBoyut"; boyEl.textContent=dosyaBoyutMasa(o.file.size);
+    b.appendChild(adEl); b.appendChild(boyEl); chip.appendChild(b);
+    const sil=document.createElement("button"); sil.type="button"; sil.className="kuyrukSil"; sil.textContent="✕"; sil.title="Kaldır";
+    sil.onclick=(ev)=>{ ev.stopPropagation(); if(o.url){ try{URL.revokeObjectURL(o.url);}catch(e){} } k.splice(idx,1); kuyrukCizMasa(hedef); };
+    chip.appendChild(sil);
+    grid.appendChild(chip);
+  });
+}
+
+function kuyrugaEkleMasa(hedef, fileList){
+  const k = hedef==="vekalet" ? ustVekKuyruk : anaKuyruk;
+  for(const f of Array.from(fileList||[])){
+    if(!f) continue;
+    const pdf=pdfMiMasa(f);
+    let url="";
+    if(!pdf){ try{url=URL.createObjectURL(f);}catch(e){} }
+    k.push({file:f, pdf:pdf, url:url});
+  }
+  kuyrukCizMasa(hedef);
+}
+
+function kuyrukTemizleMasa(hedef){
+  const k = hedef==="vekalet" ? ustVekKuyruk : anaKuyruk;
+  k.forEach(o=>{ if(o.url){ try{URL.revokeObjectURL(o.url);}catch(e){} } });
+  k.length=0;
+  kuyrukCizMasa(hedef);
+}
+
+async function kameraAc(hedef){
+  aktifKameraHedef = hedef || "ana";
+  const modal = $("#kameraModal"), video = $("#kameraVideo"), hata = $("#kameraHata"), cekBtn = $("#kameraCekBtn");
+  if(!modal) return;
+  modal.style.display="flex";
+  if(hata){ hata.style.display="none"; hata.textContent=""; }
+  if(cekBtn) cekBtn.disabled=true;
+  try{
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("Bu tarayıcıda kamera erişimi desteklenmiyor.");
+    kameraStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "environment"}, audio: false});
+    video.srcObject = kameraStream;
+    if(cekBtn) cekBtn.disabled=false;
+  }catch(e){
+    if(hata){
+      hata.style.display="block";
+      hata.innerHTML = "⚠️ Kamera açılamadı (" + (e.message||"izin yok") + "). Bunun yerine bilgisayarınızdan fotoğraf seçebilirsiniz: "
+        + '<button type="button" class="yukleAksiyonBtn" style="padding:4px 10px;font-size:12.5px;margin-left:6px" onclick="kameraKapat();document.getElementById(\'' + (aktifKameraHedef==="vekalet"?"ustVekFoto":"dosyaFoto") + '\').click()">🖼️ Fotoğraf Seç</button>';
+    }
+  }
+}
+
+function kameraKapat(){
+  const modal = $("#kameraModal"), video = $("#kameraVideo");
+  if(kameraStream){ kameraStream.getTracks().forEach(t=>t.stop()); kameraStream=null; }
+  if(video) video.srcObject=null;
+  if(modal) modal.style.display="none";
+}
+
+function kameraFotoCek(){
+  const video = $("#kameraVideo"), canvas = $("#kameraCanvas");
+  if(!video || !video.videoWidth) return;
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  canvas.toBlob(blob=>{
+    if(!blob) return;
+    const ad = "kamera_" + new Date().toISOString().replace(/[:.T-]/g,"").slice(0,14) + ".jpg";
+    const file = new File([blob], ad, {type:"image/jpeg"});
+    kuyrugaEkleMasa(aktifKameraHedef, [file]);
+    kameraKapat();
+  }, "image/jpeg", 0.9);
+}
+
+function aktifUstSekmeBul(){
+  const b = document.querySelector("#evrakSekme button.aktif");
+  return b ? (b.dataset.evrak || "bono") : "bono";
+}
+
+async function anaKuyruguOku(){
+  if(!anaKuyruk.length) return;
+  const files = anaKuyruk.map(o=>o.file);
+  const tur = aktifUstSekmeBul();
+  if(tur==="ilam"){ belgesizBasla("ilam"); await ilamDosyaYukle(files); }
+  else if(tur==="kira"){ belgesizBasla("kira"); await kiraDosyaYukle(files); }
+  else if(tur==="nafaka"){ belgesizBasla("nafaka"); await nafakaDosyaYukle(files); }
+  else if(tur==="genel"){ belgesizBasla("genel"); await genelDosyaYukle(files); }
+  else {
+    $("#yukleniyor").style.display="flex";
+    try{
+      const body = await dosyalarJsonGovde(files);
+      const r = await fetch("/api/oku", {method:"POST", headers:{"Content-Type":"application/json"}, body:body});
+      const j = await r.json();
+      if(!r.ok || !j.ok) throw new Error(j.hata||"Okuma başarısız");
+      formuDoldur(j);
+    }catch(e){ alert("Belgeler okunamadı: " + e.message); }
+    finally{ $("#yukleniyor").style.display="none"; }
+  }
+  if(sonVekaletnameMuvekkil) vekaletnameyiFormBossaUygula(sonVekaletnameMuvekkil, true);
+}
+
+function vekaletnameyiFormBossaUygula(j, sadeceBossa){
+  if(!j || !girdiBul("alacakli.ad")) return;
+  if(sadeceBossa){
+    const doluAd = (girdiBul("alacakli.ad").value||"").trim();
+    const doluKim = (girdiBul("alacakli.kimlik") ? girdiBul("alacakli.kimlik").value||"" : "").trim();
+    if(doluAd || doluKim) return;
+  }
+  vekaletnameUygula(j);
+}
+
+async function ustVekaletnameOku(){
+  const d = $("#ustVekDurum"), rozet = $("#ustVekRozet");
+  if(!ustVekKuyruk.length){ if(d) d.innerHTML='<div class="vekBannerUyari">Önce vekaletname dosyası ekleyin.</div>'; return; }
+  const btn = $("#ustVekOkuBtn");
+  $("#yukleniyor").style.display="flex";
+  if(btn) btn.disabled=true;
+  if(d) d.innerHTML='<div class="vekBannerUyari">Vekaletname okunuyor ('+ustVekKuyruk.length+' dosya)…</div>';
+  try{
+    const body = await dosyalarJsonGovde(ustVekKuyruk.map(o=>o.file));
+    const r = await fetch("/api/vekaletname-oku", {method:"POST", headers:{"Content-Type":"application/json"}, body:body});
+    const j = await r.json();
+    if(!r.ok || !j.ok) throw new Error(j.hata || "Vekaletname okunamadı");
+    sonVekaletnameMuvekkil = j;
+    if(girdiBul("alacakli.ad")) vekaletnameUygula(j);
+    const ad = (j.ad && j.ad.deger) ? j.ad.deger : "—";
+    const kim = (j.kimlik && j.kimlik.deger) ? j.kimlik.deger : "";
+    if(rozet){ rozet.textContent = "✓ Müvekkil Hazır: " + String(ad).slice(0,26); rozet.classList.add("ok"); }
+    let html = '<div class="vekBannerOk"><b>✅ Müvekkil (Alacaklı) bilgileri okundu:</b> ' + String(ad).replace(/</g,"&lt;")
+      + (kim ? ' · <b>' + String(kim).replace(/</g,"&lt;") + '</b>' : '')
+      + (j.noter_ozet ? '<div style="margin-top:4px;font-size:12.5px">📜 ' + String(j.noter_ozet).replace(/</g,"&lt;") + '</div>' : '')
+      + '<div style="margin-top:4px;font-size:12.5px">Tüm takip sekmelerinde Alacaklı alanlarına otomatik uygulanır.</div></div>';
+    if(Array.isArray(j.okunamayan_alanlar) && j.okunamayan_alanlar.length){
+      html += '<div class="vekBannerUyari"><b>⚠️ Okunamadı — elle doldurun:</b> ' + j.okunamayan_alanlar.join(", ").replace(/</g,"&lt;") + '</div>';
+    }
+    if(d) d.innerHTML = html;
+  }catch(e){
+    if(d) d.innerHTML = '<div class="vekBannerHata">Vekaletname okunamadı: ' + String(e.message||e).replace(/</g,"&lt;") + '</div>';
+  }finally{
+    $("#yukleniyor").style.display="none";
+    if(btn) btn.disabled=false;
+  }
+}
+
+dosya.onchange=()=>{ if(dosya.files.length) kuyrugaEkleMasa("ana", dosya.files); dosya.value=""; };
+if($("#dosyaFoto")) $("#dosyaFoto").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("ana", e.target.files); e.target.value=""; };
+if($("#dosyaPdf")) $("#dosyaPdf").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("ana", e.target.files); e.target.value=""; };
+if($("#ustVekFoto")) $("#ustVekFoto").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("vekalet", e.target.files); e.target.value=""; };
+if($("#ustVekPdf")) $("#ustVekPdf").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("vekalet", e.target.files); e.target.value=""; };
 ["dragenter","dragover"].forEach(e=>{ document.addEventListener(e, ev=>{ev.preventDefault(); birak.classList.add("uzerinde");}); });
 document.addEventListener("dragleave", ev=>{ev.preventDefault(); birak.classList.remove("uzerinde");});
-document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const fs=Array.from(ev.dataTransfer.files||[]); if(fs.length) dosyalariYukle(fs); });
+document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const fs=Array.from(ev.dataTransfer.files||[]); if(fs.length){ const cal=$("#calisma"); if(!cal || getComputedStyle(cal).display==="none") kuyrugaEkleMasa("ana", fs); else dosyalariYukle(fs); } });
 
 async function yukle(f){
   $("#yukleniyor").style.display="flex";
@@ -2937,6 +3254,7 @@ function belgesizBasla(baslangicTur){
     cek_no:istege(), banka_adi:istege(), banka_sube_adi:istege(), banka_sube_kod:istege(), hesap_no:istege(), odeme_yeri:istege()},
     alacakli:t("alacakli"), borclular:[t(tur==="cek"?"kesideci":"borclu")], onizleme:[], kaynak:"elle", mesaj:"Belgesiz giriş: ilgili alanları elle doldurun veya belge yükleyin."});
   evrakTuruSec(tur);
+  if(sonVekaletnameMuvekkil) vekaletnameyiFormBossaUygula(sonVekaletnameMuvekkil, true);
 }
 function yeniBelge(){ location.reload(); }
 
@@ -4098,16 +4416,16 @@ async function _ilamHesaplaIstek(){
   }catch(e){}
 }
 
-async function ilamDosyaYukle(file){
-  if(!file) return;
+async function ilamDosyaYukle(fileOrFiles){
+  const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
+  if(!liste.length) return;
   $("#yukleniyor").style.display = "flex";
-  $("#ilamOkumaDurum").textContent = "Mahkeme kararı okunuyor…";
+  $("#ilamOkumaDurum").textContent = "Mahkeme kararı okunuyor ("+liste.length+" dosya)…";
   try{
-    const buf = await file.arrayBuffer();
     const qAyar = qwenAyarKaydet();
-    const hdrs = {"X-Dosya-Adi": encodeURIComponent(file.name)};
+    const hdrs = {"Content-Type": "application/json"};
     if(qAyar.aktif && qAyar.api_key){ hdrs["X-Qwen-Ayar"] = btoa(unescape(encodeURIComponent(JSON.stringify(qAyar)))); }
-    const r = await fetch("/api/ilam-oku", {method:"POST", headers:hdrs, body: buf});
+    const r = await fetch("/api/ilam-oku", {method:"POST", headers:hdrs, body: await dosyalarJsonGovde(liste)});
     const j = await r.json();
     if(!j.ok) throw new Error(j.hata || "Okunamadı");
     $("#ilam_mahkeme").value = j.mahkeme || "";
@@ -4348,13 +4666,14 @@ async function kiraHesaplaCanli(){
     if($("#kiraOzetSatir")) $("#kiraOzetSatir").innerHTML = "Asıl Alacak: " + trSayi(j.hesap.toplam_anapara) + " TL · İşlemiş Faiz: " + trSayi(j.hesap.toplam_faiz) + " TL · <b>Genel Toplam: " + trSayi(j.hesap.genel_toplam) + " TL</b>";
   }catch(e){}
 }
-async function kiraDosyaYukle(file){
-  if(!file) return;
+async function kiraDosyaYukle(fileOrFiles){
+  const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
+  if(!liste.length) return;
   $("#yukleniyor").style.display = "flex";
   try{
-    const headers = {"X-Dosya-Adi": encodeURIComponent(file.name)};
+    const headers = {"Content-Type": "application/json"};
     const qh = ekQwenHeader(); if(qh) headers["X-Qwen-Ayar"] = qh;
-    const r = await fetch("/api/kira-oku", {method:"POST", headers, body: await file.arrayBuffer()});
+    const r = await fetch("/api/kira-oku", {method:"POST", headers, body: await dosyalarJsonGovde(liste)});
     const j = await r.json();
     if(!j.ok) throw new Error(j.hata || "Okunamadı");
     const v = j.veri || {};
@@ -4444,13 +4763,14 @@ async function nafakaHesaplaCanli(){
     if($("#nafakaOzetSatir")) $("#nafakaOzetSatir").innerHTML = "Birikmiş Nafaka: " + trSayi(j.hesap.toplam_anapara) + " TL · İşlemiş Faiz: " + trSayi(j.hesap.toplam_faiz) + " TL · <b>Genel Toplam: " + trSayi(j.hesap.genel_toplam) + " TL</b>" + (j.hesap.isleyecek_talep && j.hesap.aylik_nafaka > 0 ? " (+ İşleyecek Aylık "+trSayi(j.hesap.aylik_nafaka)+" TL)" : "");
   }catch(e){}
 }
-async function nafakaDosyaYukle(file){
-  if(!file) return;
+async function nafakaDosyaYukle(fileOrFiles){
+  const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
+  if(!liste.length) return;
   $("#yukleniyor").style.display = "flex";
   try{
-    const headers = {"X-Dosya-Adi": encodeURIComponent(file.name)};
+    const headers = {"Content-Type": "application/json"};
     const qh = ekQwenHeader(); if(qh) headers["X-Qwen-Ayar"] = qh;
-    const r = await fetch("/api/nafaka-oku", {method:"POST", headers, body: await file.arrayBuffer()});
+    const r = await fetch("/api/nafaka-oku", {method:"POST", headers, body: await dosyalarJsonGovde(liste)});
     const j = await r.json();
     if(!j.ok) throw new Error(j.hata || "Okunamadı");
     const v = j.veri || {};
@@ -4532,13 +4852,14 @@ async function genelHesaplaCanli(){
     if($("#genelOzetSatir")) $("#genelOzetSatir").innerHTML = "Asıl Alacak: " + trSayi(j.hesap.toplam_anapara) + " TL · İşlemiş Faiz: " + trSayi(j.hesap.toplam_faiz) + " TL · <b>Genel Toplam: " + trSayi(j.hesap.genel_toplam) + " TL</b>";
   }catch(e){}
 }
-async function genelDosyaYukle(file){
-  if(!file) return;
+async function genelDosyaYukle(fileOrFiles){
+  const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
+  if(!liste.length) return;
   $("#yukleniyor").style.display = "flex";
   try{
-    const headers = {"X-Dosya-Adi": encodeURIComponent(file.name)};
+    const headers = {"Content-Type": "application/json"};
     const qh = ekQwenHeader(); if(qh) headers["X-Qwen-Ayar"] = qh;
-    const r = await fetch("/api/genel-oku", {method:"POST", headers, body: await file.arrayBuffer()});
+    const r = await fetch("/api/genel-oku", {method:"POST", headers, body: await dosyalarJsonGovde(liste)});
     const j = await r.json();
     if(!j.ok) throw new Error(j.hata || "Okunamadı");
     const v = j.veri || {};
