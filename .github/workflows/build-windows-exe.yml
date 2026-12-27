@@ -40,7 +40,7 @@ jobs:
 
       - name: Build single-file Windows EXE
         run: |
-          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici --hidden-import uyap_ilam_motor --hidden-import uyap_ek_takipler --hidden-import uyap_donemsel_faiz --add-data "docs/donemsel_faiz.js;docs" uyap_web.py
+          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici --hidden-import uyap_ilam_motor --hidden-import uyap_ek_takipler --hidden-import uyap_donemsel_faiz --add-data "docs/donemsel_faiz.js;docs" --add-data "docs/manuel_faiz.js;docs" uyap_web.py
 
       - name: Smoke-test EXE on Windows (port 8766, no browser)
         shell: pwsh

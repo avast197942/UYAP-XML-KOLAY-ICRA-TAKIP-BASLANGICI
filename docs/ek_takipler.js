@@ -59,6 +59,26 @@
     if (anapara <= 0 || ft === "yok") return { faiz: 0, dokum: [], son_oran: 0 };
     return D.hesapla(anapara, ft, basStr, sonStr, (ozel && Number(ozel) > 0) ? { sabitOran: Number(ozel) } : {});
   }
+  // Mobil v17: Manuel İşlemiş Faiz sekmesi — satır bazında faiz türü, sabit oran, elle TL tutar
+  function mfKademeliFaizDetay(k, anapara, basStr, sonStr, tur, ozel) {
+    const M = global.UYAP_MANUEL_FAIZ, D = global.UYAP_DONEMSEL;
+    const secim = (k && k.faiz_secim) || "";
+    let ft = tur, oz = ozel;
+    const mo = k ? sayiCoz(k.manuel_oran) : NaN;
+    if (secim === "sabit" && mo > 0) oz = mo;
+    else if (["ticari", "yasal", "mevduat", "yok"].indexOf(secim) >= 0) { ft = secim; oz = null; }
+    const fd = kademeliFaizDetay(anapara, basStr, sonStr, ft, oz);
+    const mtStr = k ? String(k.manuel_islemis_faiz == null ? "" : k.manuel_islemis_faiz).trim() : "";
+    if (mtStr !== "" && ft !== "yok" && basStr && tarihCoz(basStr)) {
+      const hedef = yuvarla(Math.max(0, sayiCoz(mtStr) || 0));
+      let dk = fd.dokum || [];
+      if (dk.length && M) dk = M.dokumOlcekle(dk, hedef);
+      else if (hedef > 0) dk = [{ bas: basStr, son: sonStr, gun: 0, oran: fd.son_oran || 0, faiz: hedef }];
+      else dk = [];
+      return Object.assign({}, fd, { faiz: hedef, dokum: dk, ft: ft });
+    }
+    return Object.assign({}, fd, { ft: ft });
+  }
   function donemFaizXml(k, ad, tv, indent) {
     const D = global.UYAP_DONEMSEL;
     let x = "";
@@ -197,10 +217,10 @@
     let anapara = 0, faiz = 0;
     const aktifK = mod === "ornek14" ? [] : kalemler.filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k, kx) {
       const t = yuvarla(sayiCoz(k.tutar));
-      const fd = kademeliFaizDetay(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal");
+      const fd = mfKademeliFaizDetay(k, t, k.faiz_baslangic, takip, k.faiz_turu || "yasal");
       const f = fd.faiz;
       anapara = yuvarla(anapara + t); faiz = yuvarla(faiz + f);
-      return { i: kx + 1, donem: k.donem || "Kira Alacağı", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: k.faiz_turu || "yasal" };
+      return { i: kx + 1, donem: k.donem || "Kira Alacağı", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: fd.ft || k.faiz_turu || "yasal" };
     });
     const top = yuvarla(anapara + faiz);
     const tYolu = mod === "ornek7" ? "0" : "4";
@@ -248,7 +268,7 @@
     }
     let anapara = 0, faiz = 0;
     const aktifK = kalemler.filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k) {
-      const t = yuvarla(sayiCoz(k.tutar)), fd = kademeliFaizDetay(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal"), f = fd.faiz;
+      const t = yuvarla(sayiCoz(k.tutar)), fd = mfKademeliFaizDetay(k, t, k.faiz_baslangic, takip, k.faiz_turu || "yasal"), f = fd.faiz;
       anapara = yuvarla(anapara + t); faiz = yuvarla(faiz + f);
       return { aciklama: k.aciklama || "Birikmiş Nafaka", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "" };
     });
@@ -297,9 +317,9 @@
     const gb = form.genel, takip = form.takip_tarihi || tarihTr(new Date());
     let anapara = 0, faiz = 0;
     const aktifK = (form.kalemler || []).filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k) {
-      const t = yuvarla(sayiCoz(k.tutar)), fd = kademeliFaizDetay(t, k.faiz_baslangic, takip, k.faiz_turu || "yasal", k.ozel_oran), f = fd.faiz;
+      const t = yuvarla(sayiCoz(k.tutar)), fd = mfKademeliFaizDetay(k, t, k.faiz_baslangic, takip, k.faiz_turu || "yasal", k.ozel_oran), f = fd.faiz;
       anapara = yuvarla(anapara + t); faiz = yuvarla(faiz + f);
-      return { aciklama: k.aciklama || "Asıl Alacak", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: k.faiz_turu || "yasal" };
+      return { aciklama: k.aciklama || "Asıl Alacak", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: fd.ft || k.faiz_turu || "yasal" };
     });
     if (!aktifK.length) throw new Error("En az bir alacak kalemi girin.");
     const top = yuvarla(anapara + faiz);
@@ -790,6 +810,77 @@
     modal.style.display = "flex";
   }
 
+
+  // ==================== Mobil v17: ✍️ Manuel İşlemiş Faiz sekmesi (Kira / Nafaka / Genel Haciz) ====================
+  function mfMobTakip() { const t = $("#takipTarihi"); return (t && t.value) || tarihTr(new Date()); }
+  function mfMobGorunur(tur, kartId) {
+    const k = $(kartId);
+    return !!(global.UYAP_BRIDGE && global.UYAP_BRIDGE.getTur() === tur) && k && k.style.display !== "none";
+  }
+  function mfNafakaListesi() {
+    if (st.nafakaKalemler && st.nafakaKalemler.length) return st.nafakaKalemler;
+    if (st.__mfNafakaOto && st.__mfNafakaOtoAnahtar === mfNafakaAnahtar()) return st.__mfNafakaOto;
+    const aylik = yuvarla(sayiCoz(($("#mn_aylik") || {}).value));
+    const bas = tarihCoz(($("#mn_bas") || {}).value);
+    const out = [];
+    if (aylik > 0 && bas) {
+      let cur = bas, son = tarihCoz(mfMobTakip()) || new Date(), c = 0;
+      while (cur <= son && c < 120) {
+        out.push({ aciklama: (cur.getMonth() + 1) + "/" + cur.getFullYear() + " Birikmiş Nafaka", tutar: aylik, faiz_turu: "yasal", faiz_baslangic: tarihTr(cur), secili: true });
+        cur = ayEkle(cur, 1); c++;
+      }
+    }
+    st.__mfNafakaOto = out; st.__mfNafakaOtoAnahtar = mfNafakaAnahtar();
+    return out;
+  }
+  function mfNafakaAnahtar() { return [($("#mn_aylik") || {}).value, ($("#mn_bas") || {}).value, mfMobTakip()].join("|"); }
+  function mfNafakaYazilabilir() {
+    if (!(st.nafakaKalemler && st.nafakaKalemler.length)) st.nafakaKalemler = mfNafakaListesi().map(function (k) { return Object.assign({}, k); });
+    return st.nafakaKalemler;
+  }
+  function mfEkSatir(k, ad, takip) {
+    const M = global.UYAP_MANUEL_FAIZ;
+    const t = yuvarla(sayiCoz(k.tutar));
+    const bas = String(k.faiz_baslangic || "").trim();
+    const fd = mfKademeliFaizDetay(k, t, bas, takip, k.faiz_turu || "yasal", k.ozel_oran);
+    const gecerli = !!(bas && tarihCoz(bas));
+    const elle = String(k.manuel_islemis_faiz == null ? "" : k.manuel_islemis_faiz);
+    const ft = fd.ft || k.faiz_turu || "yasal";
+    return { ad: ad, tutar: t, para: "TL", basGoster: bas, okunamadi: !gecerli && ft !== "yok", secim: k.faiz_secim || "",
+      oran: k.manuel_oran || "", elleTutarGiris: elle, elleTutar: elle.trim() !== "", dokum: gecerli ? (fd.dokum || []) : [],
+      faiz: gecerli ? (Number(fd.faiz) || 0) : 0, secili: k.secili !== false,
+      otoEtiket: ({ yasal: "Dönemsel Yasal", ticari: "Dönemsel Ticari Avans", ticari_avans: "Dönemsel Ticari Avans", mevduat: "Dönemsel Mevduat", yok: "Faizsiz" })[k.faiz_turu || "yasal"] || "Dönemsel Yasal" };
+  }
+  function mfEkDegistir(liste, i, alan, v, sonra) {
+    const k = liste[i]; if (!k) return;
+    if (alan === "bas") k.faiz_baslangic = v;
+    else if (alan === "secim") k.faiz_secim = v;
+    else if (alan === "oran") k.manuel_oran = v;
+    else if (alan === "tutar") k.manuel_islemis_faiz = v;
+    if (sonra) sonra();
+  }
+  function mfMobEkKur() {
+    const M = global.UYAP_MANUEL_FAIZ; if (!M || global.__mfMobEk) return; global.__mfMobEk = true;
+    M.kaydet("kira", {
+      kapId: "mfPanelKira", sonra: "#mKiraKalemListe",
+      gorunur: function () { return mfMobGorunur("kira", "#mobKiraKart") || (!!(global.UYAP_BRIDGE && global.UYAP_BRIDGE.getTur() === "kira")); },
+      satirlar: function () { return (st.kiraKalemler || []).map(function (k) { return mfEkSatir(k, k.donem || "Kira", mfMobTakip()); }); },
+      degistir: function (i, alan, v) { mfEkDegistir(st.kiraKalemler, i, alan, v, function () { renderKiraKalem(); if (typeof kiraUyariCiz === "function") kiraUyariCiz(); }); }
+    });
+    M.kaydet("nafaka", {
+      kapId: "mfPanelNafaka", sonra: "#mNafWrap", ic: "son",
+      gorunur: function () { return !!(global.UYAP_BRIDGE && global.UYAP_BRIDGE.getTur() === "nafaka") && st.nafakaYol !== "cocuk_teslimi"; },
+      satirlar: function () { return mfNafakaListesi().map(function (k) { return mfEkSatir(k, k.aciklama || "Birikmiş Nafaka", mfMobTakip()); }); },
+      degistir: function (i, alan, v) { mfEkDegistir(mfNafakaYazilabilir(), i, alan, v, null); }
+    });
+    M.kaydet("genel", {
+      kapId: "mfPanelGenel", sonra: "#mGenelKalemListe",
+      gorunur: function () { return !!(global.UYAP_BRIDGE && global.UYAP_BRIDGE.getTur() === "genel"); },
+      satirlar: function () { return (st.genelKalemler || []).map(function (k) { return mfEkSatir(k, k.aciklama || "Alacak", mfMobTakip()); }); },
+      degistir: function (i, alan, v) { mfEkDegistir(st.genelKalemler, i, alan, v, function () { renderGenelKalem(); }); }
+    });
+  }
+  if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () { setTimeout(mfMobEkKur, 600); });
   global.UYAP_EK = {
     sekmeDegisti: sekmeDegisti,
     belgeOku: belgeOku,

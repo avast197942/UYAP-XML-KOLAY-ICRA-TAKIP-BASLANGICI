@@ -257,3 +257,44 @@ def isleyecek_metni(son_oran: float, sabit_mi: bool = False) -> str:
     if sabit_mi:
         return "Sözleşmesel Sabit Faiz " + oran_tr(son_oran)
     return "değişen oranlarda (güncel: %s)" % oran_tr(son_oran)
+
+
+# ==================== v1.17.0: Manuel İşlemiş Faiz sekmesi yardımcıları ====================
+def manuel_alanlari_oku(k: Dict[str, Any]) -> Dict[str, Any]:
+    """Kalem/evrak sözlüğünden manuel sekme alanlarını okur.
+    faiz_secim: '' (otomatik) | ticari | yasal | mevduat | sabit | yok
+    manuel_oran: sabit oran (%), manuel_islemis_faiz: elle girilen işlemiş faiz (TL)."""
+    secim = str(k.get("faiz_secim") or "").strip().lower()
+    if secim not in ("", "ticari", "ticari_avans", "yasal", "mevduat", "sabit", "yok"):
+        secim = ""
+    def _s(v):
+        if v in (None, ""):
+            return None
+        try:
+            t = str(v).strip().replace(" ", "")
+            if "," in t:
+                t = t.replace(".", "").replace(",", ".")
+            return float(t)
+        except ValueError:
+            return None
+    return {"secim": secim, "oran": _s(k.get("manuel_oran")), "tutar": _s(k.get("manuel_islemis_faiz"))}
+
+
+def dokum_olcekle(dokum: List[Dict[str, Any]], hedef: float) -> List[Dict[str, Any]]:
+    """Dönem satırlarını koruyarak toplamı elle girilen TL tutara oranlar."""
+    hedef = yuvarla(max(0.0, float(hedef or 0)))
+    dk = [dict(d) for d in (dokum or [])]
+    if hedef <= 0:
+        return []
+    top = sum(float(d.get("faiz") or 0) for d in dk)
+    if top <= 0:
+        return dk
+    yeni_top, son = 0.0, -1
+    for i, d in enumerate(dk):
+        d["faiz"] = yuvarla(float(d.get("faiz") or 0) * hedef / top)
+        yeni_top += d["faiz"]
+        if d["faiz"] > 0:
+            son = i
+    if son >= 0:
+        dk[son]["faiz"] = yuvarla(dk[son]["faiz"] + hedef - yeni_top)
+    return [d for d in dk if float(d.get("faiz") or 0) > 0]

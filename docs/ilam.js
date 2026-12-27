@@ -256,8 +256,13 @@
     const takip = tarihCoz(takipStr) || new Date();
     const isNet = mod === "net";
     let bAna = 0, bFaiz = 0, nAna = 0, nFaiz = 0;
-    const calcF = function (ana, ft, bas) {
+    const calcF = function (ana, ft, bas, k) {
       if (ana <= 0 || ft === "yok" || !bas || bas >= takip) return { faiz: 0, son_oran: 0, dokum: [] };
+      // Mobil v17: Manuel İşlemiş Faiz — satır bazında Manuel Sabit Oran (%)
+      if (k && k.faiz_secim === "sabit" && global.UYAP_DONEMSEL) {
+        const mo = Number(String(k.manuel_oran || "").replace(",", "."));
+        if (mo > 0) return global.UYAP_DONEMSEL.hesapla(ana, "yasal", bas, takip, { sabitOran: mo });
+      }
       if (global.UYAP_DONEMSEL) {
         global.UYAP_DONEMSEL.tcmbGuncelle({ mevduat_faizi_mt04: { oranlar: mt04Oranlar } });
         return global.UYAP_DONEMSEL.hesapla(ana, ft === "ticari_avans" ? "ticari" : ft, bas, takip);
@@ -272,8 +277,27 @@
       const bn = bnTur ? brutNetHesapla(tutar, bnTur) : null;
       const netTutar = bn ? bn.net : tutar;
       const bas = tarihCoz(k.faiz_baslangic);
-      const fb = calcF(tutar, k.faiz_turu || "yasal", bas);
-      const fn = bn ? calcF(netTutar, k.faiz_turu || "yasal", bas) : fb;
+      const mfIlamTur = function (kk) {
+        const sc = kk.faiz_secim || "";
+        if (sc === "ticari") return "ticari_avans";
+        if (["yasal", "mevduat", "yok"].indexOf(sc) >= 0) return sc;
+        return kk.faiz_turu || "yasal";
+      };
+      const ftEff = mfIlamTur(k);
+      let fb = calcF(tutar, ftEff, bas, k);
+      let fn = bn ? calcF(netTutar, ftEff, bas, k) : fb;
+      const mtStr = String(k.manuel_islemis_faiz == null ? "" : k.manuel_islemis_faiz).trim();
+      if (mtStr !== "" && ftEff !== "yok" && bas) {
+        const hedef = yuvarla(Math.max(0, Number(mtStr.replace(/\./g, "").replace(",", ".")) || 0));
+        const uyg = function (f) {
+          let dk = f.dokum || [];
+          if (dk.length && global.UYAP_MANUEL_FAIZ) dk = global.UYAP_MANUEL_FAIZ.dokumOlcekle(dk, hedef);
+          else if (hedef > 0) dk = [{ bas: tarihTr(bas), son: tarihTr(takip), gun: gunFarki(bas, takip), oran: f.son_oran || 0, faiz: hedef }];
+          else dk = [];
+          return Object.assign({}, f, { faiz: hedef, dokum: dk });
+        };
+        fb = uyg(fb); fn = bn ? uyg(fn) : fb;
+      }
       bAna += tutar; bFaiz += fb.faiz; nAna += netTutar; nFaiz += fn.faiz;
       const esas = (isNet && bn) ? netTutar : tutar;
       const isl = (isNet && bn) ? fn.faiz : fb.faiz;
@@ -971,5 +995,38 @@
     belgeTuruSekmeOnerisi: belgeTuruSekmeOnerisi,
     kesinlesmeKontrol: kesinlesmeKontrol
   };
+
+  // ==================== Mobil v17: ✍️ Manuel İşlemiş Faiz sekmesi (İlam) ====================
+  function mfMobIlamKur() {
+    const M = global.UYAP_MANUEL_FAIZ; if (!M || global.__mfMobIlam) return; global.__mfMobIlam = true;
+    M.kaydet("ilam", {
+      kapId: "mfPanelIlam", sonra: "#m_ilam_kalemler",
+      gorunur: function () { const k = $("#ilamKart"); return !!(global.UYAP_BRIDGE && global.UYAP_BRIDGE.getTur() === "ilam") && k && k.style.display !== "none"; },
+      satirlar: function () {
+        const hk = (st.sonHesap && st.sonHesap.kalemler) || [];
+        return st.kalemler.map(function (k, i) {
+          const h = hk[i] || {};
+          const bas = String(k.faiz_baslangic || "").trim();
+          const sc = k.faiz_secim || "";
+          const ft = sc === "ticari" ? "ticari_avans" : (["yasal", "mevduat", "yok"].indexOf(sc) >= 0 ? sc : (k.faiz_turu || "yasal"));
+          const gecerli = !!(M.tarihGecerli(bas));
+          const elle = String(k.manuel_islemis_faiz == null ? "" : k.manuel_islemis_faiz);
+          return { ad: k.ad || "Kalem", tutar: Number(h.esas_tutar != null ? h.esas_tutar : k.tutar) || 0, para: "TL",
+            basGoster: bas, okunamadi: !gecerli && ft !== "yok", secim: sc, oran: k.manuel_oran || "",
+            elleTutarGiris: elle, elleTutar: elle.trim() !== "", dokum: gecerli ? (h.dokum || []) : [], faiz: gecerli ? (Number(h.islemis_faiz) || 0) : 0,
+            otoEtiket: ({ mevduat: "Dönemsel Mevduat", yasal: "Dönemsel Yasal", ticari_avans: "Dönemsel Ticari Avans", yok: "Faizsiz" })[k.faiz_turu || "yasal"] || "Dönemsel Yasal" };
+        });
+      },
+      degistir: function (i, alan, v) {
+        const k = st.kalemler[i]; if (!k) return;
+        if (alan === "bas") k.faiz_baslangic = v;
+        else if (alan === "secim") k.faiz_secim = v;
+        else if (alan === "oran") k.manuel_oran = v;
+        else if (alan === "tutar") k.manuel_islemis_faiz = v;
+        if (alan === "bas") renderKalemler(); else guncelleHesap();
+      }
+    });
+  }
+  if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () { setTimeout(mfMobIlamKur, 500); });
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
 })(typeof window !== "undefined" ? window : globalThis);

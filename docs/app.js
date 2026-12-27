@@ -296,14 +296,33 @@
   }
 
   // Mobil v16: dönemsel faiz — TL bono/çek ticari (3095 m.2/2) dönemleri; elle girilen oran sabit kalır
-  function mobilDonemselFaiz(anapara, tur, para, faizBas, takipTarihi, oran) {
+  function mobilDonemselFaiz(anapara, tur, para, faizBas, takipTarihi, oran, mf) {
     const D = root.UYAP_DONEMSEL;
     const manuel = !!($("#faizOrani") && $("#faizOrani").dataset.manuel === "1");
-    const sabitMi = manuel || String(para || "TL").toUpperCase() !== "TL" || tur === "adi";
-    if (!D || !faizBas) return { faiz: round2(anapara * (oran / 100) * daysBetween(faizBas, takipTarihi) / 365), dokum: [], son_oran: oran, sabit: sabitMi };
-    const r = D.hesapla(anapara, tur === "adi" ? "yasal" : "ticari", faizBas, takipTarihi, sabitMi ? { sabitOran: oran } : {});
+    let sabitMi = manuel || String(para || "TL").toUpperCase() !== "TL" || tur === "adi";
+    // Mobil v17: Manuel İşlemiş Faiz sekmesi — satır bazında faiz türü / sabit oran / elle TL tutar
+    const secim = (mf && mf.faiz_secim) || "";
+    const mOran = mf ? parseSayi(mf.manuel_oran) : NaN;
+    let r;
+    if (!faizBas) return { faiz: 0, dokum: [], son_oran: oran, sabit: sabitMi };
+    if (secim === "yok") r = { faiz: 0, dokum: [], son_oran: 0 };
+    else if (!D) r = { faiz: round2(anapara * (oran / 100) * daysBetween(faizBas, takipTarihi) / 365), dokum: [] , son_oran: oran };
+    else if (secim === "sabit" && mOran > 0) { sabitMi = true; oran = mOran; r = D.hesapla(anapara, "ticari", faizBas, takipTarihi, { sabitOran: mOran }); }
+    else if (["ticari", "yasal", "mevduat"].indexOf(secim) >= 0) { sabitMi = false; r = D.hesapla(anapara, secim, faizBas, takipTarihi, {}); }
+    else r = D.hesapla(anapara, tur === "adi" ? "yasal" : "ticari", faizBas, takipTarihi, sabitMi ? { sabitOran: oran } : {});
     if (!sabitMi && r.son_oran) oran = r.son_oran;
-    return { faiz: r.faiz, dokum: r.dokum || [], son_oran: oran, sabit: sabitMi };
+    let dokum = r.dokum || [], faiz = r.faiz;
+    const mt = mf && String(mf.manuel_islemis_faiz == null ? "" : mf.manuel_islemis_faiz).trim() !== "" ? parseSayi(mf.manuel_islemis_faiz) : NaN;
+    if (isFinite(mt) && mt >= 0 && secim !== "yok") {
+      dokum = dokum.length && root.UYAP_MANUEL_FAIZ ? root.UYAP_MANUEL_FAIZ.dokumOlcekle(dokum, mt) : (mt > 0 ? [{ bas: faizBas, son: takipTarihi, gun: daysBetween(faizBas, takipTarihi), oran: oran, faiz: mt }] : []);
+      faiz = round2(mt);
+    }
+    return { faiz: faiz, dokum: dokum, son_oran: oran, sabit: sabitMi };
+  }
+  // Mobil v17: evrak bazında etkin faiz başlangıcı (elle girildiyse o; boş/geçersizse "" = Okunamadı)
+  function mfEvrakBas(g, tur, varsayilan) {
+    if (!g || !g.faiz_bas_elle) return varsayilan || "";
+    return tarihNormalize(g.faiz_baslangic) || "";
   }
   function mobilDonemSatirlari(sn, takipTarihi, paraBilgi, tarafIdleri, yeniId) {
     const D = root.UYAP_DONEMSEL;
@@ -440,9 +459,9 @@
       const faizOrani = isFinite(parseSayi(g.faiz_orani)) ? parseSayi(g.faiz_orani) : faizVars;
       let faizBas, gun, islemisFaiz, komisyonTutari, cekTazminati;
       if (tur === "cek") {
-        faizBas = ibraz;
-        gun = daysBetween(faizBas, takipTarihi);
-        const dfC = mobilDonemselFaiz(asilTutar, tur, para, faizBas, takipTarihi, faizOrani);
+        faizBas = mfEvrakBas(g, tur, ibraz);
+        gun = faizBas ? daysBetween(faizBas, takipTarihi) : 0;
+        const dfC = mobilDonemselFaiz(asilTutar, tur, para, faizBas, takipTarihi, faizOrani, g);
         islemisFaiz = dfC.faiz;
         var dfCek = dfC;
         const tazOran = g.cek_tazminati_aktif === false ? 0 : (isFinite(parseSayi(g.cek_tazminati_orani)) ? parseSayi(g.cek_tazminati_orani) / 100 : VARSAYILAN_CEK_TAZMINATI_ORANI);
@@ -450,9 +469,9 @@
         cekTazminati = round2(asilTutar * tazOran);
         komisyonTutari = round2(asilTutar * komOran);
       } else {
-        faizBas = tur === "bono" ? addDays(vade, 1) : takipTarihi;
-        gun = daysBetween(faizBas, takipTarihi);
-        const dfB = mobilDonemselFaiz(asilTutar, tur, para, faizBas, takipTarihi, faizOrani);
+        faizBas = mfEvrakBas(g, tur, tur === "bono" ? (vade ? addDays(vade, 1) : "") : takipTarihi);
+        gun = faizBas ? daysBetween(faizBas, takipTarihi) : 0;
+        const dfB = mobilDonemselFaiz(asilTutar, tur, para, faizBas, takipTarihi, faizOrani, g);
         islemisFaiz = dfB.faiz;
         var dfBono = dfB;
         const komOran = g.komisyon_aktif === false ? 0 : (isFinite(parseSayi(g.komisyon_orani)) ? parseSayi(g.komisyon_orani) / 100 : (tur === "bono" ? VARSAYILAN_KOMISYON_ORANI : 0));
@@ -845,15 +864,14 @@
       const asil = round2(Math.max(0, tutar - odeme));
       tAsil += asil;
       if (state.tur === "cek") {
-        const ibraz = tarihNormalize(ev.ibraz_tarihi);
-        const gun = ibraz ? daysBetween(ibraz, takip) : 0;
-        tFaiz += ibraz ? mobilDonemselFaiz(asil, state.tur, state.para, ibraz, takip, faizOrani).faiz : 0;
+        const ibraz = mfEvrakBas(ev, state.tur, tarihNormalize(ev.ibraz_tarihi));
+        tFaiz += ibraz ? mobilDonemselFaiz(asil, state.tur, state.para, ibraz, takip, faizOrani, ev).faiz : 0;
         tTaz += round2(asil * VARSAYILAN_CEK_TAZMINATI_ORANI);
         tKom += round2(asil * VARSAYILAN_KOMISYON_ORANI);
       } else {
         const vade = tarihNormalize(ev.vade);
-        const gun = (state.tur === "bono" && vade) ? daysBetween(addDays(vade, 1), takip) : 0;
-        tFaiz += (state.tur === "bono" && vade) ? mobilDonemselFaiz(asil, state.tur, state.para, addDays(vade, 1), takip, faizOrani).faiz : 0;
+        const vb = state.tur === "bono" ? mfEvrakBas(ev, state.tur, vade ? addDays(vade, 1) : "") : takip;
+        tFaiz += vb ? mobilDonemselFaiz(asil, state.tur, state.para, vb, takip, faizOrani, ev).faiz : 0;
         if (state.tur === "bono") tKom += round2(asil * VARSAYILAN_KOMISYON_ORANI);
       }
     });
@@ -1498,5 +1516,57 @@
     getSonVekaletnameMuvekkil: function () { return sonVekaletnameMuvekkil; },
     setIlkBorclu: function (bo) { if (!state.borclular.length) state.borclular.push(yeniBorclu("borclu")); Object.assign(state.borclular[0], { tip: bo.tip || "kisi", ad: bo.ad || "", kimlik: bo.kimlik || "", adres: bo.adres || "", il: bo.il || "", ilce: bo.ilce || "", mersis: bo.mersis || "" }); renderBorclular(); }
   };
+
+  // ==================== Mobil v17: ✍️ Manuel İşlemiş Faiz sekmesi (Bono / Çek) ====================
+  function mfMobTur() { return state.tur || "bono"; }
+  function mfMobVarsayilanBas(ev, tur) {
+    if (tur === "cek") return tarihNormalize(ev.ibraz_tarihi || ev.vade) || "";
+    if (tur === "bono") { const v = tarihNormalize(ev.vade); return v ? addDays(v, 1) : ""; }
+    return tarihNormalize($("#takipTarihi").value) || bugunStr();
+  }
+  function mfMobKur() {
+    const M = root.UYAP_MANUEL_FAIZ; if (!M || root.__mfMobSenet) return; root.__mfMobSenet = true;
+    M.kaydet("senet", {
+      kapId: "mfPanelSenet", sonra: "#canliOzet",
+      gorunur: function () { const k = $("#evrakKart"); return ["bono", "cek", "adi"].indexOf(mfMobTur()) >= 0 && k && k.style.display !== "none"; },
+      satirlar: function () {
+        const tur = mfMobTur(), takip = tarihNormalize($("#takipTarihi").value) || bugunStr();
+        const fv = varsayilanFaiz(tur, state.para, takip);
+        const oran = parseSayi($("#faizOrani").value) || fv.oran;
+        const ad = tur === "cek" ? "Çek" : (tur === "adi" ? "Senet" : "Bono");
+        return state.evraklar.map(function (ev, i) {
+          const tutar = parseSayi(ev.tutar) || 0;
+          let odeme = 0;
+          if (tur === "cek" && ev.odeme_turu !== "hayir") {
+            const kalan = parseSayi(ev.karsiliksiz_kalan), od = parseSayi(ev.odeme_tutari);
+            if (isFinite(kalan) && kalan > 0 && kalan <= tutar) odeme = round2(tutar - kalan);
+            else if (isFinite(od) && od > 0 && od < tutar) odeme = round2(od);
+          }
+          const asil = round2(Math.max(0, tutar - odeme));
+          const vars = mfMobVarsayilanBas(ev, tur);
+          const etkin = mfEvrakBas(ev, tur, vars);
+          const r = etkin ? mobilDonemselFaiz(asil, tur, state.para, etkin, takip, oran, ev) : { faiz: 0, dokum: [] };
+          const elleTutar = String(ev.manuel_islemis_faiz == null ? "" : ev.manuel_islemis_faiz);
+          return { ad: ad + " " + (i + 1), tutar: asil, para: state.para || "TL",
+            basGoster: ev.faiz_bas_elle ? (ev.faiz_baslangic || "") : etkin,
+            okunamadi: !etkin && ev.faiz_secim !== "yok",
+            basNot: tur === "cek" ? "Varsayılan: ibraz tarihi" : (tur === "bono" ? "Varsayılan: vade + 1 gün" : ""),
+            secim: ev.faiz_secim || "", oran: ev.manuel_oran || "", elleTutarGiris: elleTutar,
+            elleTutar: elleTutar.trim() !== "", dokum: r.dokum || [], faiz: r.faiz || 0,
+            otoEtiket: tur === "adi" ? "Dönemsel Yasal" : (($("#faizOrani").dataset.manuel === "1") ? "Sözleşmesel Sabit Faiz" : "Dönemsel Ticari Avans") };
+        });
+      },
+      degistir: function (i, alan, v) {
+        const ev = state.evraklar[i]; if (!ev) return;
+        if (alan === "bas") { ev.faiz_bas_elle = true; ev.faiz_baslangic = v; }
+        else if (alan === "secim") ev.faiz_secim = v;
+        else if (alan === "oran") ev.manuel_oran = v;
+        else if (alan === "tutar") ev.manuel_islemis_faiz = v;
+        guncelleCanliOzet();
+      }
+    });
+    setInterval(function () { M.yenile(); }, 1200);
+  }
+  if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () { setTimeout(mfMobKur, 400); });
   document.addEventListener("DOMContentLoaded", initApp);
 })(typeof window !== "undefined" ? window : globalThis);

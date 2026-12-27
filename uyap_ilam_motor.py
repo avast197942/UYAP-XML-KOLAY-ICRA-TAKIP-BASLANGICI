@@ -437,10 +437,14 @@ def ilam_hesapla(
     top_brut_ana = top_brut_faiz = 0.0
     top_net_ana = top_net_faiz = 0.0
 
-    def _faiz_hesap(anapara: float, faiz_turu: str, bas_d: Optional[date]) -> Dict[str, Any]:
+    def _faiz_hesap(anapara: float, faiz_turu: str, bas_d: Optional[date], sabit_oran: Optional[float] = None) -> Dict[str, Any]:
         ft = (faiz_turu or "yok").strip().lower()
         if anapara <= 0 or ft == "yok" or not bas_d or bas_d >= takip_d:
             return {"faiz": 0.0, "dokum": [], "son_oran": 0.0}
+        if sabit_oran and sabit_oran > 0:
+            # v1.17.0 Manuel İşlemiş Faiz: satır bazında Manuel Sabit Oran (%)
+            import uyap_donemsel_faiz as _DF
+            return _DF.sabit(anapara, bas_d, takip_d, float(sabit_oran), "Sözleşmesel Sabit Faiz")
         if ft == "mevduat":
             return mevduat_faizi_yillik_devre(anapara, bas_d, takip_d, mevduat_oranlar)
         if ft == "ticari_avans":
@@ -464,13 +468,32 @@ def ilam_hesapla(
         faiz_turu = str(k.get("faiz_turu") or "yasal").strip().lower()
         bas_str = str(k.get("faiz_baslangic") or "").strip()
         bas_d = tarih_coz(bas_str)
+        # v1.17.0 Manuel İşlemiş Faiz sekmesi
+        import uyap_donemsel_faiz as _DFM
+        _m = _DFM.manuel_alanlari_oku(k)
+        _sabit = None
+        if _m["secim"] == "sabit" and _m["oran"] and _m["oran"] > 0:
+            _sabit = _m["oran"]
+        elif _m["secim"] in ("ticari", "ticari_avans", "yasal", "mevduat", "yok"):
+            faiz_turu = "ticari_avans" if _m["secim"].startswith("ticari") else _m["secim"]
 
         bn_tur = kalem_brut_net_turu(kod, ad) if brut_mu else None
         bn = brut_net_hesapla(tutar, bn_tur) if bn_tur else None
         net_tutar = bn["net"] if bn else tutar
 
-        f_brut = _faiz_hesap(tutar, faiz_turu, bas_d)
-        f_net = _faiz_hesap(net_tutar, faiz_turu, bas_d) if bn else f_brut
+        f_brut = _faiz_hesap(tutar, faiz_turu, bas_d, _sabit)
+        f_net = _faiz_hesap(net_tutar, faiz_turu, bas_d, _sabit) if bn else f_brut
+        if _m["tutar"] is not None and _m["tutar"] >= 0 and faiz_turu != "yok" and bas_d:
+            _hedef = _yuvarla(float(_m["tutar"]))
+            def _uygula(f):
+                dk = f.get("dokum") or []
+                if dk:
+                    dk = _DFM.dokum_olcekle(dk, _hedef)
+                elif _hedef > 0:
+                    dk = [{"bas": tarih_tr(bas_d), "son": tarih_tr(takip_d), "gun": (takip_d - bas_d).days, "oran": f.get("son_oran", 0.0), "faiz": _hedef}]
+                return dict(f, faiz=_hedef, dokum=dk)
+            f_brut = _uygula(f_brut)
+            f_net = _uygula(f_net) if bn else f_brut
 
         top_brut_ana += tutar
         top_brut_faiz += f_brut["faiz"]

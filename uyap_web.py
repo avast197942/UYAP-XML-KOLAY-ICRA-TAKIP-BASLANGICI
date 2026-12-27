@@ -35,7 +35,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.16.0"
+APP_VERSION = "1.17.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1107,6 +1107,21 @@ def xml_uret(form):
             cek_tazminati_tutari=cek_taz_i,
             cek_tazminati_ciranta_haric=bool(g.get("cek_tazminati_ciranta_haric", True)),
         ))
+        # v1.17.0 Manuel İşlemiş Faiz sekmesi alanları
+        _sn = senetler[-1]
+        _sn.faiz_bas_elle = bool(g.get("faiz_bas_elle"))
+        _sn.faiz_baslangic = tarih_normalize(_metin(g.get("faiz_baslangic"))) or ""
+        if _sn.faiz_bas_elle and not _sn.faiz_baslangic:
+            uyarilar.append(f"{etk or (belge_etiket.capitalize() + ': ')}Faiz başlangıç tarihi Okunamadı — Manuel İşlemiş Faiz sekmesinden tarih girin (işlemiş faiz hesaplanmadı).")
+        _sn.faiz_secim = _metin(g.get("faiz_secim")).lower()
+        try:
+            _sn.manuel_oran = _sayi(g.get("manuel_oran"), etk + "Manuel sabit oran", zorunlu=False, sifir_olur=True) if g.get("manuel_oran") not in (None, "") else None
+        except Exception:
+            _sn.manuel_oran = None
+        try:
+            _sn.manuel_islemis_faiz = _sayi(g.get("manuel_islemis_faiz"), etk + "Manuel işlemiş faiz", zorunlu=False, sifir_olur=True) if g.get("manuel_islemis_faiz") not in (None, "") else None
+        except Exception:
+            _sn.manuel_islemis_faiz = None
     senet = senetler[0]
     tutar, vade, faiz, komisyon, odeme = senet.tutar, senet.vade, senet.faiz_orani, senet.komisyon_tutari, senet.odeme_tutari
 
@@ -1186,13 +1201,15 @@ def xml_uret(form):
         toplam_doviz = 0.0
         for sn in senetler:
             if sn.tur == "cek":
-                faiz_bas = datetime.strptime(sn.ibraz_tarihi or sn.vade, "%d/%m/%Y")
+                _fb = U.UyapXmlOlusturucu()._manuel_faiz_bas(sn, sn.ibraz_tarihi or sn.vade) or takip
+                faiz_bas = datetime.strptime(_fb, "%d/%m/%Y")
                 gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
                 asil_i = round(max(0.0, sn.tutar - sn.odeme_tutari), 2)
                 islemis = U.UyapXmlOlusturucu()._donemsel_islemis(sn, asil_i, faiz_bas.strftime("%d/%m/%Y"), takip)
                 toplam_doviz += asil_i + sn.cek_tazminati_tutari + sn.komisyon_tutari + islemis
             else:
-                faiz_bas = (datetime.strptime(sn.vade, "%d/%m/%Y") + timedelta(days=1)) if tur == "bono" else datetime.strptime(takip, "%d/%m/%Y")
+                _fb0 = ((datetime.strptime(sn.vade, "%d/%m/%Y") + timedelta(days=1)) if tur == "bono" else datetime.strptime(takip, "%d/%m/%Y")).strftime("%d/%m/%Y")
+                faiz_bas = datetime.strptime(U.UyapXmlOlusturucu()._manuel_faiz_bas(sn, _fb0) or takip, "%d/%m/%Y")
                 gun = max(0, (datetime.strptime(takip, "%d/%m/%Y") - faiz_bas).days)
                 islemis = U.UyapXmlOlusturucu()._donemsel_islemis(sn, sn.tutar, faiz_bas.strftime("%d/%m/%Y"), takip)
                 toplam_doviz += sn.tutar - sn.odeme_tutari + sn.komisyon_tutari + islemis
@@ -1808,11 +1825,11 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path == "/donemsel_faiz.js":
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js"):
                 try:
-                    _p = BASE / "docs" / "donemsel_faiz.js"
+                    _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
-                        _p = Path(getattr(sys, "_MEIPASS", ".")) / "docs" / "donemsel_faiz.js"
+                        _p = Path(getattr(sys, "_MEIPASS", ".")) / "docs" / u.path.lstrip("/")
                     _b = _p.read_bytes()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/javascript; charset=utf-8")
@@ -2384,8 +2401,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.16.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.16.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.17.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.17.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3124,6 +3141,7 @@ button.ana:hover{background:var(--ana2)}
 </div>
 
 <script src="/donemsel_faiz.js"></script>
+<script src="/manuel_faiz.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -4103,7 +4121,8 @@ async function xmlOlustur(){
             hesap_no:(girdiBul("senet.hesap_no")||{value:""}).value, odeme_yeri:(girdiBul("senet.odeme_yeri")||{value:""}).value,
             faiz_orani:$("#faiz").value, faiz_elle: !!durum.faizElle, komisyon_tutari:$("#komisyon").value, komisyon_var:$("#komisyonVar")?$("#komisyonVar").checked:true,
             cek_tazminati_tutari:$("#cekTazminat")?$("#cekTazminat").value:"0", cek_tazminati_var:$("#cekTazminatVar")?$("#cekTazminatVar").checked:false,
-            odeme_tutari:$("#odeme").value, odeme_turu:(girdiBul("senet.tur").value==="cek"?cekBankaSecim:""), kur:$("#kur").value},
+            odeme_tutari:$("#odeme").value, odeme_turu:(girdiBul("senet.tur").value==="cek"?cekBankaSecim:""), kur:$("#kur").value,
+            ...mfSenetAlanlari(0)},
     senetler: ekBonoTopla(),
     takip_tarihi: $("#takip").value,
     alacakli: tarafTopla("alacakli"),
@@ -4228,20 +4247,39 @@ function donemFaizKalemDokumHtml(k){
   if(!dk.length) return "";
   return donemFaizSatirlariHtml(dk);
 }
-function islemisFaizHesap(tutar, oran, vade, takip, tur, odeme){
+function paraErken(){ const e = girdiBul("senet.para"); return e ? (e.value || "TL") : "TL"; }
+function islemisFaizHesap(tutar, oran, vade, takip, tur, odeme, mfIdx){
   const t2 = bonoTarih(takip) || new Date();
   let bas, matrah = tutar;
+  const mfK = (mfIdx !== undefined && mfIdx !== null && typeof mfSenetKayit === "function") ? mfSenetKayit(mfIdx) : null;
+  const mfPush0 = () => { if(mfIdx !== undefined && mfIdx !== null){ window.__sonDonemFaiz = window.__sonDonemFaiz || []; window.__sonDonemFaiz.push({tur, anapara: matrah, sabit:false, dokum: [], faiz: 0, son_oran: 0}); } return 0; };
   if(tur==="cek"){
-    const v=bonoTarih(vade); if(!v) return 0;
-    bas = v; // TTK m. 818/1-k yollamasıyla m. 725: ibraz gününden itibaren
+    const v=bonoTarih(vade);
     matrah = Math.max(0, tutar - (odeme||0));
+    if(!v && !(mfK && mfK.faiz_bas_elle)) return mfPush0();
+    bas = v || t2; // TTK m. 818/1-k yollamasıyla m. 725: ibraz gününden itibaren
   } else if(tur==="bono"){
-    const v=bonoTarih(vade); if(!v) return 0;
-    bas = new Date(v.getTime()+86400000); // Sinerji uyumu: vade+1
+    const v=bonoTarih(vade);
+    if(!v && !(mfK && mfK.faiz_bas_elle)) return mfPush0();
+    bas = v ? new Date(v.getTime()+86400000) : t2; // Sinerji uyumu: vade+1
   } else {
     bas = t2;
   }
+  // v1.17.0: Manuel İşlemiş Faiz sekmesi — elle girilen faiz başlangıcı / tür / oran / TL tutar
+  if(mfK && mfK.faiz_bas_elle){
+    const mb = bonoTarih(mfK.faiz_baslangic);
+    if(!mb) return mfPush0(); // Okunamadı: tarih uydurulmaz, faiz hesaplanmaz
+    bas = mb;
+  }
   const gun = Math.max(0, Math.round((t2 - bas)/86400000));
+  if(mfK && (mfK.faiz_bas_elle || mfK.faiz_secim || String(mfK.manuel_islemis_faiz||"") !== "")){
+    const p2m = n => String(n).padStart(2,"0");
+    const trm = d => p2m(d.getDate())+"/"+p2m(d.getMonth()+1)+"/"+d.getFullYear();
+    const rm = mfSenetHesap(matrah, trm(bas), trm(t2), tur, paraErken(), oran, mfK);
+    window.__sonDonemFaiz = window.__sonDonemFaiz || [];
+    window.__sonDonemFaiz.push({tur, anapara: matrah, sabit: rm.sabit, dokum: rm.dokum, faiz: rm.faiz, son_oran: rm.son_oran, bas: trm(bas), takip: trm(t2)});
+    return rm.faiz;
+  }
   // v1.16.0: dönemsel (kademeli) basit faiz — elle girilen oran "Sözleşmesel Sabit Faiz" olarak sabit kalır
   const D = window.UYAP_DONEMSEL;
   const paraEl = girdiBul("senet.para"); const para = paraEl ? (paraEl.value || "TL") : "TL";
@@ -4254,7 +4292,9 @@ function islemisFaizHesap(tutar, oran, vade, takip, tur, odeme){
     window.__sonDonemFaiz.push({tur, anapara: matrah, sabit: sabitMi, dokum: r.dokum, faiz: r.faiz, son_oran: r.son_oran, bas: tr(bas), takip: tr(t2)});
     return r.faiz;
   }
-  return Math.round(matrah * (oran/100) * gun / 365 * 100) / 100;
+  const sonF = Math.round(matrah * (oran/100) * gun / 365 * 100) / 100;
+  if(mfIdx !== undefined && mfIdx !== null){ window.__sonDonemFaiz = window.__sonDonemFaiz || []; window.__sonDonemFaiz.push({tur, anapara: matrah, sabit:false, dokum: [], faiz: sonF, son_oran: oran}); }
+  return sonF;
 }
 function ekBonolariCiz(){
   const kap = $("#ekBonolar"); if(!kap) return;
@@ -4330,12 +4370,12 @@ document.addEventListener("change", ev=>{
 });
 function ekBonoTopla(){
   const turEl=girdiBul("senet.tur"); const cekMi = turEl && turEl.value==="cek";
-  return ekBonolar.map(b=>{
+  return ekBonolar.map((b,i)=>{
     const t=sayiOku(b.tutar)||0, od=sayiOku(b.odeme)||0;
     const matrah = cekMi ? Math.max(0, t - od) : t;
     const kom = b.komisyon ? Math.round(matrah*0.003*100)/100 : 0;
     const taz = (cekMi && b.tazminat!==false) ? Math.round(matrah*0.10*100)/100 : 0;
-    const obj = {tutar:b.tutar, tanzim:b.tanzim, vade:b.vade, faiz_orani:b.faiz, komisyon_tutari:String(kom).replace(".",","), odeme_tutari:b.odeme||"0", para:girdiBul("senet.para").value};
+    const obj = Object.assign({tutar:b.tutar, tanzim:b.tanzim, vade:b.vade, faiz_orani:b.faiz, komisyon_tutari:String(kom).replace(".",","), odeme_tutari:b.odeme||"0", para:girdiBul("senet.para").value}, mfSenetAlanlari(i+1));
     if(cekMi){
       obj.ibraz_tarihi = b.vade;
       obj.cek_no = b.cek_no||""; obj.banka_adi = b.banka_adi||""; obj.banka_sube_adi = b.banka_sube_adi||"";
@@ -4351,16 +4391,16 @@ function toplamOzetGuncelle(){
   const turEl=girdiBul("senet.tur"); if(!turEl){ k.innerHTML=""; return; }
   const tur=turEl.value||"bono", para=girdiBul("senet.para").value||"TL", takip=$("#takip").value;
   const cekMi = tur==="cek";
-  const liste=[{tutar:sayiOku(girdiBul("senet.tutar").value)||0, vade:girdiBul("senet.vade").value, faiz:sayiOku($("#faiz").value)||0,
+  const liste=[{mfIdx:0, tutar:sayiOku(girdiBul("senet.tutar").value)||0, vade:girdiBul("senet.vade").value, faiz:sayiOku($("#faiz").value)||0,
     kom:sayiOku($("#komisyon").value)||0, taz:cekMi?(sayiOku($("#cekTazminat").value)||0):0, od:sayiOku($("#odeme").value)||0}];
-  ekBonolar.forEach(b=>{
+  ekBonolar.forEach((b,bi)=>{
     const t=sayiOku(b.tutar)||0, od=sayiOku(b.odeme)||0, m=cekMi?Math.max(0,t-od):t;
-    liste.push({tutar:t, vade:b.vade, faiz:sayiOku(b.faiz)||0, kom:b.komisyon?Math.round(m*0.003*100)/100:0,
+    liste.push({mfIdx:bi+1, tutar:t, vade:b.vade, faiz:sayiOku(b.faiz)||0, kom:b.komisyon?Math.round(m*0.003*100)/100:0,
       taz:(cekMi && b.tazminat!==false)?Math.round(m*0.10*100)/100:0, od:od});
   });
   let asil=0, faiz=0, kom=0, taz=0, od=0;
   window.__sonDonemFaiz = [];
-  liste.forEach(x=>{ asil+=x.tutar; od+=x.od; kom+=x.kom; taz+=x.taz; faiz+=islemisFaizHesap(x.tutar, x.faiz, x.vade, takip, tur, x.od); });
+  liste.forEach(x=>{ asil+=x.tutar; od+=x.od; kom+=x.kom; taz+=x.taz; faiz+=islemisFaizHesap(x.tutar, x.faiz, x.vade, takip, tur, x.od, x.mfIdx); });
   const genel = (asil - od) + faiz + taz + kom;
   let html = "<b>Toplam Özet:</b> "+liste.length+(cekMi?" çek":" senet")
     +" · "+(cekMi?"Karşılıksız asıl alacak":"Asıl alacak")+": <b>"+trSayi(cekMi?(asil-od):asil)+" "+para+"</b>"
@@ -5570,6 +5610,216 @@ ibanlariYukle();
 qwenAyarYukle();
 ilamBorcluVekilleriCiz();
 
+// ==================== v1.17.0: ✍️ Manuel İşlemiş Faiz sekmesi (6 takip türü) ====================
+const mfSenet0 = {faiz_bas_elle:false, faiz_baslangic:"", faiz_secim:"", manuel_oran:"", manuel_islemis_faiz:""};
+function mfTarihGecerli(s){ return !!(window.UYAP_MANUEL_FAIZ && window.UYAP_MANUEL_FAIZ.tarihGecerli(s)); }
+function mfSayi(v){ const n = window.UYAP_MANUEL_FAIZ ? window.UYAP_MANUEL_FAIZ.sayi(v) : NaN; return n; }
+function mfGunEkle(s, n){ const d = bonoTarih(s); if(!d) return ""; d.setDate(d.getDate()+n); const p=x=>String(x).padStart(2,"0"); return p(d.getDate())+"/"+p(d.getMonth()+1)+"/"+d.getFullYear(); }
+function mfAktifTur(){ try { return durum.aktifSekme || aktifUstSekmeBul() || "bono"; } catch(e){ return "bono"; } }
+function mfSenetTur(){ const t = girdiBul("senet.tur"); return (t && t.value) || "bono"; }
+function mfSenetKayit(i){
+  if(i === 0) return mfSenet0;
+  if(!ekBonolar[i-1]) return {};
+  const b = ekBonolar[i-1];
+  if(b.faiz_bas_elle === undefined) b.faiz_bas_elle = false;
+  return b;
+}
+function mfSenetVarsayilanBas(i, tur){
+  let vade = "";
+  if(i === 0){ const v = girdiBul("senet.vade"); vade = v ? v.value : ""; }
+  else vade = (ekBonolar[i-1] || {}).vade || "";
+  if(!bonoTarih(vade)) return "";
+  if(tur === "cek") return vade;           // ibraz gününden itibaren
+  if(tur === "bono") return mfGunEkle(vade, 1); // vade + 1
+  return $("#takip") ? $("#takip").value : "";
+}
+function mfSenetEtkinBas(i, tur){
+  const k = mfSenetKayit(i);
+  if(k.faiz_bas_elle) return mfTarihGecerli(k.faiz_baslangic) ? k.faiz_baslangic : "";
+  return mfSenetVarsayilanBas(i, tur);
+}
+function mfSenetAlanlari(i){
+  const k = mfSenetKayit(i);
+  const o = {};
+  if(k.faiz_bas_elle){ o.faiz_bas_elle = true; o.faiz_baslangic = mfTarihGecerli(k.faiz_baslangic) ? k.faiz_baslangic : ""; }
+  if(k.faiz_secim) o.faiz_secim = k.faiz_secim;
+  if(k.manuel_oran !== undefined && k.manuel_oran !== "") o.manuel_oran = k.manuel_oran;
+  if(k.manuel_islemis_faiz !== undefined && k.manuel_islemis_faiz !== "") o.manuel_islemis_faiz = k.manuel_islemis_faiz;
+  return o;
+}
+function mfSenetHesap(anapara, bas, takip, tur, para, oran, k){
+  const D = window.UYAP_DONEMSEL;
+  const secim = (k && k.faiz_secim) || "";
+  let sabitMi = !!durum.faizElle || para !== "TL";
+  let r, kullanilanOran = oran;
+  if(!D || !bas) r = {faiz:0, dokum:[], son_oran: oran};
+  else if(secim === "yok") r = {faiz:0, dokum:[], son_oran:0};
+  else if(secim === "sabit" && mfSayi(k.manuel_oran) > 0){ sabitMi = true; kullanilanOran = mfSayi(k.manuel_oran); r = D.hesapla(anapara, "ticari", bas, takip, {sabitOran: kullanilanOran}); }
+  else if(["ticari","yasal","mevduat"].includes(secim)){ sabitMi = false; r = D.hesapla(anapara, secim, bas, takip, {}); if(r.son_oran) kullanilanOran = r.son_oran; }
+  else if(sabitMi || tur === "adi"){ r = D.hesapla(anapara, tur === "adi" ? "yasal" : "ticari", bas, takip, {sabitOran: oran}); sabitMi = true; }
+  else { r = D.hesapla(anapara, "ticari", bas, takip, {}); if(r.son_oran) kullanilanOran = r.son_oran; }
+  let dokum = r.dokum || [], faiz = Number(r.faiz) || 0, elle = false;
+  const mt = k ? mfSayi(k.manuel_islemis_faiz) : NaN;
+  if(isFinite(mt) && mt >= 0 && secim !== "yok" && bas){
+    dokum = dokum.length ? window.UYAP_MANUEL_FAIZ.dokumOlcekle(dokum, mt) : (mt > 0 ? [{bas: bas, son: takip, gun: 0, oran: kullanilanOran, faiz: mt}] : []);
+    faiz = mt; elle = true;
+  }
+  return {faiz: Math.round(faiz*100)/100, dokum, son_oran: r.son_oran || kullanilanOran, sabit: sabitMi, elle};
+}
+
+// --- İlam / Kira / Nafaka / Genel kalem yardımcıları ---
+function mfKalemEtkinTur(k, vars){
+  const s = k.faiz_secim || "";
+  if(s === "ticari") return vars === "ticari" ? "ticari" : "ticari_avans";
+  if(["yasal","mevduat","yok"].includes(s)) return s;
+  return k.faiz_turu || vars;
+}
+function mfKalemHesapYerel(k, anapara, takip, varsTur){
+  const D = window.UYAP_DONEMSEL;
+  const bas = mfTarihGecerli(k.faiz_baslangic) ? k.faiz_baslangic : "";
+  const ft = mfKalemEtkinTur(k, varsTur);
+  let r = {faiz:0, dokum:[], son_oran:0};
+  if(D && bas && anapara > 0 && ft !== "yok"){
+    if(k.faiz_secim === "sabit" && mfSayi(k.manuel_oran) > 0) r = D.hesapla(anapara, ft, bas, takip, {sabitOran: mfSayi(k.manuel_oran)});
+    else if(varsTur === "genel" && k.ozel_oran && !k.faiz_secim) r = D.hesapla(anapara, ft, bas, takip, {sabitOran: mfSayi(k.ozel_oran)});
+    else r = D.hesapla(anapara, ft === "ticari_avans" ? "ticari" : ft, bas, takip, {});
+  }
+  let dokum = r.dokum || [], faiz = Number(r.faiz) || 0, elle = false;
+  const mt = mfSayi(k.manuel_islemis_faiz);
+  if(isFinite(mt) && mt >= 0 && ft !== "yok" && bas){
+    dokum = dokum.length ? window.UYAP_MANUEL_FAIZ.dokumOlcekle(dokum, mt) : (mt > 0 ? [{bas, son: takip, gun: 0, oran: r.son_oran || 0, faiz: mt}] : []);
+    faiz = mt; elle = true;
+  }
+  return {faiz, dokum, elle, okunamadi: !bas && ft !== "yok"};
+}
+function mfNafakaKaynak(){
+  if(ekDurum.nafakaKalemler.length) return ekDurum.nafakaKalemler;
+  const h = ekDurum.nafakaSonHesap;
+  return (h && h.kalemler) ? h.kalemler : [];
+}
+function mfNafakaDuzenlenebilir(){
+  // Otomatik üretilen birikmiş aylar ilk düzenlemede kalem listesine alınır (hesap aynı kalır)
+  if(!ekDurum.nafakaKalemler.length){
+    const h = ekDurum.nafakaSonHesap;
+    if(h && h.kalemler && h.kalemler.length){
+      ekDurum.nafakaKalemler = h.kalemler.map(k => ({aciklama: k.aciklama || "Birikmiş Nafaka", tutar: String(k.tutar ?? ""), faiz_turu: k.faiz_turu || "yasal", faiz_baslangic: k.faiz_baslangic || "", secili: k.secili !== false}));
+      nafakaKalemCiz();
+    }
+  }
+  return ekDurum.nafakaKalemler;
+}
+function mfKalemDegistir(liste, i, alan, v, yenidenCiz, hesapla){
+  const k = liste[i]; if(!k) return;
+  if(alan === "bas") k.faiz_baslangic = v;
+  else if(alan === "secim") k.faiz_secim = v;
+  else if(alan === "oran") k.manuel_oran = v;
+  else if(alan === "tutar") k.manuel_islemis_faiz = v;
+  if(alan === "bas" && yenidenCiz) yenidenCiz();
+  hesapla();
+}
+function mfKalemSatir(k, hk, ad, takip, varsTur){
+  const tutar = sayiOku(k.tutar) || 0;
+  const bas = String(k.faiz_baslangic || "").trim();
+  const ft = mfKalemEtkinTur(k, varsTur === "genel" ? "yasal" : varsTur);
+  let dokum = [], faiz = 0, elle = false;
+  if(hk){
+    dokum = hk.faiz_dokum || hk.dokum || [];
+    faiz = Number(hk.islemis_faiz) || 0;
+    elle = isFinite(mfSayi(k.manuel_islemis_faiz)) && mfSayi(k.manuel_islemis_faiz) >= 0;
+  } else {
+    const y = mfKalemHesapYerel(k, tutar, takip, varsTur);
+    dokum = y.dokum; faiz = y.faiz; elle = y.elle;
+  }
+  const okunamadi = !mfTarihGecerli(bas) && ft !== "yok";
+  const otoAd = {yasal:"Dönemsel Yasal", ticari:"Dönemsel Ticari Avans", ticari_avans:"Dönemsel Ticari Avans", mevduat:"Dönemsel Mevduat", yok:"Faizsiz"}[k.faiz_turu || "yasal"] || "Dönemsel Yasal";
+  return {ad, tutar, para:"TL", basGoster: mfTarihGecerli(bas) ? bas : (bas ? bas : ""), okunamadi, secim: k.faiz_secim || "", oran: k.manuel_oran || "",
+    elleTutarGiris: k.manuel_islemis_faiz || "", elleTutar: elle, dokum: okunamadi ? [] : dokum, faiz: okunamadi ? 0 : faiz, secili: k.secili !== false, otoEtiket: otoAd};
+}
+
+function mfAdaptorleriKur(){
+  const M = window.UYAP_MANUEL_FAIZ; if(!M) return;
+  // Bono / Çek
+  M.kaydet("senet", {
+    kapId: "mfPanelSenet", sonra: "#toplamOzet",
+    gorunur: () => ["bono","cek","adi"].includes(mfAktifTur()) && !!$("#sec2Kart") && $("#sec2Kart").style.display !== "none",
+    satirlar: () => {
+      const tur = mfSenetTur(), para = (girdiBul("senet.para") || {}).value || "TL", takip = $("#takip").value;
+      const ad = tur === "cek" ? "Çek" : (tur === "adi" ? "Senet" : "Bono");
+      const L = window.__sonDonemFaiz || [];
+      const n = 1 + ekBonolar.length;
+      const out = [];
+      for(let i=0;i<n;i++){
+        const k = mfSenetKayit(i);
+        let tutar = 0, od = 0;
+        if(i === 0){ tutar = sayiOku(girdiBul("senet.tutar").value) || 0; od = sayiOku($("#odeme").value) || 0; }
+        else { tutar = sayiOku(ekBonolar[i-1].tutar) || 0; od = sayiOku(ekBonolar[i-1].odeme) || 0; }
+        const anapara = tur === "cek" ? Math.max(0, tutar - od) : tutar;
+        const etkin = mfSenetEtkinBas(i, tur);
+        const x = L[i] || {};
+        const ok = !etkin && (k.faiz_secim !== "yok");
+        out.push({ad: ad + " " + (i+1), tutar: anapara, para, basGoster: k.faiz_bas_elle ? (k.faiz_baslangic || "") : etkin, okunamadi: ok,
+          basNot: tur === "cek" ? "Varsayılan: ibraz tarihi" : (tur === "bono" ? "Varsayılan: vade + 1 gün" : ""),
+          secim: k.faiz_secim || "", oran: k.manuel_oran || "", elleTutarGiris: k.manuel_islemis_faiz || "",
+          elleTutar: isFinite(mfSayi(k.manuel_islemis_faiz)) && String(k.manuel_islemis_faiz||"") !== "",
+          dokum: ok ? [] : (x.dokum || []), faiz: ok ? 0 : (Number(x.faiz) || 0),
+          otoEtiket: tur === "adi" ? "Dönemsel Yasal" : (durum.faizElle ? "Sözleşmesel Sabit Faiz" : "Dönemsel Ticari Avans")});
+      }
+      return out;
+    },
+    degistir: (i, alan, v) => {
+      const k = mfSenetKayit(i); if(!k) return;
+      if(alan === "bas"){ k.faiz_bas_elle = true; k.faiz_baslangic = v; }
+      else if(alan === "secim") k.faiz_secim = v;
+      else if(alan === "oran") k.manuel_oran = v;
+      else if(alan === "tutar") k.manuel_islemis_faiz = v;
+      toplamOzetGuncelle();
+    }
+  });
+  M.kaydet("ilam", {
+    kapId: "mfPanelIlam", sonra: () => { const t = $("#ilamKalemGovde"); return t ? t.closest("div[style*='overflow']") || t.parentNode : null; },
+    gorunur: () => mfAktifTur() === "ilam",
+    satirlar: () => {
+      const hk = (ilamDurum.sonHesap && ilamDurum.sonHesap.kalemler) || [];
+      const takip = $("#ilam_takip_tarihi").value || $("#takip").value;
+      return ilamDurum.kalemler.map((k,i) => mfKalemSatir(k, hk[i], k.ad || "Kalem", takip, "yasal"));
+    },
+    degistir: (i, alan, v) => mfKalemDegistir(ilamDurum.kalemler, i, alan, v, ilamKalemCiz, ilamHesaplaCanli)
+  });
+  M.kaydet("kira", {
+    kapId: "mfPanelKira", sonra: () => { const t = $("#kiraKalemGovde"); return t ? (t.closest("table") || t) : null; },
+    gorunur: () => mfAktifTur() === "kira",
+    satirlar: () => {
+      const hk = (ekDurum.kiraSonHesap && ekDurum.kiraSonHesap.kalemler) || [];
+      const takip = $("#kira_takip_tarihi").value || $("#takip").value;
+      return ekDurum.kiraKalemler.map((k,i) => mfKalemSatir(k, hk[i], k.donem || "Kira", takip, "yasal"));
+    },
+    degistir: (i, alan, v) => mfKalemDegistir(ekDurum.kiraKalemler, i, alan, v, kiraKalemCiz, kiraHesaplaCanli)
+  });
+  M.kaydet("nafaka", {
+    kapId: "mfPanelNafaka", sonra: () => { const t = $("#nafakaKalemGovde"); return t ? (t.closest("table") || t) : null; },
+    gorunur: () => mfAktifTur() === "nafaka",
+    satirlar: () => {
+      const liste = mfNafakaKaynak();
+      const hk = (ekDurum.nafakaSonHesap && ekDurum.nafakaSonHesap.kalemler) || [];
+      const takip = $("#naf_takip_tarihi").value || $("#takip").value;
+      return liste.map((k,i) => mfKalemSatir(k, hk[i], k.aciklama || "Birikmiş Nafaka", takip, "yasal"));
+    },
+    degistir: (i, alan, v) => mfKalemDegistir(mfNafakaDuzenlenebilir(), i, alan, v, nafakaKalemCiz, nafakaHesaplaCanli)
+  });
+  M.kaydet("genel", {
+    kapId: "mfPanelGenel", sonra: () => { const t = $("#genelKalemGovde"); return t ? (t.closest("table") || t) : null; },
+    gorunur: () => mfAktifTur() === "genel",
+    satirlar: () => {
+      const hk = (ekDurum.genelSonHesap && ekDurum.genelSonHesap.kalemler) || [];
+      const takip = $("#genel_takip_tarihi").value || $("#takip").value;
+      return ekDurum.genelKalemler.map((k,i) => mfKalemSatir(k, hk[i], k.aciklama || "Alacak", takip, "genel"));
+    },
+    degistir: (i, alan, v) => mfKalemDegistir(ekDurum.genelKalemler, i, alan, v, genelKalemCiz, genelHesaplaCanli)
+  });
+}
+setTimeout(mfAdaptorleriKur, 300);
+setInterval(() => { if(window.UYAP_MANUEL_FAIZ) window.UYAP_MANUEL_FAIZ.yenile(); }, 1200);
+
 </script>
 <script>
 window.TT_ORTAM = "masaustu";
@@ -5895,6 +6145,10 @@ window.TT_ORTAM = "masaustu";
   }
 })();
 </script>
+<footer class="uyapAltbilgi" id="uyapAltbilgi" style="text-align:center;margin:22px 8px 14px;padding:12px 8px;border-top:1px solid #c9dcf0;color:#5b7a99;font-size:13px;line-height:1.7">
+  <div>© Her hakkı saklıdır · Av. MEHMET ÜNVER</div>
+  <div><a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI" target="_blank" rel="noopener" style="color:#3d6f9f;text-decoration:none">github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI</a></div>
+</footer>
 </body>
 </html>
 """

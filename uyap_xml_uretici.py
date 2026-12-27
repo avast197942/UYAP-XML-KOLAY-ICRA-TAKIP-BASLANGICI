@@ -210,6 +210,13 @@ class Senet:
     faiz_orani: float = 0.0
     faiz_kaynagi: str = ""
     faiz_sabit: bool = False  # v1.16.0: kullanıcı elle oran girdiyse Sözleşmesel Sabit Faiz
+    # v1.17.0: Manuel İşlemiş Faiz sekmesi
+    faiz_baslangic: str = ""        # elle girilen faiz başlangıcı (boşsa vade+1 / ibraz)
+    faiz_bas_elle: bool = False     # True ise faiz_baslangic kullanılır; geçersiz/boşsa "Okunamadı" (faiz hesaplanmaz)
+    faiz_secim: str = ""            # '' otomatik | ticari | yasal | mevduat | sabit | yok
+    manuel_oran: Optional[float] = None
+    manuel_islemis_faiz: Optional[float] = None
+    faiz_okunamadi: bool = False
     faiz_dokum: Optional[List[Dict[str, Any]]] = None
     faiz_dokum_metni: str = ""
     komisyon_orani: float = VARSAYILAN_KOMISYON_ORANI
@@ -1057,11 +1064,17 @@ class UyapXmlOlusturucu:
             if sn.tur == "cek":
                 ibraz = sn.ibraz_tarihi or sn.vade
                 faiz_bas = ibraz  # TTK m. 818/1-k yollamasıyla m. 725: ibraz gününden itibaren faiz
-                d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
-                d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
-                gun = max(0, (d2 - d1).days)
+                faiz_bas = self._manuel_faiz_bas(sn, faiz_bas)
                 asil_tutar = round(max(0.0, sn.tutar - sn.odeme_tutari), 2)
-                islemis_faiz = self._donemsel_islemis(sn, asil_tutar, faiz_bas, takip_tarihi)
+                if not faiz_bas:
+                    gun, islemis_faiz = 0, 0.0
+                    sn.faiz_dokum = []
+                    faiz_bas = takip_tarihi
+                else:
+                    d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
+                    d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
+                    gun = max(0, (d2 - d1).days)
+                    islemis_faiz = self._donemsel_islemis(sn, asil_tutar, faiz_bas, takip_tarihi)
                 self._cek_element(dosya, sn, pb, faiz_bas, takip_tarihi, islemis_faiz,
                                   taraf_idleri, alacakli_id, borclu_rol_haritasi)
             else:
@@ -1070,10 +1083,16 @@ class UyapXmlOlusturucu:
                     faiz_bas = (vade_dt + timedelta(days=1)).strftime("%d/%m/%Y")
                 else:
                     faiz_bas = takip_tarihi
-                d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
-                d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
-                gun = max(0, (d2 - d1).days)  # faiz vade+1 gününden başlar, takip günü dahil (Sinerji ile aynı)
-                islemis_faiz = self._donemsel_islemis(sn, sn.tutar, faiz_bas, takip_tarihi)
+                faiz_bas = self._manuel_faiz_bas(sn, faiz_bas)
+                if not faiz_bas:
+                    gun, islemis_faiz = 0, 0.0
+                    sn.faiz_dokum = []
+                    faiz_bas = takip_tarihi
+                else:
+                    d1 = datetime.strptime(faiz_bas, "%d/%m/%Y")
+                    d2 = datetime.strptime(takip_tarihi, "%d/%m/%Y")
+                    gun = max(0, (d2 - d1).days)  # faiz vade+1 gününden başlar, takip günü dahil (Sinerji ile aynı)
+                    islemis_faiz = self._donemsel_islemis(sn, sn.tutar, faiz_bas, takip_tarihi)
                 self._senet_element(dosya, sn, pb, faiz_bas, takip_tarihi,
                                     islemis_faiz, taraf_idleri)
         
@@ -1178,23 +1197,62 @@ class UyapXmlOlusturucu:
 
         return tid
     
+    # ---------- v1.17.0 manuel faiz başlangıcı ----------
+    def _manuel_faiz_bas(self, senet: "Senet", varsayilan: str) -> str:
+        """Manuel İşlemiş Faiz sekmesinde tarih girildiyse onu kullanır. Elle girilmiş ama boş/geçersizse
+        '' döner (Okunamadı — faiz hesaplanmaz, tarih uydurulmaz)."""
+        import uyap_donemsel_faiz as DF
+        if not getattr(senet, "faiz_bas_elle", False):
+            senet.faiz_okunamadi = not bool(DF.tarih_coz(varsayilan))
+            return varsayilan
+        d = DF.tarih_coz(getattr(senet, "faiz_baslangic", "") or "")
+        if not d:
+            senet.faiz_okunamadi = True
+            return ""
+        senet.faiz_okunamadi = False
+        return DF.tarih_tr(d)
+
     # ---------- v1.16.0 dönemsel faiz ----------
     def _donemsel_islemis(self, senet: "Senet", anapara: float, faiz_bas: str, takip_tarihi: str) -> float:
         """TL bono/çek: 3095 m.2/2 ticari dönemleri; adi belge: kanuni faiz dönemleri; döviz veya elle girilen oran: sabit."""
         import uyap_donemsel_faiz as DF
         b = DF.tarih_coz(faiz_bas); t = DF.tarih_coz(takip_tarihi)
         sabit_mi = bool(getattr(senet, "faiz_sabit", False)) or (senet.faiz_kaynagi or "").startswith("Manuel") or (senet.para or "TL").upper() != "TL"
-        if sabit_mi:
+        m = DF.manuel_alanlari_oku({"faiz_secim": getattr(senet, "faiz_secim", ""), "manuel_oran": getattr(senet, "manuel_oran", None),
+                                    "manuel_islemis_faiz": getattr(senet, "manuel_islemis_faiz", None)})
+        secim = m["secim"]
+        if secim == "yok":
+            r = {"dokum": [], "faiz": 0.0, "son_oran": 0.0}
+        elif secim == "sabit" and m["oran"] and m["oran"] > 0:
+            sabit_mi = True
+            senet.faiz_orani = float(m["oran"])
+            r = DF.sabit(anapara, b, t, float(m["oran"]), "Sözleşmesel Sabit Faiz")
+        elif secim in ("ticari", "ticari_avans", "yasal", "mevduat"):
+            sabit_mi = False
+            r = DF.hesapla(anapara, "ticari" if secim.startswith("ticari") else secim, b, t)
+            if r.get("son_oran"):
+                senet.faiz_orani = float(r["son_oran"])
+        elif sabit_mi:
             r = DF.sabit(anapara, b, t, float(senet.faiz_orani or 0), "Sözleşmesel Sabit Faiz" if (senet.para or "TL").upper() == "TL" else "Sabit Oran")
         else:
             tur = "yasal" if senet.tur == "adi" else "ticari"
             r = DF.hesapla(anapara, tur, b, t)
             if r.get("son_oran"):
                 senet.faiz_orani = float(r["son_oran"])  # takip tarihindeki güncel dönem oranı (işleyecek faiz için)
-        senet.faiz_dokum = r.get("dokum") or []
+        dokum_m = r.get("dokum") or []
+        faiz_m = float(r.get("faiz") or 0.0)
+        if m["tutar"] is not None and m["tutar"] >= 0 and secim != "yok":
+            # Elle girilen işlemiş faiz: dönem satırları korunur, toplam elle girilen tutara oranlanır
+            if dokum_m:
+                dokum_m = DF.dokum_olcekle(dokum_m, m["tutar"])
+            elif m["tutar"] > 0:
+                dokum_m = [{"bas": DF.tarih_tr(b) if b else faiz_bas, "son": DF.tarih_tr(t) if t else takip_tarihi, "gun": 0, "oran": float(senet.faiz_orani or 0), "faiz": m["tutar"]}]
+            faiz_m = float(m["tutar"])
+            senet.faiz_manuel_tutar = True
+        senet.faiz_dokum = dokum_m
         senet.faiz_sabit_uygulandi = sabit_mi
         senet.faiz_dokum_metni = DF.dokum_metni(senet.faiz_dokum)
-        return float(r.get("faiz") or 0.0)
+        return faiz_m
 
     def _donem_faiz_satirlari(self, parent, senet: "Senet", para_bilgi: Dict, faiz_bas: str, takip_tarihi: str,
                               islemis_faiz: float, taraf_idleri: List[str]):

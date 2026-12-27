@@ -153,6 +153,31 @@ def _kalem_faiz_hesapla(anapara: float, faiz_turu: str, baslangic: str, takip_ta
             "son_oran": r.get("son_oran", 0.0), "dokum_metni": DF.dokum_metni(r.get("dokum") or []), "sabit": sabit}
 
 
+def _kalem_faiz_manuel(k: Dict[str, Any], anapara: float, faiz_turu: str, baslangic: str, takip_tarihi: str,
+                       ozel_oran: Optional[float] = None) -> Dict[str, Any]:
+    """v1.17.0 Manuel İşlemiş Faiz sekmesi: satır bazında faiz türü seçimi, sabit oran ve elle TL tutar."""
+    import uyap_donemsel_faiz as DF
+    m = DF.manuel_alanlari_oku(k or {})
+    ft = faiz_turu
+    ozel = ozel_oran
+    if m["secim"] == "sabit" and m["oran"] and m["oran"] > 0:
+        ozel = m["oran"]
+    elif m["secim"] in ("ticari", "ticari_avans", "yasal", "mevduat", "yok"):
+        ft = m["secim"]
+        ozel = None
+    fh = _kalem_faiz_hesapla(anapara, ft, baslangic, takip_tarihi, ozel)
+    if m["tutar"] is not None and m["tutar"] >= 0 and ft != "yok" and baslangic:
+        hedef = round(float(m["tutar"]), 2)
+        dk = fh.get("detay") or []
+        if dk:
+            dk = DF.dokum_olcekle(dk, hedef)
+        elif hedef > 0:
+            dk = [{"bas": baslangic, "son": takip_tarihi, "gun": fh.get("gun", 0), "oran": fh.get("son_oran", 0.0), "faiz": hedef}]
+        fh = dict(fh, faiz=hedef, detay=dk, dokum_metni=DF.dokum_metni(dk), etiket=(fh.get("etiket") or "") + " · Elle girilen işlemiş faiz")
+    fh = dict(fh, faiz_turu_uygulanan=ft)
+    return fh
+
+
 def _faiz_dokum_alanlari(fh: Dict[str, Any]) -> Dict[str, Any]:
     return {"faiz_dokum": fh.get("detay") or [], "faiz_dokum_metni": fh.get("dokum_metni") or "",
             "faiz_etiket": fh.get("etiket") or "", "son_oran": fh.get("son_oran", 0.0), "faiz_sabit": bool(fh.get("sabit"))}
@@ -298,7 +323,7 @@ def kira_hesapla(
             tutar = _yuvarla(_sayi_coz(k.get("tutar")))
             ft = str(k.get("faiz_turu") or "yasal").lower().strip()
             bas = str(k.get("faiz_baslangic") or "").strip()
-            fh = _kalem_faiz_hesapla(tutar, ft, bas, t_str) if (secili and tutar > 0) else {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz"}
+            fh = _kalem_faiz_manuel(k, tutar, ft, bas, t_str) if (secili and tutar > 0) else {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz"}
             satir_top = _yuvarla(tutar + fh["faiz"])
             if secili and tutar > 0:
                 toplam_anapara = _yuvarla(toplam_anapara + tutar)
@@ -307,7 +332,7 @@ def kira_hesapla(
                 "index": i,
                 "donem": str(k.get("donem") or f"Kira Alacağı {i+1}").strip(),
                 "tutar": tutar,
-                "faiz_turu": ft,
+                "faiz_turu": fh.get("faiz_turu_uygulanan", ft),
                 "faiz_baslangic": bas,
                 "islemis_faiz": fh["faiz"],
                 **_faiz_dokum_alanlari(fh),
@@ -555,7 +580,7 @@ def nafaka_hesapla(
         tutar = _yuvarla(_sayi_coz(k.get("tutar")))
         ft = str(k.get("faiz_turu") or "yasal").lower().strip()
         bas = str(k.get("faiz_baslangic") or "").strip()
-        fh = _kalem_faiz_hesapla(tutar, ft, bas, t_str) if (secili and tutar > 0) else {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz"}
+        fh = _kalem_faiz_manuel(k, tutar, ft, bas, t_str) if (secili and tutar > 0) else {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz"}
         satir_top = _yuvarla(tutar + fh["faiz"])
         if secili and tutar > 0:
             toplam_anapara = _yuvarla(toplam_anapara + tutar)
@@ -565,7 +590,7 @@ def nafaka_hesapla(
             "aciklama": str(k.get("aciklama") or f"Birikmiş Nafaka {i+1}").strip(),
             "kod": str(k.get("kod") or ("7172" if yol == "ilam" else "7168")).strip(),
             "tutar": tutar,
-            "faiz_turu": ft,
+            "faiz_turu": fh.get("faiz_turu_uygulanan", ft),
             "faiz_baslangic": bas,
             "islemis_faiz": fh["faiz"],
                 **_faiz_dokum_alanlari(fh),
@@ -848,7 +873,7 @@ def genel_hesapla(
         ft = str(k.get("faiz_turu") or "yasal").lower().strip()
         bas = str(k.get("faiz_baslangic") or "").strip()
         ozel = _sayi_coz(k.get("ozel_oran")) if k.get("ozel_oran") else None
-        fh = _kalem_faiz_hesapla(tutar, ft, bas, t_str, ozel) if (secili and tutar > 0) else {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz"}
+        fh = _kalem_faiz_manuel(k, tutar, ft, bas, t_str, ozel) if (secili and tutar > 0) else {"faiz": 0.0, "gun": 0, "detay": [], "etiket": "Faizsiz"}
         satir_top = _yuvarla(tutar + fh["faiz"])
         if secili and tutar > 0:
             toplam_anapara = _yuvarla(toplam_anapara + tutar)
@@ -857,7 +882,7 @@ def genel_hesapla(
             "index": i,
             "aciklama": str(k.get("aciklama") or f"Asıl Alacak {i+1}").strip(),
             "tutar": tutar,
-            "faiz_turu": ft,
+            "faiz_turu": fh.get("faiz_turu_uygulanan", ft),
             "faiz_baslangic": bas,
             "islemis_faiz": fh["faiz"],
                 **_faiz_dokum_alanlari(fh),
