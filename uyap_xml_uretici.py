@@ -1149,7 +1149,7 @@ class UyapXmlOlusturucu:
             
             a = ET.SubElement(kk, "adres")
             a.set("id", self._yeni_id("adres"))
-            a.set("adres", adres_ilce_il_temizle(taraf.adres, taraf.ilce, taraf.il))
+            a.set("adres", ptt_uets_adres_birlestir(adres_ilce_il_temizle(taraf.adres, taraf.ilce, taraf.il), getattr(taraf, "uets", "")))
             a.set("adresTuruAciklama", "Yurt İçi İkametgah Adresi")
             a.set("adresTuru", "ADRTR00001")
             a.set("ilKodu", taraf.il_kodu)
@@ -1170,9 +1170,7 @@ class UyapXmlOlusturucu:
             
             a = ET.SubElement(kk, "adres")
             a.set("id", self._yeni_id("adres"))
-            adres_metin = adres_ilce_il_temizle(taraf.adres, taraf.ilce, taraf.il)
-            if taraf.uets:
-                adres_metin += f"&#xD;&#xA;PTT UETS: {taraf.uets}"
+            adres_metin = ptt_uets_adres_birlestir(adres_ilce_il_temizle(taraf.adres, taraf.ilce, taraf.il), taraf.uets)
             a.set("adres", adres_metin)
             a.set("adresTuruAciklama", "Yurt İçi İşyeri Adresi")
             a.set("adresTuru", "ADRTR00002")
@@ -1831,3 +1829,53 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# ==================== v1.18.0: PTT UETS Adresi ====================
+_UETS_KOD = re.compile(r"(\d{5})\s*-\s*(\d{5})\s*-\s*(\d{5})")
+_UETS_PARCA = re.compile(
+    r"[\s,;·/\-]*\[?\s*(?:(?:PTT\s*)?(?:UETS|KEP\s*/\s*UETS)(?:\s*Adres[i]?)?\s*[:\-]?\s*)?\[?\s*\d{5}\s*-\s*\d{5}\s*-\s*\d{5}\s*\]?(?:\s*UETS\b)?",
+    re.IGNORECASE,
+)
+
+
+def uets_kod_bul(*degerler: Any) -> str:
+    """Verilen metinlerden ilk geçerli XXXXX-XXXXX-XXXXX PTT UETS kodunu döndürür (tahmin yapmaz)."""
+    for d in degerler:
+        m = _UETS_KOD.search(str(d or ""))
+        if m:
+            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    return ""
+
+
+def uets_adresten_ayir(adres: Any, uets: Any = "") -> Tuple[str, str]:
+    """Adres metnine karışmış 'UETS: ...' / '[...]' kodunu ayıklar; (fiziksel adres, uets kodu) döner."""
+    a = str(adres or "")
+    kod = uets_kod_bul(uets)
+    if _UETS_KOD.search(a):
+        if not kod:
+            kod = uets_kod_bul(a)
+        a = _UETS_PARCA.sub(" ", a)
+        a = re.sub(r"\s{2,}", " ", a).strip(" ,;·/-")
+    return a.strip(), kod
+
+
+def ptt_uets_adres_birlestir(adres: Any, uets: Any = "") -> str:
+    """Fiziksel adres + UETS -> '<adres> · PTT UETS Adresi: XXXXX-XXXXX-XXXXX' (yalnız biri varsa yalnız o)."""
+    fiz, kod = uets_adresten_ayir(adres, uets)
+    if fiz and kod:
+        return f"{fiz} · PTT UETS Adresi: {kod}"
+    if kod:
+        return f"PTT UETS Adresi: {kod}"
+    return fiz
+
+
+def uets_metinden_etiketli(metin: Any) -> str:
+    """Metinde 'UETS' etiketiyle birlikte yazılmış kodu döndürür; etiketsiz kodları almaz."""
+    t = str(metin or "")
+    for m in re.finditer(r"UETS", t, re.IGNORECASE):
+        cevre = t[max(0, m.start() - 40): m.end() + 60]
+        k = uets_kod_bul(cevre)
+        if k:
+            return k
+    return ""

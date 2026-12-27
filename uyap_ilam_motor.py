@@ -564,7 +564,8 @@ def _borclu_vekil_element(dosya: ET.Element, vk: Dict[str, Any], idx: int) -> st
     soyadi = parca[-1] if len(parca) > 1 else ""
     baro = str(vk.get("baro_sicil") or vk.get("baro_no") or "").strip()
     tbb = str(vk.get("tbb_no") or "").strip()
-    adres_str = str(vk.get("adres") or "").strip()
+    import uyap_xml_uretici as _U
+    adres_str = _U.ptt_uets_adres_birlestir(vk.get("adres") or "", vk.get("uets") or vk.get("uets_adresi") or "")
 
     vk_elem = ET.SubElement(dosya, "VekilKisi")
     vk_elem.set("id", vid)
@@ -656,6 +657,7 @@ def ilam_xml_uret(
     dosya.set("KKDFUygulansin", "H")
     dosya.set("dosyaBelirleyicisi", belirleyici[:120])
     dosya.set("alacaklininTalepEttigiHak", talep_metni)
+    dosya.set("aciklama48e9", "Haciz")  # v1.18.0: UYAP "açıklama 48e9 bilgisi bulunamadı" hatası için zorunlu alan
 
     olusturucu = U.UyapXmlOlusturucu()
     has_vekil = bool(vekil and (getattr(vekil, "ad", "") or getattr(vekil, "soyad", "")))
@@ -811,7 +813,7 @@ KURALLAR:
      * {"ad": "Fazla Mesai Ücreti (Islah Tarihinden)", "tutar": <ıslah tarihinden işleyen kısım>, "faiz_baslangic": "<ıslah tarihi>", "faiz_donem_notu": "Islah tarihinden (...) itibaren"}
    - Hükümde bir kısım için "ıslah tarihinden itibaren" yazıyorsa ıslah tarihini kararın tüm sayfalarında ara. Gerçekten yazmıyorsa yine iki satıra böl, ıslah satırında "faiz_baslangic": "" bırak ve "okunamayan_alanlar" listesine "Islah tarihi kararda geçmiyor — lütfen elle girin" ekle.
    - İki kısmın tutarları toplamı hükümdeki kalem tutarına eşit olmalıdır.
-8. TARAF VE VEKİL BİLGİSİ (BAŞLIK KISMI): Kararın ilk sayfasındaki "DAVACI :", "DAVALI :", "VEKİLİ :" satırlarını eksiksiz oku. Şirket/kurum davalıda tip="kurum" yaz; 16 haneli MERSİS numarasını "mersis" alanına, 10 haneli vergi numarasını veya 11 haneli TC'yi "kimlik" alanına, köşeli parantez içindeki UETS adresini ([12345-12345-12345]) "uets" alanına yaz. Vekiller için de ad_soyad, baro_sicil, adres ve "uets" alanını yaz. Davacı ve davalı birden fazlaysa "davacilar"/"davalilar" dizisi de kullanılabilir; ancak "davaci" ve "davali" nesnelerini asla boş bırakma.
+8. TARAF VE VEKİL BİLGİSİ (BAŞLIK KISMI): Kararın ilk sayfasındaki "DAVACI :", "DAVALI :", "VEKİLİ :" satırlarını eksiksiz oku. Şirket/kurum davalıda tip="kurum" yaz; 16 haneli MERSİS numarasını "mersis" alanına, 10 haneli vergi numarasını veya 11 haneli TC'yi "kimlik" alanına, köşeli parantez içindeki veya "UETS" / "PTT UETS" yanında yazan 15 haneli UETS adresini (XXXXX-XXXXX-XXXXX) davacı, davalı ve vekiller için "uets" alanına yaz; UETS kodunu "adres" alanına yazma. Vekiller için de ad_soyad, baro_sicil, adres ve "uets" alanını yaz. Davacı ve davalı birden fazlaysa "davacilar"/"davalilar" dizisi de kullanılabilir; ancak "davaci" ve "davali" nesnelerini asla boş bırakma.
 
 DÖNDÜRÜLECEK JSON ŞEMASI:
 {
@@ -826,8 +828,8 @@ DÖNDÜRÜLECEK JSON ŞEMASI:
   "kesinlesme_tarihi": "",
   "kesinlesme_gerektirir": false,
   "kesinlesme_nedeni": "",
-  "davaci": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "adres": "", "il": "", "ilce": ""},
-  "davaci_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "adres": ""}],
+  "davaci": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "mersis": "", "uets": "", "adres": "", "il": "", "ilce": ""},
+  "davaci_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "uets": "", "adres": ""}],
   "davali": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "mersis": "", "uets": "", "adres": "", "il": "", "ilce": ""},
   "davali_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "uets": "", "adres": ""}],
   "kalemler": [
@@ -898,6 +900,9 @@ def _taraf_metinden(metin: str, etiketler: str) -> Dict[str, str]:
     mu = re.search(r"\[(\d{5}-\d{5}-\d{5})\]", satir)
     if mu:
         uets = mu.group(1)
+    elif re.search(r"UETS", satir, re.I):
+        mu2 = re.search(r"(\d{5}-\d{5}-\d{5})", satir)
+        uets = mu2.group(1) if mu2 else ""
     kimlik = ""
     for mk in re.finditer(r"\b(\d{16}|\d{11}|\d{10})\b", re.sub(r"\[\d{5}-\d{5}-\d{5}\]", " ", satir)):
         kimlik = mk.group(1)
@@ -912,7 +917,7 @@ def _taraf_metinden(metin: str, etiketler: str) -> Dict[str, str]:
     mv = re.search(r"^\s*VEK[İI]L(?:İ|LERİ)?\s*[:\-]\s*(.+)$", bolge, re.I | re.M)
     if mv:
         vs = mv.group(1).strip()
-        vu = re.search(r"\[(\d{5}-\d{5}-\d{5})\]", vs)
+        vu = re.search(r"\[(\d{5}-\d{5}-\d{5})\]", vs) or (re.search(r"(\d{5}-\d{5}-\d{5})", vs) if re.search(r"UETS", vs, re.I) else None)
         vad = re.split(r"\s+[-–]\s+|\s+\[", vs)[0].strip(" -–,")
         vad = re.sub(r"^Av\.?\s*", "", vad, flags=re.I).strip()
         if vad:
@@ -1014,6 +1019,7 @@ def ilam_dava_islah_bol(kalemler: List[Dict[str, Any]], dava_tarihi: str, islah_
 
 
 def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
+    import uyap_xml_uretici as U
     out: List[Dict[str, str]] = []
     if not isinstance(lst, list):
         return out
@@ -1028,13 +1034,14 @@ def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
                 out.append({
                     "ad_soyad": ad,
                     "baro_sicil": str(x.get("baro_sicil") or x.get("baro_no") or "").strip(),
-                    "adres": str(x.get("adres") or "").strip(),
-                    "uets": str(x.get("uets") or x.get("uets_adresi") or "").strip(),
+                    "adres": U.uets_adresten_ayir(x.get("adres"), "")[0],
+                    "uets": U.uets_kod_bul(x.get("uets"), x.get("uets_adresi"), x.get("adres")),
                 })
     return out
 
 
 def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
+    import uyap_xml_uretici as U
     mahkeme = str(ham.get("mahkeme") or "").strip()
     esas_no = str(ham.get("esas_no") or "").strip()
     karar_no = str(ham.get("karar_no") or "").strip()
@@ -1065,8 +1072,8 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
             tip = "kurum" if (len(kimlik) == 10 or any(w in ad.upper() for w in ("LTD", "A.Ş", "AŞ", "KOOP", "BELEDİYE", "ŞTİ", "SAN.", "TİC."))) else "kisi"
         return {
             "tip": tip, "ad": ad, "kimlik": kimlik, "mersis": mersis,
-            "uets": str(t.get("uets") or t.get("uets_adresi") or "").strip(),
-            "adres": str(t.get("adres") or "").strip(),
+            "uets": U.uets_kod_bul(t.get("uets"), t.get("uets_adresi"), t.get("adres")),
+            "adres": U.uets_adresten_ayir(t.get("adres"), "")[0],
             "il": str(t.get("il") or "").strip(),
             "ilce": str(t.get("ilce") or "").strip(),
         }

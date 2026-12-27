@@ -445,7 +445,8 @@
         '<div style="display:flex;gap:6px;margin-bottom:6px"><input type="text" data-bv="ad_soyad" data-i="' + i + '" value="' + esc(v.ad_soyad || "") + '" placeholder="Av. Ad Soyad" style="flex:1">' +
         '<button type="button" class="btn-mini" data-bv-sil="' + i + '">Sil</button></div>' +
         '<div class="izgara2"><input type="text" data-bv="baro_sicil" data-i="' + i + '" value="' + esc(v.baro_sicil || "") + '" placeholder="Baro/Sicil No">' +
-        '<input type="text" data-bv="adres" data-i="' + i + '" value="' + esc(v.adres || (v.uets ? "UETS: " + v.uets : "")) + '" placeholder="Adres / UETS (varsa)"></div></div>';
+        '<input type="text" data-bv="adres" data-i="' + i + '" value="' + esc(v.adres || "") + '" placeholder="Adres"></div>' +
+        '<div class="alan" style="margin-top:6px"><label>PTT UETS Adresi</label><input type="text" data-bv="uets" data-i="' + i + '" maxlength="25" value="' + esc(v.uets || "") + '" placeholder="Örn: 16336-33266-65275"></div></div>';
     }).join("");
     kap.querySelectorAll("[data-bv]").forEach(function (el) {
       el.addEventListener("input", function () { st.borclu_vekilleri[+el.dataset.i][el.dataset.bv] = el.value; });
@@ -487,6 +488,7 @@
       $("#al_ad").value = al.ad || "";
       $("#al_kimlik").value = al.kimlik || "";
       $("#al_adres").value = al.adres || "";
+      if ($("#al_uets") && global.UYAP_UETS) { const ap = global.UYAP_UETS.ayir(al.adres || "", al.uets); $("#al_adres").value = ap.adres; $("#al_uets").value = ap.uets; }
       $("#al_il").value = al.il || "";
       $("#al_ilce").value = al.ilce || "";
     }
@@ -494,8 +496,10 @@
       const kim = String(bo.kimlik || "").replace(/\D/g, "");
       const mer = String(bo.mersis || "").replace(/\D/g, "") || (kim.length === 16 ? kim : "");
       let adr = String(bo.adres || "");
-      if (bo.uets && !adr.includes(String(bo.uets))) adr = (adr ? adr + " " : "") + "UETS: " + bo.uets;
-      global.UYAP_BRIDGE.setIlkBorclu(Object.assign({}, bo, { tip: (bo.tip === "kurum" || mer.length === 16) ? "kurum" : "kisi", kimlik: kim, mersis: mer, adres: adr }));
+      // v18: UETS ayrı "PTT UETS Adresi" alanına
+      const boP = global.UYAP_UETS ? global.UYAP_UETS.ayir(adr, bo.uets) : { adres: adr, uets: bo.uets || "" };
+      adr = boP.adres;
+      global.UYAP_BRIDGE.setIlkBorclu(Object.assign({}, bo, { tip: (bo.tip === "kurum" || mer.length === 16) ? "kurum" : "kisi", kimlik: kim, mersis: mer, adres: adr, uets: boP.uets || "" }));
     }
     st.borclu_vekilleri = (taraf === "davaci" ? st.davali_vekilleri : st.davaci_vekilleri).map(function (v) { return Object.assign({}, v); });
     if (st.tumKalemler.length) {
@@ -581,13 +585,14 @@
     if (v.mersis.length === 16 && !v.kimlik) v.kimlik = v.mersis;
     if (["sirket", "şirket", "tuzel"].includes(String(v.tip || "").toLowerCase()) || v.mersis.length === 16 || /LİMİTED|LTD|A\.Ş|ANONİM|ŞİRKET/i.test(v.ad)) v.tip = "kurum";
     if (v.tip !== "kurum") v.tip = "kisi";
+    if (global.UYAP_UETS) { const up = global.UYAP_UETS.ayir(v.adres, v.uets || v.uets_adresi); v.adres = up.adres; v.uets = up.uets; }
     return v;
   }
   function vekilNormJs(parsed, anahtar, tekil) {
     let v = parsed[anahtar];
     if (v && !Array.isArray(v)) v = [v];
     if ((!v || !v.length) && parsed[tekil]) v = [parsed[tekil]];
-    return (v || []).map(function (x) { return typeof x === "string" ? { ad_soyad: x.replace(/^Av\.?\s*/i, ""), baro_sicil: "", adres: "", uets: "" } : Object.assign({ ad_soyad: "", baro_sicil: "", adres: "", uets: "" }, x, { ad_soyad: String(x.ad_soyad || x.ad || "").replace(/^Av\.?\s*/i, "") }); }).filter(function (x) { return String(x.ad_soyad || "").trim(); });
+    return (v || []).map(function (x) { return typeof x === "string" ? { ad_soyad: x.replace(/^Av\.?\s*/i, ""), baro_sicil: "", adres: "", uets: "" } : Object.assign({ ad_soyad: "", baro_sicil: "", adres: "", uets: "" }, x, { ad_soyad: String(x.ad_soyad || x.ad || "").replace(/^Av\.?\s*/i, "") }); }).map(function (x) { if (global.UYAP_UETS) { const up = global.UYAP_UETS.ayir(x.adres, x.uets || x.uets_adresi); x.adres = up.adres; x.uets = up.uets; } return x; }).filter(function (x) { return String(x.ad_soyad || "").trim(); });
   }
   function ilamSonucIsle(parsed) {
     parsed.davaci = tarafNormJs(parsed, "davaci", "davacilar");
@@ -628,8 +633,8 @@
     'Kurallar: 1) ASLA tahmin/yorum yapma; okunamayan veya tereddütlü her alanı boş bırakıp okunamayan_alanlar ([{alan,etiket,neden}]) ve tereddut_sorulari ([soru]) dizilerine ekle. 2) Aile/kişiler hukuku, taşınmazın aynı, gemi, menfi tespit, menfi tespitten dönüşen istirdat, tenfiz/tanıma, ceza mahkumiyeti eklentisi, Sayıştay ise kesinlesme_gerektirir=true. ' +
     '3) davaci_vekilleri ve davali_vekilleri dizilerini eksiksiz çıkar (ad_soyad, baro_sicil, adres). 4) Her kalemde taraf="davaci"|"davali"|"hazine", tur_kodu (7172/8719/6664/8723/9220/8721/9984/12800/12032/7188/8709/8732), ad, tutar (noktalı sayı), brut_mu, faiz_turu ("mevduat"|"yasal"|"ticari_avans"|"yok"), faiz_baslangic ("GG/AA/YYYY"), aciklama. ' +
     '5) DAVA/TEMERRÜT TARİHİ ile ISLAH TARİHİ FAİZ AYRIMI (ÇOK ÖNEMLİ, TÜM İLAMLARDA): Kararın tüm sayfalarında ıslah / bedel artırım tarihini ara ve islah_tarihi alanına yaz (yoksa boş; tahmin etme). Bir kalemde iki farklı faiz başlangıcı varsa (örn: "22.053,00 TL Fazla Mesai Ücreti alacağının 100,00 TL\'sine dava tarihinden (15/01/2023), kalan 21.953,00 TL\'sine ıslah tarihinden (12/05/2025) itibaren en yüksek banka mevduat faizi"; temerrüt/ihtar + ıslah; kısmi dava + bedel artırım) bu kalemi ASLA tek satırda/boş tarihle birleştirme; DAİMA iki ayrı kalem yaz: {"ad":"Fazla Mesai Ücreti (Dava Tarihinden)","tutar":<dava kısmı>,"faiz_baslangic":"<dava/temerrüt tarihi>","faiz_donem_notu":"Dava tarihinden itibaren"} ve {"ad":"Fazla Mesai Ücreti (Islah Tarihinden)","tutar":<ıslah kısmı>,"faiz_baslangic":"<ıslah tarihi>","faiz_donem_notu":"Islah tarihinden itibaren"}. Islah tarihi kararda hiç geçmiyorsa yine iki satıra böl, ıslah satırında faiz_baslangic="" bırak ve okunamayan_alanlar listesine "Islah tarihi kararda geçmiyor — lütfen elle girin" ekle. ' +
-    '6) TARAF VE VEKİL: İlk sayfadaki "DAVACI :", "DAVALI :", "VEKİLİ :" satırlarını eksiksiz oku; şirket/kurum için tip="kurum", 16 haneli MERSİS -> mersis, 10 haneli VKN / 11 haneli TC -> kimlik, köşeli parantez içindeki UETS -> uets. Vekiller için ad_soyad, baro_sicil, adres, uets. davaci ve davali nesnelerini asla boş bırakma. ' +
-    'JSON şeması: {"mahkeme":"","esas_no":"","karar_no":"","karar_tarihi":"","dava_tarihi":"","islah_tarihi":"","dava_turu":"","kesinlesme_serhi_var":false,"kesinlesme_tarihi":"","kesinlesme_gerektirir":false,"kesinlesme_nedeni":"","davaci":{"tip":"kisi|kurum","ad":"","kimlik":"","adres":"","il":"","ilce":""},"davaci_vekilleri":[{"ad_soyad":"","baro_sicil":"","adres":""}],"davali":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","uets":"","adres":"","il":"","ilce":""},"davali_vekilleri":[{"ad_soyad":"","baro_sicil":"","uets":"","adres":""}],"kalemler":[],"ozet_notlar":""}';
+    '6) TARAF VE VEKİL: İlk sayfadaki "DAVACI :", "DAVALI :", "VEKİLİ :" satırlarını eksiksiz oku; şirket/kurum için tip="kurum", 16 haneli MERSİS -> mersis, 10 haneli VKN / 11 haneli TC -> kimlik, köşeli parantez içindeki veya UETS / PTT UETS yanında yazan 15 haneli UETS (XXXXX-XXXXX-XXXXX) -> uets (davacı, davalı ve vekiller için; UETS kodunu adres alanına yazma). Vekiller için ad_soyad, baro_sicil, adres, uets. davaci ve davali nesnelerini asla boş bırakma. ' +
+    'JSON şeması: {"mahkeme":"","esas_no":"","karar_no":"","karar_tarihi":"","dava_tarihi":"","islah_tarihi":"","dava_turu":"","kesinlesme_serhi_var":false,"kesinlesme_tarihi":"","kesinlesme_gerektirir":false,"kesinlesme_nedeni":"","davaci":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","uets":"","adres":"","il":"","ilce":""},"davaci_vekilleri":[{"ad_soyad":"","baro_sicil":"","uets":"","adres":""}],"davali":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","uets":"","adres":"","il":"","ilce":""},"davali_vekilleri":[{"ad_soyad":"","baro_sicil":"","uets":"","adres":""}],"kalemler":[],"ozet_notlar":""}';
 
   function dosyaBase64(file) {
     return new Promise(function (resolve, reject) {
@@ -802,13 +807,13 @@
     const davaT = ($("#m_ilam_dava_tarih") || {}).value || "";
     const kesT = ($("#m_ilam_kes_tarih") || {}).value || "";
     const davaTuru = ($("#m_ilam_dava_turu") || {}).value || "";
-    const bvList = st.borclu_vekilleri.filter(function (v) { return (v.ad_soyad || "").trim(); }).map(function (v) { return Object.assign({}, v, { adres: v.adres || (v.uets ? "UETS: " + v.uets : "") }); });
+    const bvList = st.borclu_vekilleri.filter(function (v) { return (v.ad_soyad || "").trim(); }).map(function (v) { return Object.assign({}, v); });
 
     const talep = mahkeme + " " + kararT + " tarihli " + esas[0] + "/" + esas[1] + " E., " + karar[0] + "/" + karar[1] + " K. sayılı ilamı gereğince toplam " + trSayi(h.secili_toplam) + " TL tahsili talebidir." +
       (bvList.length ? " (Tebligat K. m.11 gereğince borçlu vekili Av. " + bvList.map(function (x) { return x.ad_soyad; }).join(", ") + " adına tebligat çıkarılması talep olunur.)" : "");
 
     const L = ['<?xml version="1.0" encoding="utf-8"?>', '<exchangeData>', '  <exchangeHeader versiyon="1.2"/>', '  <dosyalar>'];
-    L.push('    <dosya id="dosya_1" dosyaTipi="Genel İcra Dairesi" dosyaTuru="0" takipTuru="0" takipYolu="1" takipSekli="0" mahiyetKodu="4045" BK84MaddeUygulansin="E" BSMV5Uygulansin="H" BSMV15Uygulansin="H" KKDFUygulansin="H" dosyaBelirleyicisi="' + xmlEsc((mahkeme + " " + esas[0] + "/" + esas[1]).trim() || borclular[0].ad) + '" alacaklininTalepEttigiHak="' + xmlEsc(talep) + '">');
+    L.push('    <dosya id="dosya_1" dosyaTipi="Genel İcra Dairesi" dosyaTuru="0" takipTuru="0" takipYolu="1" takipSekli="0" mahiyetKodu="4045" BK84MaddeUygulansin="E" BSMV5Uygulansin="H" BSMV15Uygulansin="H" KKDFUygulansin="H" dosyaBelirleyicisi="' + xmlEsc((mahkeme + " " + esas[0] + "/" + esas[1]).trim() || borclular[0].ad) + '" alacaklininTalepEttigiHak="' + xmlEsc(talep) + '" aciklama48e9="Haciz">');
 
     const hasVk = !!(vk && vk.adsoyad);
     if (hasVk) {
@@ -827,7 +832,7 @@
       L.push('      <VekilKisi id="' + id + '">');
       L.push('        <vekil id="vekil_B' + (idx + 1) + '" adi="' + xmlEsc(ad) + '"' + (soy ? ' soyadi="' + xmlEsc(soy) + '"' : '') + (bv.baro_sicil ? ' baroNo="' + xmlEsc(bv.baro_sicil) + '"' : '') + ' vekilTipi="B" kurumAvukatiMi="H" sigortaliMi="H" borcluVekiliMi="E"/>');
       L.push('        <kisiTumBilgileri id="kisi_vkB' + (idx + 1) + '" adi="' + xmlEsc(ad) + '"' + (soy ? ' soyadi="' + xmlEsc(soy) + '"' : '') + '/>');
-      if (bv.adres) L.push('        <adres id="adres_vkB' + (idx + 1) + '" adres="' + xmlEsc(bv.adres) + '" adresTuru="2" adresTuruAciklama="İş Adresi"/>');
+      (function () { const ba = global.UYAP_UETS ? global.UYAP_UETS.birlestir(bv.adres, bv.uets) : (bv.adres || ""); if (ba) L.push('        <adres id="adres_vkB' + (idx + 1) + '" adres="' + xmlEsc(ba) + '" adresTuru="2" adresTuruAciklama="İş Adresi"/>'); })();
       L.push('      </VekilKisi>');
     });
 
@@ -840,7 +845,7 @@
         const p = t.ad.trim().split(/\s+/), ad = p.slice(0, -1).join(" ") || p[0], soy = p.length > 1 ? p[p.length - 1] : "";
         L.push('          <kisiTumBilgileri id="kisi_' + id + '"' + (t.kimlik ? ' tcKimlikNo="' + xmlEsc(t.kimlik) + '"' : '') + ' adi="' + xmlEsc(ad) + '"' + (soy ? ' soyadi="' + xmlEsc(soy) + '"' : '') + '/>');
       }
-      if (t.adres) L.push('          <adres id="adr_' + id + '" adres="' + xmlEsc(t.adres) + '" adresTuru="1" adresTuruAciklama="Mernis/Adres"/>');
+      (function () { const ta = global.UYAP_UETS ? global.UYAP_UETS.birlestir(t.adres, t.uets) : (t.adres || ""); if (ta) L.push('          <adres id="adr_' + id + '" adres="' + xmlEsc(ta) + '" adresTuru="1" adresTuruAciklama="Mernis/Adres"/>'); })();
       L.push('        </kisiKurumBilgileri>');
       L.push('        <rolTur rolID="' + rolId + '" Rol="' + rolAd + '"/>');
       if (t.iban) L.push('        <iban id="iban_' + id + '" ibanNo="' + xmlEsc(t.iban.replace(/\s+/g, "")) + '"/>');

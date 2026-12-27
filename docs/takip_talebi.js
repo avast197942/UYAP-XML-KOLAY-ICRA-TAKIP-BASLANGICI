@@ -155,6 +155,8 @@
     return "<div class=\"ttKart\" id=\"ttKart\">"
       + "<div class=\"ttUst\"><div><div class=\"ttKucukBaslik\">İCRA TAKİP TALEBİ — RESMÎ ŞABLON ÖNİZLEMESİ</div><div class=\"ttOrnek\">" + esc(v.ornekBaslik) + "</div></div>"
       + "<div class=\"ttDugmeler\"><button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.yazdir()\">🖨️ Yazdır / PDF</button>"
+      + "<button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.wordIndir()\">📄 Word İndir</button>"
+      + "<button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.pdfIndir()\">📕 PDF İndir</button>"
       + "<button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.tekrarKontrol()\">🤖 Gemini ile Tekrar Kontrol Et</button></div></div>"
       + "<div class=\"ttKodlar\">UYAP: takipTuru=" + esc(v.kodlar.takipTuru) + " · takipYolu=" + esc(v.kodlar.takipYolu) + " · takipSekli=" + esc(v.kodlar.takipSekli) + (v.kodlar.mahiyetKodu ? " · mahiyetKodu=" + esc(v.kodlar.mahiyetKodu) : "") + "</div>"
       + "<div class=\"ttTabloSar\"><table class=\"ttTablo\"><tbody>" + rows + "</tbody></table></div>"
@@ -298,6 +300,142 @@
     root.TTOnizleme.sonGemini = s;
   }
 
+
+  // ==================== v1.18.0 / Mobil v18: Takip Talebi şablonunu Word / PDF olarak indir ====================
+  function ttDosyaAdi(uzanti) {
+    var v = (son && son.veri) || {};
+    var no = String(v.ornek || "X").replace(/[^0-9A-Za-z\-]/g, "");
+    var d = new Date();
+    var t = String(d.getDate()).padStart(2, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + d.getFullYear();
+    return "Takip_Talebi_Ornek_" + no + "_" + t + "." + uzanti;
+  }
+  function ttIndirBlob(blob, ad) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = ad; a.style.display = "none";
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { try { document.body.removeChild(a); } catch (e) {} URL.revokeObjectURL(url); }, 4000);
+  }
+  function ttBelgeGovde() {
+    var k = document.getElementById("ttKart"); if (!k) return "";
+    var c = k.cloneNode(true);
+    [".ttDugmeler", ".ttGemini"].forEach(function (s) { var e = c.querySelector(s); if (e) e.remove(); });
+    return c.outerHTML;
+  }
+  var TT_BELGE_CSS = "body{font-family:'Times New Roman',Times,serif;font-size:11pt;color:#000}"
+    + "h1{font-size:14pt;text-align:center;margin:0 0 4pt}h2{font-size:12pt;text-align:center;margin:0 0 8pt}"
+    + "table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:4pt 5pt;vertical-align:top;font-size:10.5pt}"
+    + ".ttNo{width:24pt;text-align:center;font-weight:bold}.ttBent{width:30%;font-weight:bold}.ttSag{text-align:right}"
+    + ".ttKodlar,.ttNot,.ttKucukBaslik{font-size:9pt;color:#333}.ttOrnek{font-size:12pt;font-weight:bold;text-align:center}"
+    + ".ttTabloSar{margin-top:6pt}.ttKalem th{background:#eeeeee}";
+  function wordIndir() {
+    var govde = ttBelgeGovde(); if (!govde) return;
+    var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>"
+      + "<head><meta charset='utf-8'><title>Takip Talebi</title>"
+      + "<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->"
+      + "<style>@page { size: A4; margin: 1.8cm 1.6cm 1.8cm 1.6cm; } " + TT_BELGE_CSS + "</style></head><body>" + govde + "</body></html>";
+    ttIndirBlob(new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" }), ttDosyaAdi("doc"));
+  }
+
+  // Mobil: gerçek PDF — şablon görüntüsü tarayıcıda çizilir (Türkçe karakterler doğru), JPEG olarak PDF'e gömülür. Başarısızsa A4 yazdır/PDF penceresi.
+  function ttMobilPdfUret() {
+    var k = document.getElementById("ttKart"); if (!k) return Promise.reject(new Error("kart yok"));
+    var c = k.cloneNode(true);
+    [".ttDugmeler", ".ttGemini"].forEach(function (s) { var e = c.querySelector(s); if (e) e.remove(); });
+    var genislik = 794;
+    c.style.width = genislik + "px"; c.style.margin = "0"; c.style.boxShadow = "none"; c.style.background = "#fff";
+    var kap = document.createElement("div");
+    kap.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+    kap.style.cssText = "width:" + genislik + "px;padding:28px;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;box-sizing:border-box";
+    var st = document.createElement("style"); st.textContent = CSS.replace(/@media print\{[\s\S]*$/, "");
+    kap.appendChild(st); kap.appendChild(c);
+    var olc = document.createElement("div"); olc.style.cssText = "position:absolute;left:-10000px;top:0"; olc.appendChild(kap.cloneNode(true));
+    document.body.appendChild(olc);
+    var yukseklik = Math.ceil(olc.firstChild.getBoundingClientRect().height) + 4;
+    document.body.removeChild(olc);
+    var xml = new XMLSerializer().serializeToString(kap);
+    var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='" + (genislik + 56) + "' height='" + yukseklik + "'>"
+      + "<foreignObject width='100%' height='100%'>" + xml + "</foreignObject></svg>";
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var olcek = 2;
+          var cv = document.createElement("canvas");
+          cv.width = (genislik + 56) * olcek; cv.height = yukseklik * olcek;
+          var ctx = cv.getContext("2d");
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+          ctx.drawImage(img, 0, 0, cv.width, cv.height);
+          resolve(ttJpegPdf(cv, olcek));
+        } catch (e) { reject(e); }
+      };
+      img.onerror = function () { reject(new Error("svg")); };
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    });
+  }
+  function ttJpegPdf(cv, olcek) {
+    // A4: 595.28 x 841.89 pt; görüntü sayfalara bölünür
+    var sayfaG = 595.28, sayfaY = 841.89;
+    var pxPerPt = cv.width / sayfaG;
+    var dilimY = Math.floor(sayfaY * pxPerPt);
+    var sayfalar = [];
+    for (var y = 0; y < cv.height; y += dilimY) {
+      var h = Math.min(dilimY, cv.height - y);
+      var p = document.createElement("canvas"); p.width = cv.width; p.height = dilimY;
+      var pc = p.getContext("2d"); pc.fillStyle = "#fff"; pc.fillRect(0, 0, p.width, p.height);
+      pc.drawImage(cv, 0, y, cv.width, h, 0, 0, cv.width, h);
+      var b64 = p.toDataURL("image/jpeg", 0.92).split(",")[1];
+      var bin = atob(b64); var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      sayfalar.push(arr);
+    }
+    var parcalar = []; var uzunluk = 0; var ofs = [];
+    function yaz(x) { var u = typeof x === "string" ? new TextEncoder().encode(x) : x; parcalar.push(u); uzunluk += u.length; }
+    function nesne(n, icerik, akis) {
+      ofs[n] = uzunluk; yaz(n + " 0 obj\n"); yaz(icerik);
+      if (akis) { yaz("\nstream\n"); yaz(akis); yaz("\nendstream"); }
+      yaz("\nendobj\n");
+    }
+    yaz("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
+    var n = sayfalar.length;
+    var kids = []; for (var s = 0; s < n; s++) kids.push((3 + s * 3) + " 0 R");
+    nesne(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    nesne(2, "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + n + " >>");
+    sayfalar.forEach(function (jpg, s) {
+      var pid = 3 + s * 3, cid = pid + 1, iid = pid + 2;
+      nesne(pid, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + sayfaG + " " + sayfaY + "] /Resources << /XObject << /Im0 " + iid + " 0 R >> >> /Contents " + cid + " 0 R >>");
+      var ic = "q " + sayfaG + " 0 0 " + sayfaY + " 0 0 cm /Im0 Do Q";
+      nesne(cid, "<< /Length " + ic.length + " >>", ic);
+      nesne(iid, "<< /Type /XObject /Subtype /Image /Width " + cv.width + " /Height " + dilimY + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length + " >>", jpg);
+    });
+    var xref = uzunluk; var toplam = 2 + n * 3;
+    var x = "xref\n0 " + (toplam + 1) + "\n0000000000 65535 f \n";
+    for (var q = 1; q <= toplam; q++) x += String(ofs[q]).padStart(10, "0") + " 00000 n \n";
+    x += "trailer\n<< /Size " + (toplam + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+    yaz(x);
+    return new Blob(parcalar, { type: "application/pdf" });
+  }
+
+  function pdfYazdirPenceresi() {
+    var govde = ttBelgeGovde(); if (!govde) return;
+    var w = window.open("", "_blank");
+    if (!w) { window.print(); return; }
+    w.document.write("<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>" + ttDosyaAdi("pdf").replace(/\.pdf$/, "") + "</title><style>@page{size:A4;margin:1.6cm}" + TT_BELGE_CSS + "</style></head><body>" + govde + "<p style='font-size:9pt;color:#555'>PDF olarak kaydetmek için yazdırma ekranında hedef olarak <b>PDF olarak kaydet</b> seçiniz.</p></body></html>");
+    w.document.close();
+    setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 400);
+  }
+  function pdfIndir() {
+    var govde = ttBelgeGovde(); if (!govde) return;
+    if (ORTAM === "masaustu") {
+      fetch("/api/takip-talebi-pdf", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ html: govde, css: TT_BELGE_CSS, ad: ttDosyaAdi("pdf") }) })
+        .then(function (r) { if (!r.ok) throw new Error("PDF " + r.status); return r.blob(); })
+        .then(function (b) { ttIndirBlob(b, ttDosyaAdi("pdf")); })
+        .catch(function () { pdfYazdirPenceresi(); });
+      return;
+    }
+    ttMobilPdfUret().then(function (b) { ttIndirBlob(b, ttDosyaAdi("pdf")); }).catch(function () { pdfYazdirPenceresi(); });
+  }
+
   function yazdir() {
     var k = document.getElementById("ttKart"); if (!k) return;
     var w = window.open("", "_blank");
@@ -307,5 +445,5 @@
     setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 300);
   }
 
-  root.TTOnizleme = { goster: goster, cozumle: cozumle, tekrarKontrol: function () { kontrol(); }, yazdir: yazdir, istem: istem, sonGemini: null, ortam: ORTAM };
+  root.TTOnizleme = { goster: goster, cozumle: cozumle, tekrarKontrol: function () { kontrol(); }, yazdir: yazdir, wordIndir: wordIndir, pdfIndir: pdfIndir, istem: istem, sonGemini: null, ortam: ORTAM };
 })(typeof window !== "undefined" ? window : globalThis);

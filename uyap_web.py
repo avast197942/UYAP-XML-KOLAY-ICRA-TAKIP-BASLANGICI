@@ -35,7 +35,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.17.0"
+APP_VERSION = "1.18.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -629,6 +629,7 @@ ASLA TAHMİN YAPMA. En ufak tereddüt, silik/bulanık yazı, okunaksız el yazı
 - Belgede hiç yazmayan bir bilgiyi başka bilgiden türetme (ör. adres yoksa il/ilçe yazma, TC yoksa uydurma). Böyle alanlar: {"deger": null, "durum": "okunamadi", "neden": "Belgede yazmıyor"}.
 - Kısmen görünen değeri tamamlama; görünen kısmı "deger" olarak yaz, durum "supheli" veya "okunamadi" olsun.
 - Rakamları tek tek kontrol et (TC 11 hane, tutar, tarihler).
+- PTT UETS: tarafın 15 haneli UETS adresi (XXXXX-XXXXX-XXXXX; köşeli parantez içinde, "UETS:" / "PTT UETS:" / "KEP/UETS" yanında olabilir) yazıyorsa "uets" alanına yaz; UETS kodunu "adres" alanına yazma. Yoksa uets için deger null yaz.
 
 TARAF KURALLARI:
 - Bono: "alacakli" = lehtar (ödeme yapılacak kişi/kurum; "işbu bono mukabilinde ... ödeyeceğim" kısmındaki isim). "borclular" = bonoyu düzenleyen/imzalayan borçlu(lar) ve varsa kefil(ler) ("kefil", "müteselsil kefil", "aval").
@@ -658,13 +659,15 @@ JSON ŞEMASI (başka metin yazma, sadece JSON). Her alan {"deger": ..., "durum":
     "kimlik": {"deger": "TC veya VKN, sadece rakam", "durum": "...", "neden": "..."},
     "adres": {"deger": null, "durum": "...", "neden": "..."}, "vergi_dairesi": {"deger": null, "durum": "...", "neden": "..."},
     "mersis": {"deger": null, "durum": "...", "neden": "..."}, "il": {"deger": null, "durum": "...", "neden": "..."}, "ilce": {"deger": null, "durum": "...", "neden": "..."},
-    "iban": {"deger": "TR ile başlayan IBAN, belgede yazıyorsa", "durum": "...", "neden": "..."}
+    "iban": {"deger": "TR ile başlayan IBAN, belgede yazıyorsa", "durum": "...", "neden": "..."},
+    "uets": {"deger": "PTT UETS adresi XXXXX-XXXXX-XXXXX, belgede yazıyorsa", "durum": "...", "neden": "..."}
   },
   "borclular": [
     {"rol": "borclu" | "kefil", "tip": {"deger": null, "durum": "...", "neden": "..."}, "ad": {"deger": null, "durum": "...", "neden": "..."},
      "kimlik": {"deger": null, "durum": "...", "neden": "..."}, "adres": {"deger": null, "durum": "...", "neden": "..."},
      "vergi_dairesi": {"deger": null, "durum": "...", "neden": "..."}, "mersis": {"deger": null, "durum": "...", "neden": "..."},
-     "il": {"deger": null, "durum": "...", "neden": "..."}, "ilce": {"deger": null, "durum": "...", "neden": "..."}}
+     "il": {"deger": null, "durum": "...", "neden": "..."}, "ilce": {"deger": null, "durum": "...", "neden": "..."},
+     "uets": {"deger": "PTT UETS adresi XXXXX-XXXXX-XXXXX, belgede yazıyorsa", "durum": "...", "neden": "..."}}
   ]
 }
 Vade "görüldüğünde" gibi bir ibare ise vade için durum "supheli" yaz ve nedenini belirt.
@@ -793,11 +796,13 @@ class BelgeOkuyucu:
             "ad": r"(?:Lehtar\s*\(Alacakl[ıi]\)|Alacakl[ıi]|Lehtar)\s*[:\-]\s*([^\n]{3,80})",
             "kimlik": r"(?:Lehtar|Alacakl[ıi])\s*(?:TC\s*Kimlik\s*No|TC|VKN|Vergi\s*No)\s*[:\-]?\s*([0-9*xX ]{5,20})",
             "adres": r"(?:Lehtar|Alacakl[ıi])\s*Adres[i]?\s*[:\-]\s*([^\n]{5,160})",
+            "uets": r"(?:Lehtar|Alacakl[ıi])[^\n]{0,40}?UETS[^\n]{0,20}?(\d{5}-\d{5}-\d{5})",
         })
         b = taraf_metin({
             "ad": r"(?:Ödeyecek\s*\(Borçlu\)|Borçlu|Keşideci)\s*[:\-]\s*([^\n]{3,80})",
             "kimlik": r"(?:Borçlu|Keşideci)\s*(?:TC\s*Kimlik\s*No|TC|VKN|Vergi\s*No)\s*[:\-]?\s*([0-9*xX ]{5,20})",
             "adres": r"(?:Borçlu|Keşideci)\s*Adres[i]?\s*[:\-]\s*([^\n]{5,160})",
+            "uets": r"(?:Borçlu|Keşideci)[^\n]{0,40}?UETS[^\n]{0,20}?(\d{5}-\d{5}-\d{5})",
         })
         if b:
             b["rol"] = "borclu"
@@ -810,10 +815,11 @@ class BelgeOkuyucu:
         ham, model = cls.gemini_oku(h["gorseller"], h["metin"])
         mesaj = ""
         if ham is not None:
-            sonuc = sonuc_dogrula(ham)
+            sonuc = uets_sonuc_ayikla(sonuc_dogrula(ham), ham)
             kaynak = "gemini"
         else:
-            sonuc = sonuc_dogrula(cls.metin_yedek(h["metin"]))
+            _yedek = cls.metin_yedek(h["metin"])
+            sonuc = uets_sonuc_ayikla(sonuc_dogrula(_yedek), _yedek)
             kaynak = "metin" if len(h["metin"].strip()) >= 20 else "yok"
             if kaynak == "metin":
                 mesaj = (f"Görsel okuma yapılamadı ({model}). Yalnızca PDF'in metin katmanı okundu; "
@@ -906,6 +912,38 @@ def _sayi(v, ad, zorunlu=True, sifir_olur=False):
     return f
 
 
+
+def _uets_alan_ayikla(t, ham_t):
+    """v1.18.0: tarafın UETS kodunu (Gemini 'uets' alanı veya adres içindeki kod) 'uets' alanına alır,
+    fiziksel adresten UETS parçasını çıkarır. Tahmin yapmaz."""
+    if not isinstance(t, dict):
+        return t
+    def dg(x):
+        return x.get("deger") if isinstance(x, dict) else x
+    ham_t = ham_t if isinstance(ham_t, dict) else {}
+    adr = t.get("adres")
+    adr_s = _metin(dg(adr))
+    kod = U.uets_kod_bul(dg(t.get("uets")), dg(ham_t.get("uets")), dg(ham_t.get("uets_adresi")), adr_s)
+    fiz, _k = U.uets_adresten_ayir(adr_s, "")
+    if isinstance(adr, dict) and fiz != adr_s.strip():
+        adr["deger"] = fiz or None
+    t["uets"] = _alan(kod or None, "kesin" if kod else "gerekmez", "")
+    return t
+
+
+def uets_sonuc_ayikla(sonuc, ham=None):
+    if not isinstance(sonuc, dict):
+        return sonuc
+    ham = ham if isinstance(ham, dict) else {}
+    if isinstance(sonuc.get("alacakli"), dict):
+        _uets_alan_ayikla(sonuc["alacakli"], ham.get("alacakli"))
+    bl = sonuc.get("borclular") if isinstance(sonuc.get("borclular"), list) else []
+    hb = ham.get("borclular") if isinstance(ham.get("borclular"), list) else []
+    for i, b in enumerate(bl):
+        _uets_alan_ayikla(b, hb[i] if i < len(hb) else {})
+    return sonuc
+
+
 def _taraf_yap(d, etiket):
     ad = _metin(d.get("ad"))
     if not ad:
@@ -919,6 +957,7 @@ def _taraf_yap(d, etiket):
         il=il, ilce=ilce, il_kodu=str(kod) if kod else "", ilce_kodu=ilce_kodu,
         vergi_dairesi=_buyuk(d.get("vergi_dairesi")), mersis=re.sub(r"\s", "", _metin(d.get("mersis"))),
         borclu_rolu=_metin(d.get("rol")).lower(),
+        uets=U.uets_kod_bul(d.get("uets"), d.get("adres")),
     )
 
 
@@ -981,6 +1020,44 @@ def kayitli_iban_sil(iban):
     IBAN_KAYIT.parent.mkdir(exist_ok=True)
     IBAN_KAYIT.write_text(json.dumps(liste, ensure_ascii=False, indent=2), encoding="utf-8")
     return liste
+
+
+def takip_talebi_pdf_uret(govde_html: str, css: str = "") -> bytes:
+    """v1.18.0: Takip Talebi şablon önizlemesini gerçek PDF dosyasına dönüştürür (PyMuPDF Story, Türkçe karakter destekli yazı tipi)."""
+    import io
+    import fitz
+    font_css = ""
+    archive = None
+    adaylar = [
+        ("/usr/share/fonts/truetype/dejavu", "DejaVuSans.ttf"),
+        ("/usr/share/fonts/dejavu", "DejaVuSans.ttf"),
+        (os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts"), "arial.ttf"),
+        ("/System/Library/Fonts/Supplemental", "Arial.ttf"),
+    ]
+    for klasor, dosya in adaylar:
+        try:
+            if os.path.isfile(os.path.join(klasor, dosya)):
+                archive = fitz.Archive(klasor)
+                font_css = "@font-face{font-family:ttfont;src:url(" + dosya + ");} *{font-family:ttfont !important;}"
+                break
+        except Exception:
+            pass
+    html = "<html><head><meta charset='utf-8'></head><body>" + (govde_html or "") + "</body></html>"
+    story = fitz.Story(html=html, user_css=font_css + (css or ""), archive=archive)
+    buf = io.BytesIO()
+    writer = fitz.DocumentWriter(buf)
+    mediabox = fitz.paper_rect("a4")
+    where = mediabox + (45, 45, -45, -45)
+    more = 1
+    sayfa = 0
+    while more and sayfa < 50:
+        dev = writer.begin_page(mediabox)
+        more, _ = story.place(where)
+        story.draw(dev)
+        writer.end_page()
+        sayfa += 1
+    writer.close()
+    return buf.getvalue()
 
 
 def xml_uret(form):
@@ -1256,6 +1333,7 @@ JSON ŞEMASI (yalnızca JSON döndür):
   "adres": {"deger": "..." | null, "durum": "...", "neden": "..."},
   "il": {"deger": "..." | null, "durum": "...", "neden": "..."},
   "ilce": {"deger": "..." | null, "durum": "...", "neden": "..."},
+  "uets": {"deger": "VEKİL EDENİN PTT UETS adresi XXXXX-XXXXX-XXXXX, belgede yazıyorsa" | null, "durum": "...", "neden": "..."},
   "noter_ozet": "Noterlik adı, tarih ve yevmiye no özeti (okunabiliyorsa, yoksa null)",
   "vekil_eden_sayisi": 1
 }
@@ -1437,6 +1515,7 @@ def vekaletname_oku(veri: bytes, dosya_adi: str):
         elif isinstance(no_raw, str):
             noter_ozet = no_raw.strip()
     okunamayan_alanlar = [ad for k, ad in (("ad", "Ad/Unvan"), ("kimlik", "TC/VKN"), ("adres", "Adres"), ("il", "İl"), ("ilce", "İlçe")) if alanlar[k]["durum"] == "okunamadi"]
+    _uets_alan_ayikla(alanlar, ham)
     sonuc = dict(alanlar)
     sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "", "mesaj": mesaj,
                   "okuma_ozeti": ozet, "noter_ozet": noter_ozet, "okunamayan_alanlar": okunamayan_alanlar,
@@ -1825,7 +1904,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -1988,6 +2067,17 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/xml-gemini-kontrol":
                 veri = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, xml_gemini_kontrol(veri))
+            if u.path == "/api/takip-talebi-pdf":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                pdf = takip_talebi_pdf_uret(str(veri.get("html") or ""), str(veri.get("css") or ""))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(len(pdf)))
+                self.send_header("Content-Disposition", 'attachment; filename="Takip_Talebi.pdf"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(pdf)
+                return
             if u.path == "/api/xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, xml_uret(form))
@@ -2197,7 +2287,10 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .durum.supheli{background:var(--sarib);color:var(--sari);border:1px solid var(--saric)}
 .durum.okunamadi{background:var(--kirmizib);color:var(--kirmizi);border:1px solid var(--kirmizic)}
 .durum.elle{background:#e8f0fb;color:#2d5586}
-.onayla{font-size:11px;padding:1px 6px;margin-left:4px}
+.onayla{font-size:11px;padding:1px 6px;margin-left:4px;cursor:pointer;border:1px solid #1f7a4d;background:#e6f4ec;color:#14532d;border-radius:6px;font-weight:700}
+.durum.onaylandi{background:#e6f4ec;color:#14532d;border:1px solid #7fbf9c}
+.alan.onaylandi input,.alan.onaylandi select{border-color:#7fbf9c;background:#fbfffc}
+.alan-onaylandi input,.alan-onaylandi select{border-color:#7fbf9c !important;background:#fbfffc !important}
 #uyariKutu{display:none;border-radius:10px;padding:11px 14px;margin-bottom:14px;border:1px solid}
 #uyariKutu.kotu{display:block;background:var(--kirmizib);border-color:var(--kirmizic);color:#7a1a12}
 #uyariKutu.orta{display:block;background:var(--sarib);border-color:var(--saric);color:#6b4a00}
@@ -2401,8 +2494,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.17.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.17.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.18.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.18.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3141,6 +3234,7 @@ button.ana:hover{background:var(--ana2)}
 </div>
 
 <script src="/donemsel_faiz.js"></script>
+<script src="/uets.js"></script>
 <script src="/manuel_faiz.js"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -3723,7 +3817,27 @@ function alanHtml(yol, etiket, tip){
   const ek = (tip==="ad") ? '<div class="mersisUnvanUyari">⚠ Uyarı: UYAP için MERSİS\'teki tam tanımlama (tam resmi unvan, büyük harf, kısaltmasız — örn. LİMİTED ŞİRKETİ / ANONİM ŞİRKETİ) yazılması gerekmektedir.<br><button type="button" onclick="mersisUnvanDuzelt(\''+yol+'\')">Büyük Harf + Tam Açılım</button></div>' : "";
   return '<div class="alan '+(tip==="adres"||tip==="iban"||tip==="ad"?"genis":"")+'" id="'+id+'"><label>'+etiket+' <span></span></label>'+girdi+'<div class="neden"></div>'+ek+'</div>';
 }
-function tarafHtml(onek){ return TARAF_ALAN.map(x=>alanHtml(onek+"."+x[0], x[1], x[0])).join(""); }
+function tarafHtml(onek){ return TARAF_ALAN.map(x=>alanHtml(onek+"."+x[0], x[1], x[0])).join("")
+  + '<div class="alan genis uetsAlan" id="a_'+onek+'_uets"><label>PTT UETS Adresi <span></span></label><input data-alan="'+onek+'.uets" data-uets="1" maxlength="25" placeholder="Örn: 25999-92965-34901"><div class="neden kucuk">Belgede UETS (XXXXX-XXXXX-XXXXX) yazıyorsa buraya yazılır; XML ve önizlemede "PTT UETS Adresi: ..." olarak geçer.</div></div>'; }
+function uetsDeger(v){ if(v && typeof v === "object") v = v.deger; return (window.UYAP_UETS ? UYAP_UETS.kodBul(v) : String(v||"").trim()); }
+function uetsAlaniDoldur(onek, t){
+  const el = girdiBul(onek+".uets"); if(!el) return;
+  const adrEl = girdiBul(onek+".adres");
+  let kod = t ? uetsDeger(t.uets) : "";
+  if(adrEl && window.UYAP_UETS){ const p = UYAP_UETS.ayir(adrEl.value, kod); if(p.uets){ kod = p.uets; adrEl.value = p.adres; } }
+  if(kod || !el.value) el.value = kod || "";
+}
+function uetsAlaniOku(onek){ const el = girdiBul(onek+".uets"); return el ? el.value.trim() : ""; }
+// Adres kutusuna "UETS: ..." yazılırsa kodu PTT UETS Adresi kutusuna taşı
+document.addEventListener("change", ev=>{
+  const el = ev.target; if(!el || !el.dataset || !window.UYAP_UETS) return;
+  const yol = el.dataset.alan || "";
+  if(/\.(adres)$/.test(yol) && /\d{5}\s*-\s*\d{5}\s*-\s*\d{5}/.test(el.value)){
+    const onek = yol.slice(0, -6); const u = girdiBul(onek+".uets");
+    const p = UYAP_UETS.ayir(el.value, u ? u.value : "");
+    el.value = p.adres; if(u && p.uets) u.value = p.uets;
+  }
+});
 function girdiBul(yol){ return document.querySelector('[data-alan="'+yol+'"]'); }
 
 function alanAyarla(yol, a, etiket){
@@ -3741,16 +3855,22 @@ function alanAyarla(yol, a, etiket){
   durumGoster(kap, d, a ? a.neden : "");
 }
 function durumGoster(kap, d, neden){
-  kap.classList.remove("kesin","supheli","okunamadi","elle");
+  kap.classList.remove("kesin","supheli","okunamadi","elle","onaylandi");
   const sp = kap.querySelector("label span");
   const nd = kap.querySelector(".neden");
+  if(!sp || !nd) return;
   if(d==="gerekmez"){ sp.innerHTML=""; nd.textContent=""; return; }
+  const el = kap.querySelector("input,select");
+  const dolu = !!(el && String(el.value||"").trim());
+  // v1.18.0: dolu bir alan "Okunamadı — elle girin" olarak kalmaz; kontrol edilmesi gereken alan olarak gösterilir
+  if(d==="okunamadi" && dolu){ d = "supheli"; kap.dataset.durum = "supheli"; if(!neden || /elle girin|doldurunuz/i.test(neden)) neden = "Okunan değeri kontrol edin; doğruysa ✓ Doğrudur'a basın"; }
   kap.classList.add(d);
-  const ad = {kesin:"Net okundu", supheli:"Tereddütlü — kontrol edin", okunamadi:"Okunamadı — elle girin", elle:"Kontrol edildi / elle girildi"}[d] || "";
-  sp.innerHTML = ad ? ('<span class="durum '+d+'">'+ad+'</span>' + (d==="supheli" ? '<button type="button" class="onayla" onclick="onayla(this)">Doğru ✓</button>' : "")) : "";
+  const ad = {kesin:"Net okundu", supheli:"Tereddütlü — kontrol edin", okunamadi:"Okunamadı — elle girin", elle:"Kontrol edildi / elle girildi", onaylandi:"✓ Onaylandı"}[d] || "";
+  const btn = ((d==="supheli" || d==="okunamadi") && dolu) ? '<button type="button" class="onayla" onclick="onayla(this)" title="Değer doğruysa onaylayın; yanlışsa alanı doğrudan düzeltin">✓ Doğrudur</button>' : "";
+  sp.innerHTML = ad ? ('<span class="durum '+d+'">'+ad+'</span>' + btn) : "";
   nd.textContent = (d==="supheli"||d==="okunamadi") ? (neden || (d==="okunamadi"?"Belgede okunamadı; elle girin":"Kontrol edin")) : "";
 }
-function onayla(btn){ const kap=btn.closest(".alan"); kap.dataset.durum="elle"; durumGoster(kap,"elle",""); ozetGuncelle(); }
+function onayla(btn){ const kap=btn.closest(".alan") || btn.closest(".alan-okunamadi") || btn.parentElement; if(!kap.classList.contains("alan")){ kap.classList.remove("alan-okunamadi"); kap.classList.add("alan-onaylandi"); const rz=kap.querySelector(".okunamadi-rozet"); if(rz){ rz.className="durum onaylandi"; rz.textContent="✓ Onaylandı"; } btn.remove(); return; } kap.dataset.durum="onaylandi"; durumGoster(kap,"onaylandi",""); ozetGuncelle(); }
 
 document.addEventListener("input", ev=>{
   const el = ev.target; const yol = el.dataset ? el.dataset.alan : null;
@@ -3791,9 +3911,10 @@ function borcluCiz(t, i){
   d.innerHTML = '<div class="bas"><span>'+(ilamBorcluAd && !kefil && !ciranta ? ilamBorcluAd+(i+1) : (kefil?"Kefil":"Borçlu")+" "+(i+1))+(kefil?' <span class="durum supheli">kefil olarak okundu</span>':"")+(ciranta?' <span class="durum elle">'+esc(t.cirantaEtiket||"Ciranta")+'</span>':"")+'</span><button type="button" onclick="borcluSil('+i+')">Sil</button></div><div class="izgara">'+tarafHtml("borclu"+i)+"</div>";
   $("#borclular").appendChild(d);
   TARAF_ALAN.forEach(x=>alanAyarla("borclu"+i+"."+x[0], t?t[x[0]]:null, (kefil?"Kefil ":"Borçlu ")+(i+1)+" "+x[1]));
+  uetsAlaniDoldur("borclu"+i, t);
 }
 function borclulariCiz(){ $("#borclular").innerHTML=""; borcluVeri.forEach((t,i)=>borcluCiz(t,i)); }
-function borcluDegerleriTopla(){ return borcluVeri.map((b,i)=>{ const o={rol:b.rol||"borclu", cirantaEtiket:b.cirantaEtiket||""}; TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("borclu"+i+"."+k); const kap=el.closest(".alan"); o[k]={deger:el.value, durum:kap.dataset.durum, neden:kap.querySelector(".neden").textContent}; }); return o; }); }
+function borcluDegerleriTopla(){ return borcluVeri.map((b,i)=>{ const o={rol:b.rol||"borclu", cirantaEtiket:b.cirantaEtiket||""}; TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("borclu"+i+"."+k); const kap=el.closest(".alan"); o[k]={deger:el.value, durum:kap.dataset.durum, neden:kap.querySelector(".neden").textContent}; }); o.uets = {deger: uetsAlaniOku("borclu"+i), durum: "elle", neden: ""}; return o; }); }
 function borcluEkle(){ borcluVeri = borcluDegerleriTopla(); const bos={deger:null,durum:"okunamadi",neden:"Elle girin"};
   borcluVeri.push({rol:"borclu",tip:{deger:"kisi",durum:"elle"},ad:bos,kimlik:bos,adres:bos,il:bos,ilce:bos,vergi_dairesi:{durum:"gerekmez"},mersis:{durum:"gerekmez"}}); borclulariCiz(); ozetGuncelle(); }
 function borcluSil(i){ borcluVeri = borcluDegerleriTopla(); if(borcluVeri.length<=1){alert("En az bir borçlu olmalı");return;} borcluVeri.splice(i,1); borclulariCiz(); ozetGuncelle(); }
@@ -3811,6 +3932,7 @@ function formuDoldur(j){
   ].forEach(x=>{ if(girdiBul("senet."+x[0])) alanAyarla("senet."+x[0], s[x[0]]||{deger:null,durum:"elle",neden:""}, "Evrak: "+x[1]); });
   $("#alacakliAlan").innerHTML = tarafHtml("alacakli");
   TARAF_ALAN.forEach(x=>alanAyarla("alacakli."+x[0], (j.alacakli||{})[x[0]], "Alacaklı "+x[1]));
+  uetsAlaniDoldur("alacakli", j.alacakli || {});
   borcluVeri = (j.borclular && j.borclular.length) ? j.borclular : []; borclulariCiz();
   ekBonolar = []; ekBonolariCiz();
   ciroSifirla();
@@ -4078,7 +4200,7 @@ function ozetGuncelle(){
 }
 function git(id){ const e=document.getElementById(id); if(!e) return; e.scrollIntoView({behavior:"smooth",block:"center"}); const g=e.querySelector("input,select"); if(g) g.focus(); }
 
-function tarafTopla(onek){ const o={}; TARAF_ALAN.forEach(x=>{ const el=girdiBul(onek+"."+x[0]); o[x[0]]= el ? el.value.trim() : ""; }); return o; }
+function tarafTopla(onek){ const o={}; TARAF_ALAN.forEach(x=>{ const el=girdiBul(onek+"."+x[0]); o[x[0]]= el ? el.value.trim() : ""; }); o.uets = uetsAlaniOku(onek); if(window.UYAP_UETS){ const p = UYAP_UETS.ayir(o.adres, o.uets); o.adres = p.adres; o.uets = p.uets; } return o; }
 
 async function xmlOlustur(){
   const ibanEl = girdiBul("alacakli.iban");
@@ -4459,12 +4581,14 @@ function alacakliAnlik(){
   const o={};
   TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("alacakli."+k); if(!el) return; const kap=el.closest(".alan"); o[k]={deger:el.value, durum:kap.dataset.durum, neden:kap.querySelector(".neden").textContent, gizli:kap.style.display==="none"}; });
   const ib=girdiBul("alacakli.iban"); o.iban = ib ? ib.value : "";
+  o.uets = {deger: uetsAlaniOku("alacakli")};
   return o;
 }
 function alacakliYukle(o){
   TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("alacakli."+k); if(!el || !o[k]) return; const kap=el.closest(".alan");
     el.value = o[k].deger || ""; kap.style.display = o[k].gizli ? "none" : ""; kap.dataset.durum = o[k].durum || "elle"; durumGoster(kap, kap.dataset.durum, o[k].neden || ""); });
   const ib=girdiBul("alacakli.iban"); if(ib) ib.value = o.iban || "";
+  uetsAlaniDoldur("alacakli", o);
   tipDegisti("alacakli.tip"); mersisUnvanGoster();
 }
 function alacakliBosalt(){
@@ -4575,6 +4699,7 @@ function vekaletnameUygula(j){
   }
   // kimlik ve adres: vekaletnameden alınır; okunamadıysa kırmızı işaretlenir
   ["kimlik","adres","il","ilce"].forEach(k=>vkYaz(k, j[k]));
+  uetsAlaniDoldur("alacakli", {uets: j.uets});
   if(tip==="kurum") vkYaz("mersis", j.mersis);
   // ad: boşsa, hamil modunda ya da vekaletname daha tam unvan veriyorsa
   const adEl=girdiBul("alacakli.ad");
@@ -4718,11 +4843,21 @@ let ilamDurum = {
   sonKesinlesme: null,
 };
 
+// v1.18.0: Borçlu vekili satırında fiziksel adres ve PTT UETS Adresi ayrı kutular
+function bvUetsAyir(v){
+  v = v || {};
+  if(window.UYAP_UETS){ const p = UYAP_UETS.ayir(v.adres, v.uets); v.adres = p.adres; v.uets = p.uets; }
+  return v;
+}
+function bvUetsGoster(v){ return window.UYAP_UETS ? UYAP_UETS.birlestir(v.adres, v.uets) : (v.adres || (v.uets ? "PTT UETS Adresi: " + v.uets : "")); }
+function tarafUetsGoster(t){ return window.UYAP_UETS ? UYAP_UETS.birlestir(t.adres, t.uets) : (t.adres || ""); }
+
 function ilamTarafFormDoldur(onek, t){
   if(!t) return;
   ["tip","ad","kimlik","adres","il","ilce"].forEach(k=>{
     const el = girdiBul(onek+"."+k);
     if(el && t[k] !== undefined && t[k] !== null){ el.value = t[k]; }
+    if(el){ const kap = el.closest(".alan"); if(kap && kap.dataset.durum !== "gerekmez"){ const dolu = String(el.value||"").trim(); kap.dataset.durum = dolu ? "supheli" : "okunamadi"; durumGoster(kap, kap.dataset.durum, dolu ? "İlamdan okundu; kontrol edin, doğruysa ✓ Doğrudur'a basın" : "Kararda okunamadı; elle girin"); } }
   });
 }
 
@@ -4732,7 +4867,7 @@ function ilamTarafSec(taraf){
   $("#ilamBtnDavali").classList.toggle("aktif", taraf === "davali");
   const al = taraf === "davaci" ? ilamDurum.davaci : ilamDurum.davali;
   const bo = taraf === "davaci" ? ilamDurum.davali : ilamDurum.davaci;
-  if(al && al.ad) ilamTarafFormDoldur("alacakli", al);
+  if(al && al.ad){ ilamTarafFormDoldur("alacakli", al); uetsAlaniDoldur("alacakli", al); }
   if(bo && bo.ad){
     // v1.15.0: borcluVeri alanları {deger, durum} nesnesidir; düz metin yazılırsa alanAyarla boş gösterir (Borçlu 1 boş kalıyordu).
     if(borcluVeri.length) borcluVeri = borcluDegerleriTopla();
@@ -4741,17 +4876,20 @@ function ilamTarafSec(taraf){
     const mer = String(bo.mersis||"").replace(/\D/g, "") || (kim.length === 16 ? kim : "");
     const tip = (bo.tip === "kurum" || bo.tip === "sirket" || mer.length === 16) ? "kurum" : "kisi";
     let adres = String(bo.adres||"").trim();
-    if(bo.uets && !adres.includes(String(bo.uets))) adres = (adres ? adres + " " : "") + "UETS: " + bo.uets;
+    // v1.18.0: UETS fiziksel adres kutusuna yazılmaz; ayrı "PTT UETS Adresi" alanına gider
+    const boUetsP = window.UYAP_UETS ? UYAP_UETS.ayir(adres, bo.uets) : {adres: adres, uets: bo.uets || ""};
+    adres = boUetsP.adres;
     const onceki = borcluVeri[0] || {};
     borcluVeri[0] = Object.assign({}, onceki, {rol: onceki.rol || "borclu", tip: {deger: tip, durum: "okundu"}, ad: alan(bo.ad), kimlik: alan(kim), adres: alan(adres), il: alan(bo.il), ilce: alan(bo.ilce),
-      mersis: tip === "kurum" ? alan(mer) : {deger:"", durum:"gerekmez"}, vergi_dairesi: tip === "kurum" ? alan(bo.vergi_dairesi) : {deger:"", durum:"gerekmez"}});
+      mersis: tip === "kurum" ? alan(mer) : {deger:"", durum:"gerekmez"}, vergi_dairesi: tip === "kurum" ? alan(bo.vergi_dairesi) : {deger:"", durum:"gerekmez"},
+      uets: {deger: boUetsP.uets || "", durum: "elle", neden: ""}});
     borclulariCiz();
   }
   if(ilamDurum.tumKalemler.length){
     ilamDurum.kalemler = ilamDurum.tumKalemler.filter(k => k.taraf === taraf).map(k => Object.assign({}, k));
   }
   const karsiV = taraf === "davaci" ? (ilamDurum.davali_vekilleri || []) : (ilamDurum.davaci_vekilleri || []);
-  ilamDurum.borclu_vekilleri = karsiV.map(v => Object.assign({ad_soyad:"", baro_sicil:"", adres:""}, v));
+  ilamDurum.borclu_vekilleri = karsiV.map(v => bvUetsAyir(Object.assign({ad_soyad:"", baro_sicil:"", adres:"", uets:""}, v)));
   ilamBorcluVekilleriCiz();
   ilamKalemCiz();
   ilamYanBilgileriCiz();
@@ -4773,10 +4911,12 @@ function ilamBorcluVekilleriCiz(){
     return;
   }
   box.innerHTML = ilamDurum.borclu_vekilleri.map((v, i) =>
-    '<div style="display:grid;grid-template-columns:1.4fr 0.8fr 1.6fr auto;gap:6px;margin-bottom:6px;align-items:center">'
+    '<div style="display:grid;grid-template-columns:1.4fr 0.8fr 1.6fr 1fr auto;gap:6px;margin-bottom:6px;align-items:center">'
     + '<input placeholder="Av. Ad Soyad" value="'+esc(v.ad_soyad||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].ad_soyad=this.value">'
     + '<input placeholder="Baro/Sicil No" value="'+esc(v.baro_sicil||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].baro_sicil=this.value">'
-    + '<input placeholder="Adres / UETS (varsa)" value="'+esc(v.adres || (v.uets ? "UETS: "+v.uets : ""))+'" oninput="ilamDurum.borclu_vekilleri['+i+'].adres=this.value">'
+    + (function(){ bvUetsAyir(v); return ""; })()
+    + '<input placeholder="Adres" value="'+esc(v.adres || "")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].adres=this.value">'
+    + '<input placeholder="PTT UETS Adresi" title="PTT UETS Adresi" maxlength="25" value="'+esc(v.uets || "")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].uets=this.value">'
     + '<button type="button" onclick="ilamBorcluVekilSil('+i+')" style="padding:4px 8px">✕</button>'
     + '</div>'
   ).join("");
@@ -5083,7 +5223,7 @@ async function ilamXmlOlustur(){
     },
     alacakli: tarafTopla("alacakli"),
     borclular: borcluVeri.map((_, i) => tarafTopla("borclu"+i)),
-    borclu_vekilleri: (ilamDurum.borclu_vekilleri||[]).map(v => Object.assign({}, v, {adres: v.adres || (v.uets ? "UETS: " + v.uets : "")})),
+    borclu_vekilleri: (ilamDurum.borclu_vekilleri||[]).map(v => bvUetsAyir(Object.assign({}, v))),
     kalemler: ilamDurum.kalemler,
   };
   try{
@@ -5114,6 +5254,18 @@ const ekDurum = {
   genelSonHesap: null,
 };
 
+// v1.18.0: ek takip alanlarındaki "Okunamadı" rozetinin yanına ✓ Doğrudur onay düğmesi
+function ekRozetDogrudurEkle(kap){
+  if(!kap) return;
+  const lbl = kap.querySelector("label"); const rz = lbl && lbl.querySelector(".okunamadi-rozet");
+  if(!rz) return;
+  const inp = kap.querySelector("input,select,textarea");
+  const dolu = !!(inp && String(inp.value||"").trim());
+  if(dolu) rz.textContent = "⚠️ Tereddütlü — kontrol edin";
+  if(dolu && !lbl.querySelector(".onayla")){ const b = document.createElement("button"); b.type="button"; b.className="onayla"; b.textContent="✓ Doğrudur"; b.title="Değer doğruysa onaylayın; yanlışsa alanı doğrudan düzeltin"; b.onclick=function(){ onayla(b); }; lbl.appendChild(b); }
+}
+document.addEventListener("input", function(ev){ const kap = ev.target && ev.target.closest ? ev.target.closest(".alan-okunamadi") : null; if(kap) ekRozetDogrudurEkle(kap); });
+
 function ekOkunamadiIsaretle(alanMap, okunamayanlar, sorular, kutuId){
   Object.values(alanMap).forEach(elId => {
     const el = document.getElementById(elId);
@@ -5138,6 +5290,9 @@ function ekOkunamadiIsaretle(alanMap, okunamayanlar, sorular, kutuId){
           sp.textContent = "⚠️ Okunamadı — elle doldurun";
           lbl.appendChild(sp);
         }
+        el.classList.remove("alan-onaylandi");
+        const eskiBtn = lbl && lbl.querySelector(".onayla"); if(eskiBtn) eskiBtn.remove();
+        ekRozetDogrudurEkle(el);
       }
     }
   });
@@ -5187,7 +5342,9 @@ function ekBorcluVekilCiz(tur){
   el.innerHTML = lst.map((v,i) => '<div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">'
     + '<input placeholder="Av. Ad Soyad" value="'+esc(v.ad_soyad||"")+'" oninput="ekDurum.'+tur+'BorcluVekilleri['+i+'].ad_soyad=this.value" style="flex:1;min-width:150px">'
     + '<input placeholder="Baro Sicil" value="'+esc(v.baro_sicil||"")+'" oninput="ekDurum.'+tur+'BorcluVekilleri['+i+'].baro_sicil=this.value" style="width:110px">'
+    + (function(){ bvUetsAyir(v); return ""; })()
     + '<input placeholder="Adres" value="'+esc(v.adres||"")+'" oninput="ekDurum.'+tur+'BorcluVekilleri['+i+'].adres=this.value" style="flex:1;min-width:160px">'
+    + '<input placeholder="PTT UETS Adresi" title="PTT UETS Adresi" maxlength="25" value="'+esc(v.uets||"")+'" oninput="ekDurum.'+tur+'BorcluVekilleri['+i+'].uets=this.value" style="width:190px">'
     + '<button type="button" onclick="ekDurum.'+tur+'BorcluVekilleri.splice('+i+',1);ekBorcluVekilCiz(\''+tur+'\')">✕</button></div>').join("");
 }
 
@@ -5549,10 +5706,10 @@ async function onizlemeAc(){
   }
 
   let html = '<div class="onizlemeBolum"><h4>1. Takip Türü ve Dayanak Belge</h4><div><b>'+esc(takipBaslik)+'</b></div><div class="kucuk" style="margin-top:4px">'+esc(dayanakOzet)+'</div></div>';
-  html += '<div class="onizlemeBolum"><h4>2. Alacaklı &amp; Vekil</h4><div><b>Alacaklı:</b> '+esc(alacakli.ad||"—")+' ('+esc(alacakli.kimlik||"TC/VKN yok")+')</div><div><b>Vekil:</b> '+esc(vekilAd)+'</div></div>';
+  html += '<div class="onizlemeBolum"><h4>2. Alacaklı &amp; Vekil</h4><div><b>Alacaklı:</b> '+esc(alacakli.ad||"—")+' ('+esc(alacakli.kimlik||"TC/VKN yok")+')'+(tarafUetsGoster(alacakli) ? ' — '+esc(tarafUetsGoster(alacakli)) : '')+'</div><div><b>Vekil:</b> '+esc(vekilAd)+'</div></div>';
   html += '<div class="onizlemeBolum"><h4>3. Borçlu(lar) &amp; Borçlu Vekili</h4>'
-    + borclular.map((b,i) => '<div><b>'+(tur==="ilam" ? (ilamDurum.taraf==="davali" ? "Borçlu (Davacı)" : "Borçlu (Davalı)") : "Borçlu "+(i+1))+(tur==="ilam" && borclular.length>1 ? " "+(i+1) : "")+':</b> '+esc(b.ad||"—")+' ('+esc(b.kimlik||"TC/VKN yok")+(b.mersis && b.mersis!==b.kimlik ? " · MERSİS: "+esc(b.mersis) : "")+') — '+esc(b.adres||"Adres yok")+'</div>').join("")
-    + (bvList.length ? '<div style="margin-top:6px;color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> '+bvList.map(v=>esc(v.ad_soyad||v.ad||"") + ((v.adres || v.uets) ? " — " + esc(v.adres || ("UETS: "+v.uets)) : "")).join(", ")+'</div>' : (tur==="ilam" ? '<div class="kucuk" style="margin-top:6px">Borçlu vekili tespit edilmedi (tebligat borçlu asile çıkar).</div>' : ''))
+    + borclular.map((b,i) => '<div><b>'+(tur==="ilam" ? (ilamDurum.taraf==="davali" ? "Borçlu (Davacı)" : "Borçlu (Davalı)") : "Borçlu "+(i+1))+(tur==="ilam" && borclular.length>1 ? " "+(i+1) : "")+':</b> '+esc(b.ad||"—")+' ('+esc(b.kimlik||"TC/VKN yok")+(b.mersis && b.mersis!==b.kimlik ? " · MERSİS: "+esc(b.mersis) : "")+') — '+esc(tarafUetsGoster(b)||"Adres yok")+'</div>').join("")
+    + (bvList.length ? '<div style="margin-top:6px;color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> '+bvList.map(v=>esc(v.ad_soyad||v.ad||"") + (bvUetsGoster(v) ? " — " + esc(bvUetsGoster(v)) : "")).join(", ")+'</div>' : (tur==="ilam" ? '<div class="kucuk" style="margin-top:6px">Borçlu vekili tespit edilmedi (tebligat borçlu asile çıkar).</div>' : ''))
     + '</div>';
   html += '<div class="onizlemeBolum"><h4>4. Alacak Kalemleri ve Toplam</h4>'
     + (kalemRows.length ? '<table class="onizlemeTablo"><thead><tr><th>Kalem</th><th>Anapara</th><th>Faiz</th><th>İşlemiş Faiz</th><th>Toplam</th></tr></thead><tbody>'
@@ -5980,6 +6137,8 @@ window.TT_ORTAM = "masaustu";
     return "<div class=\"ttKart\" id=\"ttKart\">"
       + "<div class=\"ttUst\"><div><div class=\"ttKucukBaslik\">İCRA TAKİP TALEBİ — RESMÎ ŞABLON ÖNİZLEMESİ</div><div class=\"ttOrnek\">" + esc(v.ornekBaslik) + "</div></div>"
       + "<div class=\"ttDugmeler\"><button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.yazdir()\">🖨️ Yazdır / PDF</button>"
+      + "<button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.wordIndir()\">📄 Word İndir</button>"
+      + "<button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.pdfIndir()\">📕 PDF İndir</button>"
       + "<button type=\"button\" class=\"ttBtn\" onclick=\"TTOnizleme.tekrarKontrol()\">🤖 Gemini ile Tekrar Kontrol Et</button></div></div>"
       + "<div class=\"ttKodlar\">UYAP: takipTuru=" + esc(v.kodlar.takipTuru) + " · takipYolu=" + esc(v.kodlar.takipYolu) + " · takipSekli=" + esc(v.kodlar.takipSekli) + (v.kodlar.mahiyetKodu ? " · mahiyetKodu=" + esc(v.kodlar.mahiyetKodu) : "") + "</div>"
       + "<div class=\"ttTabloSar\"><table class=\"ttTablo\"><tbody>" + rows + "</tbody></table></div>"
@@ -6123,6 +6282,62 @@ window.TT_ORTAM = "masaustu";
     root.TTOnizleme.sonGemini = s;
   }
 
+
+  // ==================== v1.18.0 / Mobil v18: Takip Talebi şablonunu Word / PDF olarak indir ====================
+  function ttDosyaAdi(uzanti) {
+    var v = (son && son.veri) || {};
+    var no = String(v.ornek || "X").replace(/[^0-9A-Za-z\-]/g, "");
+    var d = new Date();
+    var t = String(d.getDate()).padStart(2, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + d.getFullYear();
+    return "Takip_Talebi_Ornek_" + no + "_" + t + "." + uzanti;
+  }
+  function ttIndirBlob(blob, ad) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = ad; a.style.display = "none";
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { try { document.body.removeChild(a); } catch (e) {} URL.revokeObjectURL(url); }, 4000);
+  }
+  function ttBelgeGovde() {
+    var k = document.getElementById("ttKart"); if (!k) return "";
+    var c = k.cloneNode(true);
+    [".ttDugmeler", ".ttGemini"].forEach(function (s) { var e = c.querySelector(s); if (e) e.remove(); });
+    return c.outerHTML;
+  }
+  var TT_BELGE_CSS = "body{font-family:'Times New Roman',Times,serif;font-size:11pt;color:#000}"
+    + "h1{font-size:14pt;text-align:center;margin:0 0 4pt}h2{font-size:12pt;text-align:center;margin:0 0 8pt}"
+    + "table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:4pt 5pt;vertical-align:top;font-size:10.5pt}"
+    + ".ttNo{width:24pt;text-align:center;font-weight:bold}.ttBent{width:30%;font-weight:bold}.ttSag{text-align:right}"
+    + ".ttKodlar,.ttNot,.ttKucukBaslik{font-size:9pt;color:#333}.ttOrnek{font-size:12pt;font-weight:bold;text-align:center}"
+    + ".ttTabloSar{margin-top:6pt}.ttKalem th{background:#eeeeee}";
+  function wordIndir() {
+    var govde = ttBelgeGovde(); if (!govde) return;
+    var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>"
+      + "<head><meta charset='utf-8'><title>Takip Talebi</title>"
+      + "<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->"
+      + "<style>@page { size: A4; margin: 1.8cm 1.6cm 1.8cm 1.6cm; } " + TT_BELGE_CSS + "</style></head><body>" + govde + "</body></html>";
+    ttIndirBlob(new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" }), ttDosyaAdi("doc"));
+  }
+  function pdfYazdirPenceresi() {
+    var govde = ttBelgeGovde(); if (!govde) return;
+    var w = window.open("", "_blank");
+    if (!w) { window.print(); return; }
+    w.document.write("<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>" + ttDosyaAdi("pdf").replace(/\.pdf$/, "") + "</title><style>@page{size:A4;margin:1.6cm}" + TT_BELGE_CSS + "</style></head><body>" + govde + "<p style='font-size:9pt;color:#555'>PDF olarak kaydetmek için yazdırma ekranında hedef olarak <b>PDF olarak kaydet</b> seçiniz.</p></body></html>");
+    w.document.close();
+    setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 400);
+  }
+  function pdfIndir() {
+    var govde = ttBelgeGovde(); if (!govde) return;
+    if (ORTAM === "masaustu") {
+      fetch("/api/takip-talebi-pdf", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ html: govde, css: TT_BELGE_CSS, ad: ttDosyaAdi("pdf") }) })
+        .then(function (r) { if (!r.ok) throw new Error("PDF " + r.status); return r.blob(); })
+        .then(function (b) { ttIndirBlob(b, ttDosyaAdi("pdf")); })
+        .catch(function () { pdfYazdirPenceresi(); });
+      return;
+    }
+    pdfYazdirPenceresi();
+  }
+
   function yazdir() {
     var k = document.getElementById("ttKart"); if (!k) return;
     var w = window.open("", "_blank");
@@ -6132,7 +6347,7 @@ window.TT_ORTAM = "masaustu";
     setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 300);
   }
 
-  root.TTOnizleme = { goster: goster, cozumle: cozumle, tekrarKontrol: function () { kontrol(); }, yazdir: yazdir, istem: istem, sonGemini: null, ortam: ORTAM };
+  root.TTOnizleme = { goster: goster, cozumle: cozumle, tekrarKontrol: function () { kontrol(); }, yazdir: yazdir, wordIndir: wordIndir, pdfIndir: pdfIndir, istem: istem, sonGemini: null, ortam: ORTAM };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>

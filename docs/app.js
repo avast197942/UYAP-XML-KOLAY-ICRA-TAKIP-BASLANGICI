@@ -558,7 +558,7 @@
       if (t.tip === "kisi") {
         const p = t.ad.split(/\s+/);
         lines.push("          <kisiTumBilgileri " + attrsStr({ id: yeniId("kisiTumBilgileri"), tcKimlikNo: t.kimlik, adi: p[0] || t.ad, soyadi: p.slice(1).join(" "), cinsiyeti: t.cinsiyet || "E" }) + "/>");
-        const adrObj = { id: yeniId("adres"), adres: adresIlceIlTemizle(t.adres, t.ilce, t.il), adresTuruAciklama: "Yurt İçi İkametgah Adresi", adresTuru: "ADRTR00001", ilKodu: t.il_kodu, il: t.il, ilce: t.ilce, ilceKodu: t.ilce_kodu };
+        const adrObj = { id: yeniId("adres"), adres: (root.UYAP_UETS ? root.UYAP_UETS.birlestir(adresIlceIlTemizle(t.adres, t.ilce, t.il), t.uets) : adresIlceIlTemizle(t.adres, t.ilce, t.il)), adresTuruAciklama: "Yurt İçi İkametgah Adresi", adresTuru: "ADRTR00001", ilKodu: t.il_kodu, il: t.il, ilce: t.ilce, ilceKodu: t.ilce_kodu };
         if (t.posta_kodu) adrObj.postaKodu = t.posta_kodu;
         lines.push("          <adres " + attrsStr(adrObj) + "/>");
       } else {
@@ -566,7 +566,7 @@
         if (t.mersis) kObj.mersisNo = t.mersis;
         lines.push("          <kurum " + attrsStr(kObj) + "/>");
         let adrText = adresIlceIlTemizle(t.adres, t.ilce, t.il);
-        if (t.uets) adrText += "\r\nPTT UETS: " + t.uets;
+        adrText = root.UYAP_UETS ? root.UYAP_UETS.birlestir(adrText, t.uets) : adrText;
         const adrObj = { id: yeniId("adres"), adres: adrText, adresTuruAciklama: "Yurt İçi İşyeri Adresi", adresTuru: "ADRTR00002", ilKodu: t.il_kodu, il: t.il, ilce: t.ilce, ilceKodu: t.ilce_kodu };
         if (t.posta_kodu) adrObj.postaKodu = t.posta_kodu;
         lines.push("          <adres " + attrsStr(adrObj) + "/>");
@@ -814,9 +814,35 @@
     });
   }
 
+  // ==================== Mobil v18: PTT UETS Adresi ====================
+  function uetsAyirNesne(o) {
+    if (!o || !root.UYAP_UETS) return o;
+    const p = root.UYAP_UETS.ayir(o.adres, o.uets);
+    o.adres = p.adres; o.uets = p.uets;
+    return o;
+  }
+  function uetsAlacakliKutuDoldur(kaynak) {
+    const u = $("#al_uets"), a = $("#al_adres");
+    if (!u || !a || !root.UYAP_UETS) return;
+    const kod = kaynak ? root.UYAP_UETS.kodBul(typeof kaynak === "object" ? kaynak.deger : kaynak) : "";
+    const p = root.UYAP_UETS.ayir(a.value, kod || u.value);
+    a.value = p.adres; if (p.uets) u.value = p.uets;
+  }
+  document.addEventListener("change", function (ev) {
+    const el = ev.target; if (!el || !root.UYAP_UETS) return;
+    if ((el.id === "al_adres" || (el.classList && el.classList.contains("br-adres"))) && /\d{5}\s*-\s*\d{5}\s*-\s*\d{5}/.test(el.value)) {
+      const kart = el.closest(".alt-kart");
+      const u = el.id === "al_adres" ? $("#al_uets") : (kart ? kart.querySelector(".br-uets") : null);
+      const p = root.UYAP_UETS.ayir(el.value, u ? u.value : "");
+      el.value = p.adres;
+      if (u && p.uets) { u.value = p.uets; u.dispatchEvent(new Event("input", { bubbles: true })); }
+    }
+  });
+
   function renderBorclular() {
     const wrap = $("#borcluListesi");
     wrap.innerHTML = "";
+    state.borclular.forEach(uetsAyirNesne);
     const cirantaVar = state.borclular.some(function (b) { return b.borclu_rolu === "ciranta"; });
     $("#cirantaTazminatUyari").style.display = (state.tur === "cek" && cirantaVar) ? "block" : "none";
     state.borclular.forEach(function (b, idx) {
@@ -831,11 +857,12 @@
         '<div class="izgara2" style="margin-top:8px"><div class="alan"><label>' + (isKurum ? "VKN (10 Hane) *" : "TC Kimlik (11 Hane) *") + '</label><input type="text" inputmode="numeric" class="br-kimlik" value="' + escHtml(b.kimlik) + '" maxlength="' + (isKurum ? 10 : 11) + '"></div>' +
         (isKurum ? '<div class="alan"><label>MERSİS No (16 Hane)</label><input type="text" inputmode="numeric" class="br-mersis" value="' + escHtml(b.mersis) + '" maxlength="16"></div><div class="alan"><label>Vergi Dairesi</label><input type="text" class="br-vd" value="' + escHtml(b.vergi_dairesi) + '"></div>' : "") +
         '<div class="alan"><label>İl</label><input type="text" class="br-il" value="' + escHtml(b.il) + '" placeholder="Örn: ANTALYA"></div><div class="alan"><label>İlçe</label><input type="text" class="br-ilce" value="' + escHtml(b.ilce) + '" placeholder="Örn: ALANYA"></div></div>' +
-        '<div class="alan" style="margin-top:8px"><label>Adres</label><input type="text" class="br-adres" value="' + escHtml(b.adres) + '" placeholder="Mahalle, Cadde, No..."></div>';
+        '<div class="alan" style="margin-top:8px"><label>Adres</label><input type="text" class="br-adres" value="' + escHtml(b.adres) + '" placeholder="Mahalle, Cadde, No..."></div>' +
+        '<div class="alan" style="margin-top:8px"><label>PTT UETS Adresi</label><input type="text" class="br-uets" maxlength="25" value="' + escHtml(b.uets || "") + '" placeholder="Örn: 25999-92965-34901"></div>';
       $(".br-tip", card).addEventListener("change", function (e) { b.tip = e.target.value; renderBorclular(); });
       $(".br-rol", card).addEventListener("change", function (e) { b.borclu_rolu = e.target.value; renderBorclular(); guncelleCanliOzet(); });
       const bindB = function (sel, k) { const el = $(sel, card); if (el) el.addEventListener("input", function () { b[k] = el.value; }); };
-      bindB(".br-ad", "ad"); bindB(".br-kimlik", "kimlik"); bindB(".br-mersis", "mersis"); bindB(".br-vd", "vergi_dairesi"); bindB(".br-il", "il"); bindB(".br-ilce", "ilce"); bindB(".br-adres", "adres");
+      bindB(".br-ad", "ad"); bindB(".br-kimlik", "kimlik"); bindB(".br-mersis", "mersis"); bindB(".br-vd", "vergi_dairesi"); bindB(".br-il", "il"); bindB(".br-ilce", "ilce"); bindB(".br-adres", "adres"); bindB(".br-uets", "uets");
       const acBtn = $(".br-acilim", card);
       if (acBtn) acBtn.addEventListener("click", function () { b.ad = mersisTamAcilim(b.ad); $(".br-ad", card).value = b.ad; });
       const silBtn = $(".br-sil", card);
@@ -896,7 +923,7 @@
       alacakli: {
         tip: $("#al_tip").value, ad: $("#al_ad").value, kimlik: $("#al_kimlik").value,
         mersis: $("#al_mersis").value, vergi_dairesi: $("#al_vd").value,
-        adres: $("#al_adres").value, il: $("#al_il").value, ilce: $("#al_ilce").value, iban: $("#al_iban").value
+        adres: $("#al_adres").value, uets: ($("#al_uets") || {}).value || "", il: $("#al_il").value, ilce: $("#al_ilce").value, iban: $("#al_iban").value
       },
       borclular: state.borclular,
       evraklar: state.evraklar.map(function (ev) { return Object.assign({}, ev, { faiz_orani: faizOrani }); })
@@ -1089,6 +1116,7 @@
     if (m.kimlik) $("#al_kimlik").value = m.kimlik;
     if (m.mersis) $("#al_mersis").value = m.mersis;
     if (m.adres) $("#al_adres").value = m.adres;
+    uetsAlacakliKutuDoldur(m.uets);
     if (m.il) $("#al_il").value = m.il;
     if (m.ilce) $("#al_ilce").value = m.ilce;
     guncelleCanliOzet();
@@ -1106,7 +1134,7 @@
     durumEl.innerHTML = '<div class="uyari-kutu bilgi">Vekaletname okunuyor (' + files.length + ' dosya · doğrudan cihazınızdan Gemini API)...</div>';
     try {
       const parcalar = await dosyalarGeminiParcalari(files);
-      const prompt = 'Sen bir Türk noter vekaletnamesi okuma asistanısın. Ekteki tüm sayfalar/görüntüler aynı vekaletnameye aittir. GÖREV: YALNIZCA VEKİL EDEN (müvekkil / alacaklı) bilgilerini çıkar. ASLA avukat (vekil), noter, noter çalışanı veya tanık bilgilerini alma. ASLA tahmin yapma, eksik veya silik TC/VKN/adres üretme; emin olmadığın alanları null bırak ve "okunamayan_alanlar" dizisine yaz. Şirket ise tip "kurum", kimlik 10 haneli VKN (temsilcinin şahsi TC sini şirketin VKN si yazma!). Gerçek kişi ise tip "kisi", kimlik 11 haneli TC. Yalnızca şu JSON şemasında yanıt ver: {"tip":"kisi|kurum","ad":null,"kimlik":null,"mersis":null,"adres":null,"il":null,"ilce":null,"noter_ozet":null,"okunamayan_alanlar":[]}';
+      const prompt = 'Sen bir Türk noter vekaletnamesi okuma asistanısın. Ekteki tüm sayfalar/görüntüler aynı vekaletnameye aittir. GÖREV: YALNIZCA VEKİL EDEN (müvekkil / alacaklı) bilgilerini çıkar. ASLA avukat (vekil), noter, noter çalışanı veya tanık bilgilerini alma. ASLA tahmin yapma, eksik veya silik TC/VKN/adres üretme; emin olmadığın alanları null bırak ve "okunamayan_alanlar" dizisine yaz. Şirket ise tip "kurum", kimlik 10 haneli VKN (temsilcinin şahsi TC sini şirketin VKN si yazma!). Gerçek kişi ise tip "kisi", kimlik 11 haneli TC. Yalnızca şu JSON şemasında yanıt ver: {"tip":"kisi|kurum","ad":null,"kimlik":null,"mersis":null,"adres":null,"uets":null,"il":null,"ilce":null,"noter_ozet":null,"okunamayan_alanlar":[]}. PTT UETS: vekil edenin 15 haneli UETS adresi (XXXXX-XXXXX-XXXXX) yazıyorsa uets alanına yaz, adres alanına yazma.';
       const modelleri = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modelleri.length; i++) {
@@ -1172,7 +1200,7 @@
     durumEl.innerHTML = '<div class="uyari-kutu bilgi">Belgeler okunuyor (' + liste.length + ' dosya · doğrudan cihazınızdan Gemini API)...</div>';
     try {
       const parcalar = await dosyalarGeminiParcalari(liste);
-      const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""}}';
+      const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""}}. PTT UETS: tarafların 15 haneli UETS adresi (XXXXX-XXXXX-XXXXX; köşeli parantez içinde veya UETS: / PTT UETS: yanında) yazıyorsa ilgili uets alanına yaz, adres alanına yazma.';
       const modelleri = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modelleri.length; i++) {
@@ -1201,13 +1229,13 @@
         $("#al_tip").value = parsed.alacakli.tip === "kurum" ? "kurum" : "kisi";
         $("#al_tip").dispatchEvent(new Event("change"));
         $("#al_ad").value = parsed.alacakli.ad || ""; $("#al_kimlik").value = parsed.alacakli.kimlik || "";
-        $("#al_mersis").value = parsed.alacakli.mersis || ""; $("#al_adres").value = parsed.alacakli.adres || "";
+        $("#al_mersis").value = parsed.alacakli.mersis || ""; $("#al_adres").value = parsed.alacakli.adres || ""; uetsAlacakliKutuDoldur(parsed.alacakli.uets);
         $("#al_il").value = parsed.alacakli.il || ""; $("#al_ilce").value = parsed.alacakli.ilce || "";
       }
       if (parsed.borclu && parsed.borclu.ad) {
         const b0 = state.borclular[0];
         b0.tip = parsed.borclu.tip === "kurum" ? "kurum" : "kisi";
-        ["ad","kimlik","mersis","adres","il","ilce"].forEach(function (k) { if (parsed.borclu[k]) b0[k] = parsed.borclu[k]; });
+        ["ad","kimlik","mersis","adres","il","ilce","uets"].forEach(function (k) { if (parsed.borclu[k]) b0[k] = parsed.borclu[k]; }); uetsAyirNesne(b0);
       }
       if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan veya tereddütlü alanları mutlaka kontrol edin.</div>';
@@ -1510,11 +1538,11 @@
     getTur: function () { return state.tur; },
     formuTopla: formuTopla,
     loadVekil: loadVekil,
-    alacakliTopla: function () { return { tip: $("#al_tip").value, ad: $("#al_ad").value.trim(), kimlik: $("#al_kimlik").value.trim(), adres: $("#al_adres").value.trim(), il: $("#al_il").value.trim(), ilce: $("#al_ilce").value.trim(), iban: $("#al_iban").value.trim() }; },
-    borclularTopla: function () { return state.borclular.map(function (b) { return { tip: b.tip || "kisi", ad: (b.ad || "").trim(), kimlik: (b.kimlik || "").trim(), adres: (b.adres || "").trim(), il: (b.il || "").trim(), ilce: (b.ilce || "").trim() }; }); },
+    alacakliTopla: function () { return { tip: $("#al_tip").value, ad: $("#al_ad").value.trim(), kimlik: $("#al_kimlik").value.trim(), adres: $("#al_adres").value.trim(), uets: (($("#al_uets") || {}).value || "").trim(), il: $("#al_il").value.trim(), ilce: $("#al_ilce").value.trim(), iban: $("#al_iban").value.trim() }; },
+    borclularTopla: function () { return state.borclular.map(function (b) { return { tip: b.tip || "kisi", ad: (b.ad || "").trim(), kimlik: (b.kimlik || "").trim(), adres: (b.adres || "").trim(), uets: (b.uets || "").trim(), mersis: (b.mersis || "").trim(), il: (b.il || "").trim(), ilce: (b.ilce || "").trim() }; }); },
     dosyalarGeminiParcalari: dosyalarGeminiParcalari,
     getSonVekaletnameMuvekkil: function () { return sonVekaletnameMuvekkil; },
-    setIlkBorclu: function (bo) { if (!state.borclular.length) state.borclular.push(yeniBorclu("borclu")); Object.assign(state.borclular[0], { tip: bo.tip || "kisi", ad: bo.ad || "", kimlik: bo.kimlik || "", adres: bo.adres || "", il: bo.il || "", ilce: bo.ilce || "", mersis: bo.mersis || "" }); renderBorclular(); }
+    setIlkBorclu: function (bo) { if (!state.borclular.length) state.borclular.push(yeniBorclu("borclu")); Object.assign(state.borclular[0], { tip: bo.tip || "kisi", ad: bo.ad || "", kimlik: bo.kimlik || "", adres: bo.adres || "", il: bo.il || "", ilce: bo.ilce || "", mersis: bo.mersis || "", uets: bo.uets || "" }); renderBorclular(); }
   };
 
   // ==================== Mobil v17: ✍️ Manuel İşlemiş Faiz sekmesi (Bono / Çek) ====================

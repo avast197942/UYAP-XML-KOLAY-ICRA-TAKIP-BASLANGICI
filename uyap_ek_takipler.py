@@ -1034,9 +1034,9 @@ KIRA_PROMPT = """Sen Türk icra ve kira hukuku uzmanısın. Sana verilen belgeyi
   "tasinmaz_adresi": "açık adres",
   "kefil_var": false,
   "isyeri_stopaj": false,
-  "kiraya_veren": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel"},
-  "kiraci": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel"},
-  "borclu_vekilleri": [{"ad_soyad": "", "baro_sicil": "", "adres": ""}],
+  "kiraya_veren": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel", "uets": ""},
+  "kiraci": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel", "uets": ""},
+  "borclu_vekilleri": [{"ad_soyad": "", "baro_sicil": "", "adres": "", "uets": ""}],
   "odenmeyen_aylar": [{"donem": "Ekim 2026", "tutar": 0.0, "faiz_baslangic": "GG/AA/YYYY"}],
   "okunamayan_alanlar": [{"alan": "kira_baslangic", "etiket": "Kira Başlangıç Tarihi", "neden": "Okunamadı"}],
   "tereddut_sorulari": ["Okunamayan veya tereddütlü her husus için kullanıcıya doğrudan soru"],
@@ -1046,7 +1046,9 @@ KESİN KURAL (YORUM VE TAHMİN YASAK — BONO/ÇEK STANDARDI):
 - Belgede açıkça okunamayan, silik, kesik, çelişkili veya tereddütlü HİÇBİR değeri tahmin etme, yorumlama, tamamlama veya uydurma!
 - Okunamayan veya tereddütlü her alanı boş ("") veya null bırak.
 - Okunamayan her alanı mutlaka "okunamayan_alanlar" dizisine {"alan": "<alan_kodu>", "etiket": "<Türkçe alan adı>", "neden": "Okunamadı / belgede yok / tereddütlü"} biçiminde ekle.
-- Kullanıcıya sorulması gereken her belirsizliği mutlaka "tereddut_sorulari" dizisine açık bir soru olarak ekle."""
+- Kullanıcıya sorulması gereken her belirsizliği mutlaka "tereddut_sorulari" dizisine açık bir soru olarak ekle.
+ PTT UETS: tarafların ve vekillerin 15 haneli UETS adresini (XXXXX-XXXXX-XXXXX; köşeli parantez içinde, "UETS:" / "PTT UETS:" / "KEP/UETS" yanında olabilir) ilgili "uets" alanına yaz, fiziksel "adres" alanına yazma; belgede yoksa boş bırak, tahmin etme.
+"""
 
 NAFAKA_PROMPT = """Sen Türk aile ve icra hukuku uzmanısın. Sana verilen mahkeme kararını/ara kararını oku ve SADECE geçerli JSON döndür:
 {
@@ -1061,9 +1063,9 @@ NAFAKA_PROMPT = """Sen Türk aile ve icra hukuku uzmanısın. Sana verilen mahke
   "aylik_nafaka": 0.0,
   "baslangic_tarihi": "GG/AA/YYYY veya boş",
   "artis_orani": "TÜFE / ÜFE vb. veya boş",
-  "alacakli": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek"},
-  "borclu": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek"},
-  "borclu_vekilleri": [{"ad_soyad": "", "baro_sicil": "", "adres": ""}],
+  "alacakli": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek", "uets": ""},
+  "borclu": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek", "uets": ""},
+  "borclu_vekilleri": [{"ad_soyad": "", "baro_sicil": "", "adres": "", "uets": ""}],
   "cocuklar": "",
   "kisisel_iliski_duzenlemesi": "",
   "okunamayan_alanlar": [{"alan": "aylik_nafaka", "etiket": "Aylık Nafaka Tutarı", "neden": "Okunamadı"}],
@@ -1073,7 +1075,9 @@ KESİN KURAL (YORUM VE TAHMİN YASAK — BONO/ÇEK STANDARDI):
 - Belgede açıkça okunamayan, silik, kesik, çelişkili veya tereddütlü HİÇBİR değeri tahmin etme, yorumlama, tamamlama veya uydurma!
 - Okunamayan veya tereddütlü her alanı boş ("") veya null bırak.
 - Okunamayan her alanı mutlaka "okunamayan_alanlar" dizisine {"alan": "<alan_kodu>", "etiket": "<Türkçe alan adı>", "neden": "Okunamadı / belgede yok / tereddütlü"} biçiminde ekle.
-- Kullanıcıya sorulması gereken her belirsizliği mutlaka "tereddut_sorulari" dizisine açık bir soru olarak ekle."""
+- Kullanıcıya sorulması gereken her belirsizliği mutlaka "tereddut_sorulari" dizisine açık bir soru olarak ekle.
+ PTT UETS: tarafların ve vekillerin 15 haneli UETS adresini (XXXXX-XXXXX-XXXXX; köşeli parantez içinde, "UETS:" / "PTT UETS:" / "KEP/UETS" yanında olabilir) ilgili "uets" alanına yaz, fiziksel "adres" alanına yazma; belgede yoksa boş bırak, tahmin etme.
+"""
 
 GENEL_PROMPT = """Sen Türk icra hukuku uzmanısın. Sana verilen belgeyi (sözleşme, fatura, makbuz, banka dekontu, cari hesap özeti vb.) oku ve SADECE geçerli JSON döndür:
 {
@@ -1083,9 +1087,9 @@ GENEL_PROMPT = """Sen Türk icra hukuku uzmanısın. Sana verilen belgeyi (sözl
   "dayanak_aciklama": "Kısa dayanak açıklaması",
   "belge_tarihi": "GG/AA/YYYY",
   "belge_no": "",
-  "alacakli": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel"},
-  "borclu": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel"},
-  "borclu_vekilleri": [{"ad_soyad": "", "baro_sicil": "", "adres": ""}],
+  "alacakli": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel", "uets": ""},
+  "borclu": {"ad": "", "tc_vkn": "", "adres": "", "tip": "gercek|tuzel", "uets": ""},
+  "borclu_vekilleri": [{"ad_soyad": "", "baro_sicil": "", "adres": "", "uets": ""}],
   "kalemler": [{"aciklama": "", "tutar": 0.0, "faiz_turu": "yasal|ticari", "faiz_baslangic": "GG/AA/YYYY"}],
   "okunamayan_alanlar": [{"alan": "belge_tarihi", "etiket": "Belge Tarihi", "neden": "Okunamadı"}],
   "tereddut_sorulari": ["Okunamayan veya tereddütlü her husus için kullanıcıya doğrudan soru"]
@@ -1094,7 +1098,9 @@ KESİN KURAL (YORUM VE TAHMİN YASAK — BONO/ÇEK STANDARDI):
 - Belgede açıkça okunamayan, silik, kesik, çelişkili veya tereddütlü HİÇBİR değeri tahmin etme, yorumlama, tamamlama veya uydurma!
 - Okunamayan veya tereddütlü her alanı boş ("") veya null bırak.
 - Okunamayan her alanı mutlaka "okunamayan_alanlar" dizisine {"alan": "<alan_kodu>", "etiket": "<Türkçe alan adı>", "neden": "Okunamadı / belgede yok / tereddütlü"} biçiminde ekle.
-- Kullanıcıya sorulması gereken her belirsizliği mutlaka "tereddut_sorulari" dizisine açık bir soru olarak ekle."""
+- Kullanıcıya sorulması gereken her belirsizliği mutlaka "tereddut_sorulari" dizisine açık bir soru olarak ekle.
+ PTT UETS: tarafların ve vekillerin 15 haneli UETS adresini (XXXXX-XXXXX-XXXXX; köşeli parantez içinde, "UETS:" / "PTT UETS:" / "KEP/UETS" yanında olabilir) ilgili "uets" alanına yaz, fiziksel "adres" alanına yazma; belgede yoksa boş bırak, tahmin etme.
+"""
 
 
 def _json_cikar(metin: str) -> Optional[Dict[str, Any]]:
