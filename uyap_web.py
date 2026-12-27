@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -167,9 +167,60 @@ TARAF_ALANLARI = ["tip", "ad", "kimlik", "adres", "vergi_dairesi", "mersis", "il
 
 
 # =====================================================================
-#  ANAHTAR (asla yazdırılmaz / loglanmaz)
+#  YEREL AYARLAR & ANAHTAR (asla yazdırılmaz / loglanmaz)
 # =====================================================================
+def _ayar_dosyasi() -> Path:
+    if os.name == "nt":
+        kok = Path(os.environ.get("APPDATA") or Path.home()) / "UYAP-XML-Kolay-Icra"
+    else:
+        kok = Path.home() / ".uyap-xml-kolay-icra"
+    return kok / "ayarlar.json"
+
+
+def _ayarlari_oku() -> dict:
+    yol = _ayar_dosyasi()
+    try:
+        if yol.exists():
+            d = json.loads(yol.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+    except Exception as e:
+        log.warning("Yerel ayarlar okunamadı: %s", e)
+    return {}
+
+
+def _ayarlari_yaz(yeni: dict) -> dict:
+    mevcut = _ayarlari_oku()
+    if not isinstance(mevcut, dict):
+        mevcut = {}
+    mevcut.update(yeni)
+    yol = _ayar_dosyasi()
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    yol.write_text(json.dumps(mevcut, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        if os.name != "nt":
+            os.chmod(yol, 0o600)
+    except Exception:
+        pass
+    return mevcut
+
+
+def _anahtar_maskele(k: str) -> str:
+    k = (k or "").strip()
+    if not k:
+        return ""
+    if len(k) <= 8:
+        return "*" * len(k)
+    return f"{k[:4]}…{k[-4:]}"
+
+
 def _gemini_anahtari():
+    try:
+        k_ayar = str(_ayarlari_oku().get("gemini_api_key") or "").strip()
+        if k_ayar:
+            return k_ayar
+    except Exception:
+        pass
     k = (os.environ.get("GEMINI_API_KEY") or "").strip()
     if k:
         return k
@@ -1437,13 +1488,25 @@ def _xml_kaydet_ve_don(xml_str, onek, hesap):
 
 
 def _qwen_header_coz(headers):
+    kayitli = (_ayarlari_oku().get("qwen") or {}) if isinstance(_ayarlari_oku().get("qwen"), dict) else {}
     qwen_h = headers.get("X-Qwen-Ayar") or ""
-    if not qwen_h:
-        return None
-    try:
-        return json.loads(base64.b64decode(qwen_h).decode("utf-8"))
-    except Exception:
-        return None
+    hdr = None
+    if qwen_h:
+        try:
+            hdr = json.loads(base64.b64decode(qwen_h).decode("utf-8"))
+        except Exception:
+            hdr = None
+    if isinstance(hdr, dict):
+        birlesik = dict(kayitli)
+        for k, v in hdr.items():
+            if v not in (None, ""):
+                birlesik[k] = v
+            elif k == "aktif":
+                birlesik[k] = bool(v)
+        return birlesik
+    if kayitli.get("aktif") and kayitli.get("api_key"):
+        return kayitli
+    return None
 
 
 def kira_xml_uret_web(form):
@@ -1510,21 +1573,35 @@ class Istek(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         try:
+            if u.path == "/favicon.ico":
+                self.send_response(204); self.end_headers(); return
             if u.path in ("/", "/index.html"):
                 return self._gonder(200, SAYFA, "text/html; charset=utf-8")
             if u.path == "/api/durum":
+                from concurrent.futures import ThreadPoolExecutor
                 vekiller = [{"secim": k, "ad": f"Av. {v['ad'].capitalize()} {v['soyad']}"} for k, v in U.VEKILLER.items()]
-                try:
-                    cek_limit = U.CekBankaSorumluluk.getir()
-                except Exception as e:
-                    log.warning("Çek banka sorumluluk tutarı alınamadı: %s", e)
-                    cek_limit = {"tutar": U.BANKA_CEK_SORUMLULUK_2026, "yil": 2026, "etiket": "2026 TCMB Limiti: 16.350 TL", "canli": False}
-                try:
-                    mt_info = IM.TcmbMevduatFaizi.getir()
-                    mevduat_ozet = {"canli": mt_info["canli"], "son_ay": mt_info["son_ay"], "son_oran": mt_info["son_oran"], "kaynak": mt_info["kaynak"]}
-                except Exception:
-                    mevduat_ozet = {"canli": False, "son_ay": "2026-10", "son_oran": 43.5, "kaynak": "Yedek"}
-                return self._gonder(200, {"ok": True, "faiz": faiz_bilgisi(), "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": _gunluk_kurlar(), "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
+                def _g_cek():
+                    try:
+                        return U.CekBankaSorumluluk.getir()
+                    except Exception as e:
+                        log.warning("Çek banka sorumluluk tutarı alınamadı: %s", e)
+                        return {"tutar": U.BANKA_CEK_SORUMLULUK_2026, "yil": 2026, "etiket": "2026 TCMB Limiti: 16.350 TL", "canli": False}
+                def _g_mev():
+                    try:
+                        mt_info = IM.TcmbMevduatFaizi.getir()
+                        return {"canli": mt_info["canli"], "son_ay": mt_info["son_ay"], "son_oran": mt_info["son_oran"], "kaynak": mt_info["kaynak"]}
+                    except Exception:
+                        return {"canli": False, "son_ay": "2026-10", "son_oran": 43.5, "kaynak": "Yedek"}
+                with ThreadPoolExecutor(max_workers=4) as ex:
+                    f_faiz = ex.submit(faiz_bilgisi)
+                    f_cek = ex.submit(_g_cek)
+                    f_mev = ex.submit(_g_mev)
+                    f_kur = ex.submit(_gunluk_kurlar)
+                    faiz_d = f_faiz.result()
+                    cek_limit = f_cek.result()
+                    mevduat_ozet = f_mev.result()
+                    kurlar_d = f_kur.result()
+                return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
             if u.path == "/api/faiz":
                 tur = (q.get("tur") or ["bono"])[0]
@@ -1534,6 +1611,102 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/kur":
                 para = (q.get("para") or ["EUR"])[0].upper()
                 return self._gonder(200, kur_bilgisi(para, tarih_normalize((q.get("takip") or [""])[0])))
+            if u.path == "/api/ayarlar":
+                ay = _ayarlari_oku()
+                g_key = _gemini_anahtari()
+                g_kaynak = "ayarlar" if str(ay.get("gemini_api_key") or "").strip() else ("ortam" if g_key else "yok")
+                q = ay.get("qwen") if isinstance(ay.get("qwen"), dict) else {}
+                qk = str(q.get("api_key") or "").strip()
+                vv = ay.get("varsayilan_vekil") if isinstance(ay.get("varsayilan_vekil"), dict) else {}
+                return self._gonder(200, {
+                    "ok": True,
+                    "ayar_dosyasi": str(_ayar_dosyasi()),
+                    "gemini_tanimli": bool(g_key),
+                    "gemini_kaynak": g_kaynak,
+                    "gemini_maskeli": _anahtar_maskele(g_key),
+                    "qwen": {
+                        "aktif": bool(q.get("aktif", False)),
+                        "saglayici": str(q.get("saglayici") or "openrouter"),
+                        "model": str(q.get("model") or "openrouter/free"),
+                        "endpoint": str(q.get("endpoint") or "https://openrouter.ai/api/v1/chat/completions"),
+                        "api_key_tanimli": bool(qk),
+                        "api_key_maskeli": _anahtar_maskele(qk),
+                    },
+                    "varsayilan_vekil": vv,
+                })
+            if u.path == "/api/ibanlar":
+                return self._gonder(200, {"ok": True, "liste": kayitli_ibanlar()})
+            if u.path == "/api/kapat":
+                self._gonder(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            return self._gonder(404, {"ok": False, "hata": "Bulunamadı"})
+        except Exception as e:
+            log.exception("GET hatası")
+            return self._gonder(500, {"ok": False, "hata": str(e)})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        try:
+            if u.path == "/api/ayarlar":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                mevcut = _ayarlari_oku()
+                guncel = {}
+                if veri.get("gemini_temizle"):
+                    guncel["gemini_api_key"] = ""
+                elif "gemini_api_key" in veri and str(veri.get("gemini_api_key") or "").strip():
+                    guncel["gemini_api_key"] = str(veri.get("gemini_api_key")).strip()
+                if isinstance(veri.get("qwen"), dict):
+                    qin = veri["qwen"]
+                    q_eski = mevcut.get("qwen") if isinstance(mevcut.get("qwen"), dict) else {}
+                    q_yeni = {
+                        "aktif": bool(qin.get("aktif", False)),
+                        "saglayici": str(qin.get("saglayici") or "openrouter").strip(),
+                        "model": str(qin.get("model") or "openrouter/free").strip(),
+                        "endpoint": str(qin.get("endpoint") or "https://openrouter.ai/api/v1/chat/completions").strip(),
+                        "api_key": "" if qin.get("api_key_temizle") else (
+                            str(qin.get("api_key") or "").strip() or str(q_eski.get("api_key") or "").strip()
+                        ),
+                    }
+                    guncel["qwen"] = q_yeni
+                if isinstance(veri.get("varsayilan_vekil"), dict):
+                    vv = veri["varsayilan_vekil"]
+                    vv_temiz = {k: _metin(vv.get(k)) for k in ("adsoyad", "tc", "baro", "baro_sicil", "buro", "adres", "il", "ilce", "telefon", "iban")}
+                    tc_v = re.sub(r"\D", "", vv_temiz["tc"])
+                    if tc_v and not tc_gecerli(tc_v):
+                        raise ValueError("Vekil TC kimlik numarası geçersiz.")
+                    vv_temiz["tc"] = tc_v
+                    guncel["varsayilan_vekil"] = vv_temiz
+                    if vv_temiz["adsoyad"]:
+                        parcalar = vv_temiz["adsoyad"].split()
+                        il_v = _buyuk(vv_temiz["il"] or "ANTALYA")
+                        ilce_v = _buyuk(vv_temiz["ilce"] or "")
+                        il_kodu_v = str(il_kodu_bul(il_v) or "")
+                        ilce_kodu_v = "3" if (il_v == "ANTALYA" and ilce_v == "ALANYA") else ""
+                        ad_v = _buyuk(parcalar[0])
+                        soyad_v = _buyuk(" ".join(parcalar[1:]))
+                        zaten_var = any(
+                            (x.get("ad") == ad_v and x.get("soyad") == soyad_v) or (tc_v and x.get("tc") == tc_v)
+                            for x in U.VEKILLER.values()
+                        )
+                        if not zaten_var:
+                            U.vekil_kaydet({
+                                "ad": ad_v, "soyad": soyad_v, "tc": tc_v,
+                                "buro": _buyuk(vv_temiz["buro"] or vv_temiz["adsoyad"]),
+                                "adres": vv_temiz["adres"], "il": il_v, "ilce": ilce_v,
+                                "il_kodu": il_kodu_v, "ilce_kodu": ilce_kodu_v,
+                            })
+                            U.VEKILLER = U.vekilleri_yukle()
+                _ayarlari_yaz(guncel)
+                g_key = _gemini_anahtari()
+                vekiller = [{"secim": k, "ad": f"Av. {x['ad'].capitalize()} {x['soyad']}"} for k, x in U.VEKILLER.items()]
+                return self._gonder(200, {
+                    "ok": True,
+                    "gemini": bool(g_key),
+                    "gemini_maskeli": _anahtar_maskele(g_key),
+                    "vekiller": vekiller,
+                    "ayar_dosyasi": str(_ayar_dosyasi()),
+                })
             if u.path == "/api/vekil-kaydet":
                 v = json.loads(self._govde().decode("utf-8") or "{}")
                 adsoyad = _metin(v.get("adsoyad"))
@@ -1559,20 +1732,6 @@ class Istek(BaseHTTPRequestHandler):
                 U.VEKILLER = U.vekilleri_yukle()
                 vekiller = [{"secim": k, "ad": f"Av. {x['ad'].capitalize()} {x['soyad']}"} for k, x in U.VEKILLER.items()]
                 return self._gonder(200, {"ok": True, "secim": anahtar, "vekiller": vekiller})
-            if u.path == "/api/ibanlar":
-                return self._gonder(200, {"ok": True, "liste": kayitli_ibanlar()})
-            if u.path == "/api/kapat":
-                self._gonder(200, {"ok": True})
-                threading.Thread(target=self.server.shutdown, daemon=True).start()
-                return
-            return self._gonder(404, {"ok": False, "hata": "Bulunamadı"})
-        except Exception as e:
-            log.exception("GET hatası")
-            return self._gonder(500, {"ok": False, "hata": str(e)})
-
-    def do_POST(self):
-        u = urlparse(self.path)
-        try:
             if u.path == "/api/guncelle":
                 return self._gonder(200, guncelleme_uygula())
             if u.path == "/api/oku":
@@ -1595,14 +1754,7 @@ class Istek(BaseHTTPRequestHandler):
                 if not veri:
                     raise ValueError("Dosya boş")
                 ad = unquote(self.headers.get("X-Dosya-Adi") or "ilam.pdf")
-                qwen_h = self.headers.get("X-Qwen-Ayar") or ""
-                qwen_ayar = None
-                if qwen_h:
-                    try:
-                        qwen_ayar = json.loads(base64.b64decode(qwen_h).decode("utf-8"))
-                    except Exception:
-                        qwen_ayar = None
-                return self._gonder(200, {"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=qwen_ayar)})
+                return self._gonder(200, {"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
             if u.path == "/api/ilam-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 mt = IM.TcmbMevduatFaizi.getir()
@@ -1687,11 +1839,21 @@ class Istek(BaseHTTPRequestHandler):
             return self._gonder(500, {"ok": False, "hata": f"Beklenmeyen hata: {e}"})
 
 
-def _port_acik_mi():
+def _port_acik_mi(port: int = None) -> bool:
     import socket
+    hedef = PORT if port is None else int(port)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.5)
-        return s.connect_ex((HOST, PORT)) == 0
+        s.settimeout(0.35)
+        return s.connect_ex((HOST, hedef)) == 0
+
+
+def _bos_port_bul(baslangic: int, son: int = 8799) -> int:
+    if os.environ.get("UYAP_PORT") or os.environ.get("UYAP_WEB_PORT"):
+        return baslangic
+    for aday in range(baslangic, son + 1):
+        if not _port_acik_mi(aday):
+            return aday
+    return baslangic
 
 
 def _tarayici_acilsin_mi():
@@ -1701,12 +1863,9 @@ def _tarayici_acilsin_mi():
 
 
 def main():
-    url = f"http://{HOST}:{PORT}/"
-    if _port_acik_mi():
-        if _tarayici_acilsin_mi():
-            webbrowser.open(url)
-        return
-    sunucu = ThreadingHTTPServer((HOST, PORT), Istek)
+    secili_port = _bos_port_bul(PORT, 8799)
+    url = f"http://{HOST}:{secili_port}/"
+    sunucu = ThreadingHTTPServer((HOST, secili_port), Istek)
     log.info("UYAP web başladı: %s", url)
     # Her açılışta TCMB çek banka sorumluluk tutarı ve faiz tablosu arka planda canlı kontrol edilir.
     def _tcmb_acilis_kontrol():
@@ -1749,9 +1908,19 @@ SAYFA = r"""<!doctype html>
 --yesil:#1f7a4d;--yesilb:#e6f4ec;--sari:#9a6b00;--sarib:#fff4d1;--saric:#e0b040;--kirmizi:#b42318;--kirmizib:#fdecea;--kirmizic:#e58a80;}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--yazi);font-family:"Segoe UI",Arial,sans-serif;font-size:15px}
-header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:#fff;border-bottom:1px solid var(--cizgi);position:sticky;top:0;z-index:20}
-header h1{font-size:20px;margin:0;color:var(--ana);flex:0 0 auto}
-.rozet{background:#f1e9dc;border:1px solid var(--cizgi);border-radius:20px;padding:5px 12px;font-size:13px;color:#4d4338}
+header{display:flex;align-items:center;gap:8px;padding:9px 16px;background:#fff;border-bottom:1px solid var(--cizgi);position:sticky;top:0;z-index:20;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;color:var(--ana);flex:0 0 auto;display:flex;align-items:center;gap:7px}
+.surumRozet{background:#fdf3e7;border:1px solid #d9b892;color:var(--ana);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+.rozet{background:#f1e9dc;border:1px solid var(--cizgi);border-radius:20px;padding:4px 10px;font-size:12px;color:#4d4338}
+.rozetBtn{border-radius:20px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--cizgi);background:#f1e9dc;color:#4d4338}
+.rozetBtn.aktif{background:var(--yesilb);border-color:#7fbf9c;color:var(--yesil)}
+.rozetBtn.kapali{background:var(--kirmizib);border-color:var(--kirmizic);color:var(--kirmizi)}
+.ayarBtn{background:#fdf3e7;border:1.5px solid var(--ana);color:var(--ana);font-weight:600;padding:5px 10px;font-size:13px;border-radius:8px;cursor:pointer}
+.ayarBtn:hover{background:#f7e4cd}
+.ustSekmeBar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding:10px 12px;background:#fff;border:1px solid var(--cizgi);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.ustSekmeBar button{flex:1;min-width:145px;padding:9px 11px;font-weight:600;font-size:13.5px;border:2px solid var(--cizgi);background:#fffdf9;border-radius:10px;cursor:pointer;transition:.12s;color:var(--yazi)}
+.ustSekmeBar button:hover{border-color:var(--ana2);background:#fdf7ee}
+.ustSekmeBar button.aktif{border-color:var(--ana);background:#fdf3e7;color:var(--ana);box-shadow:0 0 0 1px rgba(138,75,42,.15)}
 .bosluk{flex:1}
 button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--cizgi);background:#fff;padding:7px 13px}
 button:hover{background:#faf5ec}
@@ -1876,20 +2045,37 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 </head>
 <body>
 <header>
-  <h1>UYAP e-İcra XML Üretici</h1>
+  <h1>UYAP e-İcra XML Üretici <span class="surumRozet" id="surumRozet">v1.4.0</span></h1>
   <span class="rozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
-  <span class="rozet" id="geminiRozet" style="display:none"></span>
+  <button type="button" class="rozetBtn kapali" id="geminiRozet" onclick="ayarlarAc()" title="Gemini ve Çapraz Teyit API anahtarlarını ayarla">Gemini kontrol ediliyor…</button>
   <span class="bosluk"></span>
-  <button onclick="yeniBelge()">Yeni Belge</button>
+  <button type="button" class="ayarBtn" id="ayarlarBtn" onclick="ayarlarAc()">⚙️ Ayarlar / Vekil / API</button>
+  <button type="button" onclick="yeniBelge()">Yeni Belge</button>
 </header>
 <div id="guncellemeBanner" style="display:none;background:#fff4d1;border-bottom:1px solid #e0b040;padding:10px 22px;font-size:15px;color:#5a4300"></div>
 <main>
+  <nav class="ustSekmeBar" id="evrakSekme" aria-label="Takip Türleri">
+    <button type="button" data-evrak="bono" class="aktif" onclick="ustSekmeSec('bono')">📄 Bono (Emre Muharrer Senet)</button>
+    <button type="button" data-evrak="cek" onclick="ustSekmeSec('cek')">🏦 Çek (Kambiyo)</button>
+    <button type="button" data-evrak="adi" onclick="ustSekmeSec('adi')">📝 Adi Senet</button>
+    <button type="button" data-evrak="ilam" onclick="ustSekmeSec('ilam')">⚖️ İlam (Mahkeme Kararı)</button>
+    <button type="button" data-evrak="kira" onclick="ustSekmeSec('kira')">🏠 Kira &amp; Tahliye (Örnek 7/13/14)</button>
+    <button type="button" data-evrak="nafaka" onclick="ustSekmeSec('nafaka')">👨‍👩‍👧 Nafaka &amp; Çocuk Teslimi</button>
+    <button type="button" data-evrak="genel" onclick="ustSekmeSec('genel')">📄 Genel Haciz (Örnek 7)</button>
+  </nav>
+
   <div id="birak">
-    <h2>📄 Bono / Çek / Senet PDF veya fotoğrafını buraya sürükleyin</h2>
-    <p>veya tıklayıp dosya seçin (PDF, JPG, PNG, WEBP). Birden fazla bono için birden çok dosya seçebilirsiniz.</p>
+    <h2>📄 Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura PDF / Fotoğrafını Sürükleyin</h2>
+    <p>veya tıklayıp dosya seçin (PDF, JPG, PNG, WEBP). İsterseniz yukarıdaki 7 takip türünden birine tıklayıp belgesiz olarak doğrudan forma geçebilirsiniz.</p>
     <p>Okunabilen alanlar otomatik dolar. En ufak tereddütte sistem tahmin yapmaz, sizi uyarır.</p>
-    <p style="margin-top:12px"><button type="button" onclick="event.stopPropagation();belgesizBasla('bono')">Belge yoksa elle Bono doldur</button>
-    <button type="button" onclick="event.stopPropagation();belgesizBasla('cek')">Belge yoksa elle Çek doldur</button></p>
+    <p style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('bono')">📄 Elle Bono</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('cek')">🏦 Elle Çek</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('ilam')">⚖️ İlam (Mahkeme Kararı)</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('kira')">🏠 Kira &amp; Tahliye</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('nafaka')">👨‍👩‍👧 Nafaka / ADM</button>
+      <button type="button" onclick="event.stopPropagation();belgesizBasla('genel')">📄 Genel Haciz (7)</button>
+    </p>
     <input type="file" id="dosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
   </div>
 
@@ -1906,15 +2092,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
     <div id="sag">
       <div id="uyariKutu"></div>
 
-      <div class="evrakSekme" id="evrakSekme">
-        <button type="button" data-evrak="bono" class="aktif" onclick="evrakTuruSec('bono')">📄 Bono (Emre Muharrer Senet)</button>
-        <button type="button" data-evrak="cek" onclick="evrakTuruSec('cek')">🏦 Çek (Kambiyo)</button>
-        <button type="button" data-evrak="adi" onclick="evrakTuruSec('adi')">📝 Adi Senet</button>
-        <button type="button" data-evrak="ilam" onclick="evrakTuruSec('ilam')">⚖️ İlam (Mahkeme Kararı)</button>
-        <button type="button" data-evrak="kira" onclick="evrakTuruSec('kira')">🏠 Kira &amp; Tahliye (Örnek 7/13/14)</button>
-        <button type="button" data-evrak="nafaka" onclick="evrakTuruSec('nafaka')">👨‍👩‍👧 Nafaka &amp; Çocuk Teslimi</button>
-        <button type="button" data-evrak="genel" onclick="evrakTuruSec('genel')">📄 Genel Haciz (Örnek 7)</button>
-      </div>
+
 
       <div class="kart">
         <h3>1. Vekil</h3>
@@ -2370,6 +2548,72 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
     </div>
   </div>
 </div>
+<div id="ayarlarModal" class="modalArka" onclick="if(event.target===this)ayarlarKapat()">
+  <div class="modalKutu" style="max-width:720px">
+    <div class="modalBaslik">
+      <h3 style="margin:0;color:var(--ana)">⚙️ Ayarlar — Vekil &amp; API Anahtarları</h3>
+      <button type="button" onclick="ayarlarKapat()">✕ Kapat</button>
+    </div>
+    <div id="ayarDurumMesaj" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:8px;font-size:13.5px;font-weight:600"></div>
+
+    <div class="onizlemeBolum">
+      <h4>1. Google Gemini API Anahtarı (Fotoğraf / PDF Otomatik Okuma)</h4>
+      <div class="kucuk" style="margin-bottom:8px">Anahtarınız yalnızca bu bilgisayarda yerel ayar dosyasında saklanır, internete veya GitHub'a gönderilmez. Ücretsiz anahtar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></div>
+      <div id="ayarGeminiDurum" class="kucuk" style="margin-bottom:6px;font-weight:600"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="password" id="ayarGeminiKey" placeholder="AIza... (mevcut anahtarı korumak için boş bırakın)" style="flex:1;min-width:240px;padding:8px 10px;border:1.5px solid #d8ccb8;border-radius:7px;font:inherit">
+        <button type="button" onclick="const e=$('#ayarGeminiKey');e.type=e.type==='password'?'text':'password'">👁 Göster</button>
+        <label style="font-size:12.5px;cursor:pointer"><input type="checkbox" id="ayarGeminiTemizle" style="width:auto"> Anahtarı sil</label>
+      </div>
+    </div>
+
+    <div class="onizlemeBolum">
+      <h4>2. Çapraz Teyit (OpenRouter Ücretsiz / Alibaba DashScope)</h4>
+      <div class="kucuk" style="margin-bottom:8px">İsteğe bağlıdır. Açık olduğunda ikinci bir yapay zekâ modeli Gemini okumasını bağımsız olarak teyit eder.</div>
+      <div style="margin-bottom:8px"><label style="cursor:pointer;font-weight:600"><input type="checkbox" id="ayarQwenAktif" style="width:auto"> Çapraz teyidi etkinleştir</label></div>
+      <div class="izgara">
+        <div class="alan"><label>Sağlayıcı</label>
+          <select id="ayarQwenSaglayici" onchange="ayarQwenSaglayiciSec()">
+            <option value="openrouter">OpenRouter (Ücretsiz — openrouter/free)</option>
+            <option value="dashscope">Alibaba DashScope (Qwen)</option>
+            <option value="custom">Özel OpenAI Uyumlu Endpoint</option>
+          </select>
+        </div>
+        <div class="alan"><label>Model</label><input id="ayarQwenModel" value="openrouter/free"></div>
+        <div class="alan genis"><label>Endpoint URL</label><input id="ayarQwenEndpoint" value="https://openrouter.ai/api/v1/chat/completions"></div>
+        <div class="alan genis"><label>OpenRouter / Qwen API Anahtarı <span id="ayarQwenKeyDurum" class="kucuk"></span></label>
+          <input type="password" id="ayarQwenApiKey" placeholder="sk-or-v1-... (mevcut anahtarı korumak için boş bırakın)">
+        </div>
+      </div>
+    </div>
+
+    <div class="onizlemeBolum">
+      <h4>3. Varsayılan Vekil Bilgileri (İsteğe Bağlı — Bir Kez Kaydedin)</h4>
+      <div class="kucuk" style="margin-bottom:8px">Kaydedilen vekil bilgileri bu bilgisayarda saklanır ve takip formlarında doğrudan seçilebilir hale gelir.</div>
+      <div class="izgara">
+        <div class="alan"><label>Ad Soyad</label><input id="ayarVekilAd" placeholder="Av. Ad Soyad"></div>
+        <div class="alan"><label>TC Kimlik No</label><input id="ayarVekilTc" placeholder="11 haneli TC"></div>
+        <div class="alan"><label>Baro</label><input id="ayarVekilBaro" placeholder="Örn: Antalya Barosu"></div>
+        <div class="alan"><label>Baro Sicil No</label><input id="ayarVekilSicil" placeholder="Sicil No"></div>
+        <div class="alan"><label>Büro Adı</label><input id="ayarVekilBuro" placeholder="Hukuk Bürosu Adı"></div>
+        <div class="alan"><label>Telefon</label><input id="ayarVekilTel" placeholder="05xx xxx xx xx"></div>
+        <div class="alan genis"><label>Adres</label><input id="ayarVekilAdres" placeholder="Açık büro adresi"></div>
+        <div class="alan"><label>İl</label><input id="ayarVekilIl" placeholder="Örn: ANTALYA"></div>
+        <div class="alan"><label>İlçe</label><input id="ayarVekilIlce" placeholder="Örn: ALANYA"></div>
+        <div class="alan genis"><label>IBAN (Varsayılan)</label><input id="ayarVekilIban" placeholder="TR00 0000 ..."></div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap">
+      <span id="ayarDosyaYolu" class="kucuk"></span>
+      <div style="display:flex;gap:8px">
+        <button type="button" onclick="ayarlarKapat()">Vazgeç</button>
+        <button type="button" class="ana" id="ayarKaydetBtn" onclick="ayarlarKaydet()">💾 Ayarları Kaydet</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="yukleniyor"><div class="donen"></div><div>Belge okunuyor…</div><div class="kucuk">Genellikle 10–30 saniye sürer.</div></div>
 <script>
 const $ = s => document.querySelector(s);
@@ -2416,9 +2660,11 @@ async function baslangic(){
   try{
     const r = await fetch("/api/durum"); const j = await r.json();
     const f=j.faiz;
-    $("#faizRozet").textContent = (f.ticari!=null) ? ("TCMB: Ticari (TL bono/çek) %" + trSayi(f.ticari) + " · Adi %" + trSayi(f.kanuni) + "  (" + f.kaynak + ")") : "TCMB faiz oranları alınamadı";
-    $("#faizRozet").title = (f.ticari_dayanak||"") + " | " + (f.kanuni_dayanak||"");
-    if(!j.gemini){ const g=$("#geminiRozet"); g.style.display=""; g.textContent="Görsel okuma kapalı (Gemini anahtarı yok)"; }
+    if(j.surum && $("#surumRozet")) $("#surumRozet").textContent = "v" + j.surum;
+    const kaynakTemiz = String((f && f.kaynak) || "").trim().replace(/^\(+/, "").replace(/\)+$/, "");
+    $("#faizRozet").textContent = (f && f.ticari!=null) ? ("TCMB: Ticari (TL bono/çek) %" + trSayi(f.ticari) + " · Adi %" + trSayi(f.kanuni) + (kaynakTemiz ? " (" + kaynakTemiz + ")" : "")) : "TCMB faiz oranları alınamadı";
+    $("#faizRozet").title = ((f && f.ticari_dayanak)||"") + " | " + ((f && f.kanuni_dayanak)||"");
+    geminiRozetGuncelle(!!j.gemini);
     $("#takip").value = j.bugun;
     if(j.cek_banka_limiti && j.cek_banka_limiti.tutar){ cekBankaLimitiAyarla(j.cek_banka_limiti); }
     guncellemeBannerGoster(j.guncelleme); if(j.guncelleme && !j.guncelleme.denetlendi){ setTimeout(async()=>{ try{ const r2=await fetch("/api/durum"); const j2=await r2.json(); guncellemeBannerGoster(j2.guncelleme);}catch(e){} }, 6000); }
@@ -2456,14 +2702,168 @@ async function yukle(f){
   finally{ $("#yukleniyor").style.display="none"; }
 }
 
+function geminiRozetGuncelle(aktif){
+  const g = $("#geminiRozet");
+  if(!g) return;
+  g.style.display = "";
+  g.classList.toggle("aktif", !!aktif);
+  g.classList.toggle("kapali", !aktif);
+  g.textContent = aktif ? "✅ Gemini OCR aktif" : "⚙️ Gemini anahtarı yok (Ayarla)";
+}
+
+function ustSekmeSec(tur){
+  const cal = $("#calisma");
+  if(!cal || getComputedStyle(cal).display === "none"){
+    belgesizBasla(tur);
+  }else{
+    evrakTuruSec(tur);
+  }
+}
+
+async function ayarlarAc(){
+  const modal = $("#ayarlarModal");
+  if(!modal) return;
+  const msg = $("#ayarDurumMesaj");
+  if(msg) msg.style.display = "none";
+  if($("#ayarGeminiKey")) $("#ayarGeminiKey").value = "";
+  if($("#ayarGeminiTemizle")) $("#ayarGeminiTemizle").checked = false;
+  if($("#ayarQwenApiKey")) $("#ayarQwenApiKey").value = "";
+  try{
+    const r = await fetch("/api/ayarlar");
+    const j = await r.json();
+    if(j.ok){
+      const gd = $("#ayarGeminiDurum");
+      if(gd){
+        gd.textContent = j.gemini_tanimli
+          ? ("Durum: ✅ Aktif (" + (j.gemini_kaynak==="ayarlar" ? "Yerel ayarlar" : "Ortam değişkeni") + ": " + j.gemini_maskeli + ")")
+          : "Durum: ❌ Henüz Gemini API anahtarı girilmemiş";
+        gd.style.color = j.gemini_tanimli ? "var(--yesil)" : "var(--kirmizi)";
+      }
+      const q = j.qwen || {};
+      const lq = qwenAyarOku();
+      if($("#ayarQwenAktif")) $("#ayarQwenAktif").checked = !!(q.aktif || lq.aktif);
+      if($("#ayarQwenSaglayici")) $("#ayarQwenSaglayici").value = q.saglayici || lq.saglayici || "openrouter";
+      if($("#ayarQwenModel")) $("#ayarQwenModel").value = q.model || lq.model || QWEN_VARSAYILAN_MODEL;
+      if($("#ayarQwenEndpoint")) $("#ayarQwenEndpoint").value = q.endpoint || lq.endpoint || "https://openrouter.ai/api/v1/chat/completions";
+      const qkd = $("#ayarQwenKeyDurum");
+      if(qkd) qkd.textContent = q.api_key_tanimli ? ("(Kayıtlı: " + q.api_key_maskeli + ")") : "(Kayıtlı anahtar yok)";
+      const vv = j.varsayilan_vekil || {};
+      if($("#ayarVekilAd")) $("#ayarVekilAd").value = vv.adsoyad || "";
+      if($("#ayarVekilTc")) $("#ayarVekilTc").value = vv.tc || "";
+      if($("#ayarVekilBaro")) $("#ayarVekilBaro").value = vv.baro || "";
+      if($("#ayarVekilSicil")) $("#ayarVekilSicil").value = vv.baro_sicil || "";
+      if($("#ayarVekilBuro")) $("#ayarVekilBuro").value = vv.buro || "";
+      if($("#ayarVekilTel")) $("#ayarVekilTel").value = vv.telefon || "";
+      if($("#ayarVekilAdres")) $("#ayarVekilAdres").value = vv.adres || "";
+      if($("#ayarVekilIl")) $("#ayarVekilIl").value = vv.il || "";
+      if($("#ayarVekilIlce")) $("#ayarVekilIlce").value = vv.ilce || "";
+      if($("#ayarVekilIban")) $("#ayarVekilIban").value = vv.iban || "";
+      if($("#ayarDosyaYolu")) $("#ayarDosyaYolu").textContent = "Ayar dosyası: " + (j.ayar_dosyasi || "");
+    }
+  }catch(e){}
+  modal.style.display = "flex";
+}
+
+function ayarlarKapat(){
+  const modal = $("#ayarlarModal");
+  if(modal) modal.style.display = "none";
+}
+
+function ayarQwenSaglayiciSec(){
+  const s = $("#ayarQwenSaglayici").value;
+  if(s === "openrouter"){
+    $("#ayarQwenEndpoint").value = "https://openrouter.ai/api/v1/chat/completions";
+    $("#ayarQwenModel").value = QWEN_VARSAYILAN_MODEL;
+  }else if(s === "dashscope"){
+    $("#ayarQwenEndpoint").value = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
+    $("#ayarQwenModel").value = "qwen-plus";
+  }
+}
+
+async function ayarlarKaydet(){
+  const btn = $("#ayarKaydetBtn"), msg = $("#ayarDurumMesaj");
+  if(btn) btn.disabled = true;
+  try{
+    const payload = {
+      gemini_api_key: ($("#ayarGeminiKey").value || "").trim(),
+      gemini_temizle: !!($("#ayarGeminiTemizle") && $("#ayarGeminiTemizle").checked),
+      qwen: {
+        aktif: !!($("#ayarQwenAktif") && $("#ayarQwenAktif").checked),
+        saglayici: $("#ayarQwenSaglayici").value,
+        model: ($("#ayarQwenModel").value || "").trim() || QWEN_VARSAYILAN_MODEL,
+        endpoint: ($("#ayarQwenEndpoint").value || "").trim(),
+        api_key: ($("#ayarQwenApiKey").value || "").trim(),
+      },
+      varsayilan_vekil: {
+        adsoyad: ($("#ayarVekilAd").value || "").trim(),
+        tc: ($("#ayarVekilTc").value || "").trim(),
+        baro: ($("#ayarVekilBaro").value || "").trim(),
+        baro_sicil: ($("#ayarVekilSicil").value || "").trim(),
+        buro: ($("#ayarVekilBuro").value || "").trim(),
+        telefon: ($("#ayarVekilTel").value || "").trim(),
+        adres: ($("#ayarVekilAdres").value || "").trim(),
+        il: ($("#ayarVekilIl").value || "").trim(),
+        ilce: ($("#ayarVekilIlce").value || "").trim(),
+        iban: ($("#ayarVekilIban").value || "").trim(),
+      }
+    };
+    const r = await fetch("/api/ayarlar", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    const j = await r.json();
+    if(!r.ok || !j.ok) throw new Error(j.hata || "Ayarlar kaydedilemedi");
+    geminiRozetGuncelle(!!j.gemini);
+    // Sync inline Qwen controls & localStorage
+    const qSync = Object.assign(qwenAyarOku(), {
+      aktif: payload.qwen.aktif,
+      saglayici: payload.qwen.saglayici,
+      model: payload.qwen.model,
+      endpoint: payload.qwen.endpoint,
+    });
+    if(payload.qwen.api_key) qSync.api_key = payload.qwen.api_key;
+    try{ localStorage.setItem("uyap_web_qwen_v1", JSON.stringify(qSync)); }catch(e){}
+    qwenAyarYukle();
+    // Refresh vekil radio list if updated
+    if(Array.isArray(j.vekiller)){
+      const v = $("#vekiller");
+      if(v){
+        v.innerHTML = "";
+        const liste = j.vekiller.concat([{secim:"4",ad:"Diğer / Vekil Gir"}]);
+        const varsayilan = liste[0].secim;
+        liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===varsayilan){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
+        $("#digerVekil").style.display = (varsayilan==="4")?"grid":"none";
+        v.querySelectorAll("input").forEach(i=>i.onchange=()=>{ v.querySelectorAll("label").forEach(l=>l.classList.toggle("secili", l.querySelector("input").checked)); $("#digerVekil").style.display = (vekilSecim()==="4")?"grid":"none"; });
+      }
+    }
+    if(msg){
+      msg.style.display = "block";
+      msg.style.background = "var(--yesilb)";
+      msg.style.border = "1px solid #7fbf9c";
+      msg.style.color = "var(--yesil)";
+      msg.textContent = "✅ Ayarlar kaydedildi ve hemen etkinleştirildi.";
+    }
+    setTimeout(()=>ayarlarKapat(), 700);
+  }catch(e){
+    if(msg){
+      msg.style.display = "block";
+      msg.style.background = "var(--kirmizib)";
+      msg.style.border = "1px solid var(--kirmizic)";
+      msg.style.color = "var(--kirmizi)";
+      msg.textContent = "Hata: " + e.message;
+    }
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
 function belgesizBasla(baslangicTur){
   const tur = baslangicTur || "bono";
+  const senetTur = ["bono","cek","adi"].includes(tur) ? tur : "bono";
   const bos = () => ({deger:null,durum:"okunamadi",neden:"Elle girin"});
   const istege = () => ({deger:null,durum:"elle",neden:""});
   const t = (rol) => ({tip:{deger:"kisi",durum:"elle",neden:""},ad:bos(),kimlik:bos(),adres:bos(),il:bos(),ilce:bos(),vergi_dairesi:{deger:null,durum:"gerekmez"},mersis:{deger:null,durum:"gerekmez"},rol:rol||"borclu"});
-  formuDoldur({senet:{tur:{deger:tur,durum:"elle",neden:""},tutar:bos(),para:{deger:"TL",durum:"elle",neden:""},vade:bos(),tanzim:bos(),tanzim_yeri:bos(),
+  formuDoldur({senet:{tur:{deger:senetTur,durum:"elle",neden:""},tutar:bos(),para:{deger:"TL",durum:"elle",neden:""},vade:bos(),tanzim:bos(),tanzim_yeri:bos(),
     cek_no:istege(), banka_adi:istege(), banka_sube_adi:istege(), banka_sube_kod:istege(), hesap_no:istege(), odeme_yeri:istege()},
-    alacakli:t("alacakli"), borclular:[t(tur==="cek"?"kesideci":"borclu")], onizleme:[], kaynak:"elle", mesaj:"Belgesiz giriş: tüm alanları elle doldurun."});
+    alacakli:t("alacakli"), borclular:[t(tur==="cek"?"kesideci":"borclu")], onizleme:[], kaynak:"elle", mesaj:"Belgesiz giriş: ilgili alanları elle doldurun veya belge yükleyin."});
+  evrakTuruSec(tur);
 }
 function yeniBelge(){ location.reload(); }
 
@@ -3337,7 +3737,6 @@ function kimlikKontrol(){
   return sorun;
 }
 
-baslangic();
 
 // ---------- Alacaklı IBAN ----------
 function ibanNormJs(v){ let s=String(v||"").replace(/[\s\-\.]/g,"").toUpperCase(); if(/^[0-9]{24}$/.test(s)) s="TR"+s; return s; }
@@ -3391,7 +3790,6 @@ document.addEventListener("focusout", ev=>{
     ozetGuncelle();
   }
 });
-ibanlariYukle(); qwenAyarYukle(); ilamBorcluVekilleriCiz();
 
 // ==================== İLAM (MAHKEME KARARI) MODÜLÜ ====================
 const ILAM_KOD_SECENEK = [
@@ -4202,6 +4600,12 @@ async function onizlemeOnaylaVeIndir(){
   }
   return xmlOlustur();
 }
+
+// Tüm sabit ve modüller tanımlandıktan sonra başlat
+baslangic();
+ibanlariYukle();
+qwenAyarYukle();
+ilamBorcluVekilleriCiz();
 
 </script>
 </body>
