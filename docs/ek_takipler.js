@@ -323,12 +323,21 @@
         parcalar.push({ inline_data: { mime_type: f.type || "application/pdf", data: await dosyaBase64(f) } });
       }
     }
-    const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(key);
-    const resp = await fetch(url, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt + NO_GUESS_MOBILE }].concat(parcalar) }], generationConfig: { temperature: 0.1 } })
-    });
-    if (!resp.ok) throw new Error("Gemini HTTP " + resp.status);
+    // Mobil PWA v13: canlı doğrulanmış model listesi; biri kota/404 verirse sıradaki denenir.
+    const modellerEk = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
+    let resp = null, sonKodEk = "";
+    for (let mi = 0; mi < modellerEk.length; mi++) {
+      try {
+        resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modellerEk[mi] + ":generateContent?key=" + encodeURIComponent(key), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt + NO_GUESS_MOBILE }].concat(parcalar) }], generationConfig: { temperature: 0.1 } })
+        });
+      } catch (fe) { resp = null; sonKodEk = "bağlantı hatası"; continue; }
+      if (resp.ok) break;
+      sonKodEk = "HTTP " + resp.status;
+      resp = null;
+    }
+    if (!resp) throw new Error("Gemini yanıt vermedi (" + (sonKodEk || "bilinmeyen") + (sonKodEk === "HTTP 429" ? " / kota veya yoğunluk" : "") + ")");
     const d = await resp.json();
     const txt = (((d.candidates || [])[0] || {}).content || {}).parts ? d.candidates[0].content.parts.map(function (p) { return p.text || ""; }).join("") : "";
     const m = txt.match(/\{[\s\S]*\}/);

@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.12.0"
+APP_VERSION = "1.13.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -151,7 +151,7 @@ PORT = int(os.environ.get("UYAP_PORT") or os.environ.get("UYAP_WEB_PORT") or "87
 CIKTI = BASE / "cikti"
 MAX_BOYUT = 30 * 1024 * 1024
 MAX_SAYFA = 25
-GEMINI_MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]
+GEMINI_MODELLER = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"]
 
 (BASE / "logs").mkdir(exist_ok=True)
 logging.basicConfig(
@@ -1621,7 +1621,7 @@ def _istekten_belge_al(handler, varsayilan_ad: str) -> tuple:
 
 
 # ---------- v1.8.0: Takip Talebi Önizlemesi + Gemini XML / Örnek Şablonu Kontrolü ----------
-GEMINI_KONTROL_MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
+GEMINI_KONTROL_MODELLER = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"]
 
 
 def _gemini_json_coz(txt):
@@ -1839,7 +1839,12 @@ class Istek(BaseHTTPRequestHandler):
                                 "il_kodu": il_kodu_v, "ilce_kodu": ilce_kodu_v,
                             })
                             U.VEKILLER = U.vekilleri_yukle()
+                _eski_ayar_key = str(mevcut.get("gemini_api_key") or "").strip() if isinstance(mevcut, dict) else ""
                 _ayarlari_yaz(guncel)
+                if veri.get("gemini_temizle"):
+                    if _eski_ayar_key and (os.environ.get("GEMINI_API_KEY") or "").strip() == _eski_ayar_key:
+                        os.environ.pop("GEMINI_API_KEY", None)
+                _gemini_ortam_esitle()
                 g_key = _gemini_anahtari()
                 vekiller = [{"secim": k, "ad": f"Av. {x['ad'].capitalize()} {x['soyad']}"} for k, x in U.VEKILLER.items()]
                 return self._gonder(200, {
@@ -1993,7 +1998,18 @@ def _tarayici_acilsin_mi():
     return str(os.environ.get("UYAP_NO_BROWSER", "")).strip().lower() not in ("1", "true", "yes", "evet")
 
 
+def _gemini_ortam_esitle():
+    """Kayıtlı Gemini anahtarını os.environ ile eşitler (anahtar asla loglanmaz)."""
+    try:
+        k = _gemini_anahtari()
+        if k:
+            os.environ["GEMINI_API_KEY"] = k
+    except Exception:
+        pass
+
+
 def main():
+    _gemini_ortam_esitle()
     secili_port = _bos_port_bul(PORT, 8799)
     url = f"http://{HOST}:{secili_port}/"
     sunucu = ThreadingHTTPServer((HOST, secili_port), Istek)
@@ -2276,8 +2292,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.12.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.12.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.13.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.13.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -5313,7 +5329,7 @@ window.TT_ORTAM = "masaustu";
   "use strict";
   var ORTAM = root.TT_ORTAM === "masaustu" ? "masaustu" : "mobil";
   var LS_GEMINI = "uyap_pwa_gemini_key_v1";
-  var MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+  var MODELLER = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
   var son = null; // {xml, tur, veri}
   var sayac = 0;
 

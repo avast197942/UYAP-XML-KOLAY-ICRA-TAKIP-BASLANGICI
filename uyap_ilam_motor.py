@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import logging
 import re
 import time
@@ -994,10 +995,11 @@ def pdf_metin_cikar(veri: bytes, dosya_adi: str = "") -> Tuple[str, List[Tuple[s
             doc = fitz.open(stream=veri, filetype="pdf")
             sayfalar = [doc[i].get_text("text") for i in range(min(len(doc), 25))]
             metin = "\n".join(sayfalar).strip()
-            if len(metin) < 120:
-                for i in range(min(len(doc), 25)):
-                    pix = doc[i].get_pixmap(dpi=150)
-                    gorseller.append(("image/png", pix.tobytes("png")))
+            # v1.13.0: sayfa görüntüleri her zaman hazırlanır; Gemini'ye hem metin hem görüntü verilir
+            # (taranmış/fotoğraf sayfalarda eksik metin katmanı olsa bile hüküm kalemleri görüntüden okunur).
+            for i in range(min(len(doc), 25)):
+                pix = doc[i].get_pixmap(dpi=150)
+                gorseller.append(("image/png", pix.tobytes("png")))
             doc.close()
         except Exception as e:
             log.warning("PyMuPDF ilam okuma hatası: %s", e)
@@ -1008,7 +1010,106 @@ def pdf_metin_cikar(veri: bytes, dosya_adi: str = "") -> Tuple[str, List[Tuple[s
     return metin, gorseller
 
 
-def _ilam_metin_yedek(metin: str) -> Dict[str, Any]:
+# ===== v1.13.0: Gemini anahtarı ve canlı doğrulanmış model listesi =====
+# Anahtar içe aktarma (import) anında ÖNBELLEĞE ALINMAZ; her çağrıda yeniden okunur.
+GEMINI_OCR_MODELLER = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"]
+
+
+def _ayarlar_gemini_key() -> str:
+    """Ayarlar / Vekil / API ekranından kaydedilen Gemini anahtarını ayarlar.json'dan okur (asla loglanmaz)."""
+    try:
+        if os.name == "nt":
+            kok = Path(os.environ.get("APPDATA") or Path.home()) / "UYAP-XML-Kolay-Icra"
+        else:
+            kok = Path.home() / ".uyap-xml-kolay-icra"
+        yol = kok / "ayarlar.json"
+        if yol.exists():
+            d = json.loads(yol.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return str(d.get("gemini_api_key") or "").strip()
+    except Exception:
+        pass
+    return ""
+
+
+def gemini_anahtar_bul(api_key: Optional[str] = None) -> str:
+    k = str(api_key or "").strip()
+    if k:
+        return k
+    # Ayarlar ekranına kaydedilen anahtar önceliklidir (kullanıcının en son girdiği anahtar).
+    k = _ayarlar_gemini_key()
+    if k:
+        return k
+    return str(os.environ.get("GEMINI_API_KEY") or "").strip()
+
+
+def gemini_hata_acikla(hatalar: List[str]) -> str:
+    """Model denemelerinden kalan hataları kullanıcıya gösterilecek kısa Türkçe nedene çevirir."""
+    t = " | ".join(hatalar)
+    kodlar = sorted(set(re.findall(r"HTTP (\d{3})", t)))
+    if "zaman aşımı" in t or "Timeout" in t or "timed out" in t:
+        neden = "zaman aşımı / bağlantı yavaş"
+    elif "429" in kodlar:
+        neden = "HTTP 429 / kota veya yoğunluk"
+    elif "401" in kodlar or "403" in kodlar or "400" in kodlar:
+        neden = "HTTP " + "/".join(k for k in kodlar if k in ("400", "401", "403")) + " / anahtar geçersiz veya yetkisiz olabilir"
+    elif kodlar and all(k == "404" for k in kodlar):
+        neden = "HTTP 404 / model bulunamadı"
+    elif kodlar:
+        neden = "HTTP " + "/".join(kodlar)
+    elif "bağlantı" in t or "Connection" in t:
+        neden = "bağlantı hatası"
+    else:
+        neden = "yanıt çözümlenemedi"
+    return neden
+
+
+def gemini_json_istek(parts: List[Dict[str, Any]], api_key: str, timeout: int = 90) -> Tuple[Optional[Dict[str, Any]], str, str]:
+    """Gemini'ye JSON yanıtlı istek atar; model listesini sırayla dener. Dönüş: (json, model, hata_nedeni)."""
+    import requests
+    hatalar: List[str] = []
+    govde = {"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}}
+    for model in GEMINI_OCR_MODELLER:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for deneme in range(2):
+            try:
+                resp = requests.post(url, json=govde, headers={"x-goog-api-key": api_key}, timeout=timeout)
+            except requests.Timeout:
+                hatalar.append(f"{model}: zaman aşımı")
+                break
+            except requests.RequestException as e:
+                hatalar.append(f"{model}: bağlantı hatası ({type(e).__name__})")
+                time.sleep(1.0)
+                continue
+            if resp.status_code == 200:
+                try:
+                    j = resp.json()
+                    cands = j.get("candidates") or []
+                    txt = "".join(pp.get("text", "") for pp in ((cands[0].get("content") or {}).get("parts") or [])).strip() if cands else ""
+                    fence = chr(96) * 3
+                    txt = re.sub(r"^" + fence + r"(?:json)?\s*|\s*" + fence + r"$", "", txt).strip()
+                    try:
+                        ham = json.loads(txt)
+                    except Exception:
+                        a, b = txt.find("{"), txt.rfind("}")
+                        ham = json.loads(txt[a:b + 1]) if a >= 0 and b > a else None
+                    if isinstance(ham, dict):
+                        return ham, model, ""
+                    hatalar.append(f"{model}: yanıt çözümlenemedi")
+                except Exception:
+                    hatalar.append(f"{model}: yanıt çözümlenemedi")
+                break
+            hatalar.append(f"{model}: HTTP {resp.status_code}")
+            if resp.status_code in (429, 500, 502, 503, 504) and deneme == 0:
+                time.sleep(1.5)
+                continue
+            break
+    neden = gemini_hata_acikla(hatalar)
+    log.warning("Gemini okuma başarısız (%s): %s", neden, "; ".join(hatalar).replace(api_key, "***"))
+    return None, "", neden
+
+
+def _ilam_metin_yedek(metin: str, neden: str = "") -> Dict[str, Any]:
     m_mah = re.search(r"([A-ZÇĞİÖŞÜ0-9.\s]{4,80}MAHKEMESİ)", metin)
     m_esas = re.search(r"ESAS\s*NO\s*[:\-]?\s*(\d{4}\s*/\s*\d+)", metin, re.I)
     m_karar = re.search(r"KARAR\s*NO\s*[:\-]?\s*(\d{4}\s*/\s*\d+)", metin, re.I)
@@ -1033,7 +1134,7 @@ def _ilam_metin_yedek(metin: str) -> Dict[str, Any]:
         "davaci": {}, "davaci_vekilleri": dv_v,
         "davali": {}, "davali_vekilleri": dl_v,
         "kalemler": [],
-        "ozet_notlar": "Gemini anahtarı bulunamadığı için yalnızca temel başlık bilgileri metinden okundu; hüküm kalemlerini aşağıdan ekleyebilirsiniz.",
+        "ozet_notlar": neden or "Gemini anahtarı bulunamadığı için yalnızca temel başlık bilgileri metinden okundu; hüküm kalemlerini aşağıdan ekleyebilirsiniz.",
     }
 
 
@@ -1166,34 +1267,31 @@ def ilam_belge_oku(
     metin, gorseller = pdf_metin_cikar(veri, dosya_adi)
     ham = None
     kaynak = "metin_yedek"
+    gemini_anahtar = gemini_anahtar_bul(gemini_anahtar)
+    gemini_neden = ""
     if gemini_anahtar:
+        parts: List[Dict[str, Any]] = [{"text": ILAM_GEMINI_ISTEM}]
+        if metin and len(metin) >= 40:
+            parts.append({"text": "MAHKEME KARARI METİN KATMANI (yardımcı; görüntüyle çelişirse görüntüye bak):\n" + metin[:28000]})
+        for mime, raw in gorseller[:25]:
+            parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}})
         try:
-            import requests
-            parts: List[Dict[str, Any]] = [{"text": ILAM_GEMINI_ISTEM}]
-            if metin and len(metin) >= 120:
-                parts.append({"text": "MAHKEME KARARI METNİ:\n" + metin[:28000]})
-            else:
-                for mime, raw in gorseller:
-                    parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}})
-            for model in ("gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest"):
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_anahtar}"
-                resp = requests.post(
-                    url,
-                    json={"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}},
-                    timeout=60,
-                )
-                if resp.status_code == 200:
-                    txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    fence = chr(96) * 3
-                    txt = re.sub(r"^" + fence + r"(?:json)?\s*|\s*" + fence + r"$", "", txt)
-                    ham = json.loads(txt)
-                    kaynak = f"gemini ({model})"
-                    break
+            ham, model, gemini_neden = gemini_json_istek(parts, gemini_anahtar)
         except Exception as e:
-            log.warning("Gemini ilam okuma hatası: %s", e)
+            ham, model, gemini_neden = None, "", f"beklenmeyen hata ({type(e).__name__})"
+            log.warning("Gemini ilam okuma hatası: %s", type(e).__name__)
+        if isinstance(ham, dict):
+            kaynak = f"gemini ({model})"
+        else:
+            ham = None
 
     if not isinstance(ham, dict):
-        ham = _ilam_metin_yedek(metin)
+        if not gemini_anahtar:
+            neden = ""
+        else:
+            neden = (f"Gemini yanıt vermedi ({gemini_neden or 'bilinmeyen neden'}); anahtarınız kayıtlı ancak Gemini okuması tamamlanamadı. "
+                     "Yalnızca temel başlık bilgileri metinden okundu; hüküm kalemlerini aşağıdan ekleyebilir veya biraz sonra tekrar deneyebilirsiniz.")
+        ham = _ilam_metin_yedek(metin, neden)
     sonuc = ilam_sonuc_normalize(ham)
     sonuc["okuma_kaynak"] = kaynak
 

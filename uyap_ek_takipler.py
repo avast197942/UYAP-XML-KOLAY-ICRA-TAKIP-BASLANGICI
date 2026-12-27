@@ -1043,6 +1043,8 @@ def _json_cikar(metin: str) -> Optional[Dict[str, Any]]:
 
 
 def _gemini_json_oku(metin: str, gorseller: List[Tuple[str, bytes]], gemini_key: str, prompt: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    # v1.13.0: anahtar her çağrıda yeniden okunur (Ayarlar'a kaydedilen anahtar dahil); canlı doğrulanmış modeller sırayla denenir.
+    gemini_key = IM.gemini_anahtar_bul(gemini_key)
     if not gemini_key:
         return None, "Gemini API anahtarı tanımlı değil"
     parts: List[Dict[str, Any]] = [{"text": prompt}]
@@ -1050,27 +1052,13 @@ def _gemini_json_oku(metin: str, gorseller: List[Tuple[str, bytes]], gemini_key:
         parts.append({"text": "BELGE METNİ:\n" + metin[:24000]})
     for mime, veri in gorseller[:25]:
         parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(veri).decode("ascii")}})
-
-    modeller = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
-    son_hata = ""
-    for model in modeller:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}"
-            r = requests.post(url, json={"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}, timeout=45)
-            if r.status_code != 200:
-                son_hata = f"{model}: HTTP {r.status_code}"
-                continue
-            data = r.json()
-            cands = data.get("candidates") or []
-            if not cands:
-                continue
-            txt = "".join(p.get("text", "") for p in (cands[0].get("content", {}).get("parts") or []))
-            obj = _json_cikar(txt)
-            if obj:
-                return obj, f"gemini ({model})"
-        except Exception as e:
-            son_hata = f"{model}: {e}"
-    return None, son_hata or "Gemini yanıtı çözülemedi"
+    try:
+        obj, model, neden = IM.gemini_json_istek(parts, gemini_key)
+    except Exception as e:
+        obj, model, neden = None, "", f"beklenmeyen hata ({type(e).__name__})"
+    if isinstance(obj, dict):
+        return obj, f"gemini ({model})"
+    return None, f"Gemini yanıt vermedi ({neden or 'bilinmeyen neden'}); anahtar kayıtlı ancak Gemini okuması tamamlanamadı"
 
 
 # ===== v1.3.1: OpenRouter ücretsiz model yönetimi (ölü model göçü + 404/429/503 yedeği) =====

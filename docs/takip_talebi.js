@@ -3,7 +3,7 @@
   "use strict";
   var ORTAM = root.TT_ORTAM === "masaustu" ? "masaustu" : "mobil";
   var LS_GEMINI = "uyap_pwa_gemini_key_v1";
-  var MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+  var MODELLER = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
   var son = null; // {xml, tur, veri}
   var sayac = 0;
 

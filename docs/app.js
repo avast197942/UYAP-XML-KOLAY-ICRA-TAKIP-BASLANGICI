@@ -1068,7 +1068,7 @@
     try {
       const parcalar = await dosyalarGeminiParcalari(files);
       const prompt = 'Sen bir Türk noter vekaletnamesi okuma asistanısın. Ekteki tüm sayfalar/görüntüler aynı vekaletnameye aittir. GÖREV: YALNIZCA VEKİL EDEN (müvekkil / alacaklı) bilgilerini çıkar. ASLA avukat (vekil), noter, noter çalışanı veya tanık bilgilerini alma. ASLA tahmin yapma, eksik veya silik TC/VKN/adres üretme; emin olmadığın alanları null bırak ve "okunamayan_alanlar" dizisine yaz. Şirket ise tip "kurum", kimlik 10 haneli VKN (temsilcinin şahsi TC sini şirketin VKN si yazma!). Gerçek kişi ise tip "kisi", kimlik 11 haneli TC. Yalnızca şu JSON şemasında yanıt ver: {"tip":"kisi|kurum","ad":null,"kimlik":null,"mersis":null,"adres":null,"il":null,"ilce":null,"noter_ozet":null,"okunamayan_alanlar":[]}';
-      const modelleri = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash-preview"];
+      const modelleri = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modelleri.length; i++) {
         const m = modelleri[i];
@@ -1134,7 +1134,7 @@
     try {
       const parcalar = await dosyalarGeminiParcalari(liste);
       const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","il":"","ilce":""}}';
-      const modelleri = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash-preview"];
+      const modelleri = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modelleri.length; i++) {
         const m = modelleri[i];
