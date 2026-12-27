@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2041,34 +2041,95 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 .onizlemeTablo th,.onizlemeTablo td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left}
 .onizlemeTablo th{background:#f1f5f9;font-weight:700}
 
+
+/* ===== v1.5.0: Mobil PWA teması (sıcak kahve / krem) ===== */
+:root{--bg:#f7f3ec;--kart:#fffdf9;--cizgi:#e6dccb;--ana:#8a4b2a;--ana2:#a85d36;--kahve1:#7a3b1e;--kahve2:#854423;}
+body{background:var(--bg)}
+header{background:linear-gradient(135deg,var(--kahve1) 0%,var(--kahve2) 55%,#9a5430 100%);color:#fff;border-bottom:none;padding:12px 22px;gap:10px;flex-wrap:nowrap;box-shadow:0 2px 10px rgba(60,25,8,.22)}
+.baslikBlok{display:flex;flex-direction:column;gap:2px;min-width:0;flex:0 1 auto}
+header h1{color:#fff;font-size:20px;font-weight:700;letter-spacing:.1px;white-space:nowrap}
+header .altBaslik{font-size:12px;color:rgba(255,255,255,.88);white-space:nowrap}
+.surumRozet{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.42);color:#fff;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+header .rozet{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.38);color:#fff;backdrop-filter:blur(6px);white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}
+header .rozetBtn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.42);color:#fff;backdrop-filter:blur(6px);white-space:nowrap}
+header .rozetBtn.aktif{background:rgba(214,245,226,.92);border-color:#b8dfc8;color:#155c39}
+header .rozetBtn.kapali{background:rgba(255,236,232,.92);border-color:#f0b4ac;color:#9b1c13}
+header .ayarBtn,header .yeniBtn{background:rgba(255,255,255,.12);border:1.5px solid rgba(255,255,255,.6);color:#fff;font-weight:600;padding:7px 13px;font-size:13px;border-radius:10px;cursor:pointer;white-space:nowrap;transition:.15s}
+header .ayarBtn:hover,header .yeniBtn:hover{background:rgba(255,255,255,.26)}
+.gizlilikSerit{max-width:1180px;margin:16px auto 0;background:#e6f4ec;color:#1f7a4d;border:1px solid #b8dfc8;border-radius:12px;padding:9px 14px;font-size:13px;line-height:1.45}
+main{max-width:1224px;padding:14px 22px 60px}
+.sekmeKart{background:var(--kart);border:1px solid var(--cizgi);border-radius:16px;padding:14px 16px 16px;margin-bottom:16px;box-shadow:0 2px 8px rgba(90,55,25,.06)}
+.sekmeKartBaslik{margin:0 0 10px;font-size:15px;color:var(--ana);font-weight:700}
+.ustSekmeBar{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:0;padding:0;background:transparent;border:none;border-radius:0;box-shadow:none}
+.ustSekmeBar button{flex:none;min-width:0;min-height:46px;padding:10px 6px;font-weight:600;font-size:14px;border:1.5px solid var(--cizgi);background:#fff;color:var(--yazi);border-radius:11px;cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s,background .12s;white-space:nowrap}
+.ustSekmeBar button:hover{border-color:var(--ana2);background:#fdf7ee;transform:translateY(-1px);box-shadow:0 3px 8px rgba(122,59,30,.12)}
+.ustSekmeBar button.aktif,.ustSekmeBar button.aktif:hover{background:var(--ana);color:#fff;border-color:var(--ana);box-shadow:0 3px 10px rgba(122,59,30,.25);transform:none}
+#birak{border:2.5px dashed var(--ana2);border-radius:16px;background:#fdf8f0;padding:38px 28px 30px;text-align:center;box-shadow:0 2px 8px rgba(90,55,25,.05)}
+#birak.uzerinde{border-color:var(--kahve1);background:#fbeedd}
+#birak .birakIkon{font-size:40px;line-height:1;margin-bottom:10px}
+#birak h2{margin:0 0 4px;font-size:22px;color:var(--ana);font-weight:700}
+#birak .birakAlt{color:#5b4a3a;font-size:14px;font-weight:600;margin-bottom:6px}
+#birak p{margin:4px 0;color:var(--soluk);font-size:13.5px}
+#birak .elleBaslik{margin-top:18px;padding-top:14px;border-top:1px dashed var(--cizgi);font-size:13px;color:var(--soluk);font-weight:600}
+#birak .elleBtnler button{background:#efe7da;border:1px solid #e0d3bf;color:#3d3228;border-radius:10px;padding:8px 14px;font-weight:600;font-size:13.5px;transition:.12s}
+#birak .elleBtnler button:hover{background:#e6d9c5;border-color:var(--ana2);color:var(--ana)}
+.kart{border-radius:16px;box-shadow:0 2px 8px rgba(90,55,25,.05)}
+#sol{border-radius:16px}
+button{border-radius:10px;background:#fffdf9}
+button:hover{background:#f6efe3}
+button.ana{background:var(--ana);color:#fff;border-color:var(--ana);border-radius:11px}
+button.ana:hover{background:var(--ana2)}
+#onizlemeOnaylaBtn{background:#1f7a4d!important;border-color:#1f7a4d!important;color:#fff!important}
+#onizlemeOnaylaBtn:hover{background:#186640!important}
+.modalArka{background:rgba(43,30,20,.55)}
+.modalKutu{background:var(--kart);border:1px solid var(--cizgi);border-radius:16px;box-shadow:0 20px 50px rgba(60,30,10,.35)}
+.modalBaslik{border-bottom:2px solid var(--cizgi)}
+.modalBaslik h3{color:var(--ana)!important}
+.onizlemeBolum{border:1px solid var(--cizgi);border-radius:12px;background:#faf7f1}
+.onizlemeBolum h4{color:var(--ana)}
+.onizlemeTablo th{background:#f5efe4}
+.onizlemeTablo th,.onizlemeTablo td{border-bottom:1px solid var(--cizgi)}
+.modalKutu input,.modalKutu select{border-radius:9px}
+@media (max-width:1100px){header{flex-wrap:wrap}.ustSekmeBar{grid-template-columns:repeat(4,1fr)}}
+
 </style>
 </head>
 <body>
 <header>
-  <h1>UYAP e-İcra XML Üretici <span class="surumRozet" id="surumRozet">v1.4.0</span></h1>
-  <span class="rozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
-  <button type="button" class="rozetBtn kapali" id="geminiRozet" onclick="ayarlarAc()" title="Gemini ve Çapraz Teyit API anahtarlarını ayarla">Gemini kontrol ediliyor…</button>
+  <div class="baslikBlok">
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.5.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.5.0</span></div>
+  </div>
   <span class="bosluk"></span>
+  <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
+  <button type="button" class="rozetBtn kapali" id="geminiRozet" onclick="ayarlarAc()" title="Gemini ve Çapraz Teyit API anahtarlarını ayarla">Gemini kontrol ediliyor…</button>
   <button type="button" class="ayarBtn" id="ayarlarBtn" onclick="ayarlarAc()">⚙️ Ayarlar / Vekil / API</button>
-  <button type="button" onclick="yeniBelge()">Yeni Belge</button>
+  <button type="button" class="yeniBtn" id="yeniBelgeBtn" onclick="yeniBelge()">Yeni Belge</button>
 </header>
+<div class="gizlilikSerit" id="gizlilikSerit">🔒 <b>%100 Bilgisayarınızda Çalışır:</b> Müvekkil, TC/VKN, IBAN ve XML verileri hiçbir sunucuya gönderilmez; tamamen kendi cihazınızda işlenir.</div>
 <div id="guncellemeBanner" style="display:none;background:#fff4d1;border-bottom:1px solid #e0b040;padding:10px 22px;font-size:15px;color:#5a4300"></div>
 <main>
+  <section class="sekmeKart" id="sekmeKart">
+  <h2 class="sekmeKartBaslik">1. Takip Türünü Seçin</h2>
   <nav class="ustSekmeBar" id="evrakSekme" aria-label="Takip Türleri">
-    <button type="button" data-evrak="bono" class="aktif" onclick="ustSekmeSec('bono')">📄 Bono (Emre Muharrer Senet)</button>
-    <button type="button" data-evrak="cek" onclick="ustSekmeSec('cek')">🏦 Çek (Kambiyo)</button>
-    <button type="button" data-evrak="adi" onclick="ustSekmeSec('adi')">📝 Adi Senet</button>
-    <button type="button" data-evrak="ilam" onclick="ustSekmeSec('ilam')">⚖️ İlam (Mahkeme Kararı)</button>
-    <button type="button" data-evrak="kira" onclick="ustSekmeSec('kira')">🏠 Kira &amp; Tahliye (Örnek 7/13/14)</button>
-    <button type="button" data-evrak="nafaka" onclick="ustSekmeSec('nafaka')">👨‍👩‍👧 Nafaka &amp; Çocuk Teslimi</button>
-    <button type="button" data-evrak="genel" onclick="ustSekmeSec('genel')">📄 Genel Haciz (Örnek 7)</button>
+    <button type="button" data-evrak="bono" class="aktif" onclick="ustSekmeSec('bono')">Bono</button>
+    <button type="button" data-evrak="cek" onclick="ustSekmeSec('cek')">Çek</button>
+    <button type="button" data-evrak="adi" onclick="ustSekmeSec('adi')">Adi Senet</button>
+    <button type="button" data-evrak="ilam" onclick="ustSekmeSec('ilam')">⚖️ İlam</button>
+    <button type="button" data-evrak="kira" onclick="ustSekmeSec('kira')">🏠 Kira &amp; Tahliye</button>
+    <button type="button" data-evrak="nafaka" onclick="ustSekmeSec('nafaka')">👨‍👩‍👧 Nafaka / ADM</button>
+    <button type="button" data-evrak="genel" onclick="ustSekmeSec('genel')">📄 Genel Haciz (7)</button>
   </nav>
+  </section>
 
   <div id="birak">
-    <h2>📄 Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura PDF / Fotoğrafını Sürükleyin</h2>
+    <div class="birakIkon" aria-hidden="true">📄</div>
+    <h2>Fotoğraf / PDF Sürükleyin veya Seçin</h2>
+    <div class="birakAlt">Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura</div>
     <p>veya tıklayıp dosya seçin (PDF, JPG, PNG, WEBP). İsterseniz yukarıdaki 7 takip türünden birine tıklayıp belgesiz olarak doğrudan forma geçebilirsiniz.</p>
     <p>Okunabilen alanlar otomatik dolar. En ufak tereddütte sistem tahmin yapmaz, sizi uyarır.</p>
-    <p style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+    <div class="elleBaslik">veya belgesiz, elle giriş yapın:</div>
+    <p class="elleBtnler" style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
       <button type="button" onclick="event.stopPropagation();belgesizBasla('bono')">📄 Elle Bono</button>
       <button type="button" onclick="event.stopPropagation();belgesizBasla('cek')">🏦 Elle Çek</button>
       <button type="button" onclick="event.stopPropagation();belgesizBasla('ilam')">⚖️ İlam (Mahkeme Kararı)</button>
@@ -2660,7 +2721,7 @@ async function baslangic(){
   try{
     const r = await fetch("/api/durum"); const j = await r.json();
     const f=j.faiz;
-    if(j.surum && $("#surumRozet")) $("#surumRozet").textContent = "v" + j.surum;
+    if(j.surum && $("#surumRozet")) $("#surumRozet").textContent = "v" + j.surum; if(j.surum && $("#altSurum")) $("#altSurum").textContent = "v" + j.surum;
     const kaynakTemiz = String((f && f.kaynak) || "").trim().replace(/^\(+/, "").replace(/\)+$/, "");
     $("#faizRozet").textContent = (f && f.ticari!=null) ? ("TCMB: Ticari (TL bono/çek) %" + trSayi(f.ticari) + " · Adi %" + trSayi(f.kanuni) + (kaynakTemiz ? " (" + kaynakTemiz + ")" : "")) : "TCMB faiz oranları alınamadı";
     $("#faizRozet").title = ((f && f.ticari_dayanak)||"") + " | " + ((f && f.kanuni_dayanak)||"");
