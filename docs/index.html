@@ -19,7 +19,7 @@ body{margin:0;background:var(--bg);color:var(--yazi);font-family:-apple-system,B
 img,svg,canvas,video{max-width:100%}
 input,select,textarea,button{max-width:100%;min-width:0}
 header{position:sticky;top:0;z-index:20;background:linear-gradient(135deg, #2c5d8f 0%, #3d75ab 100%);color:#fff;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;box-shadow:0 2px 10px rgba(36,82,130,.18)}
-.baslik-sag{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.baslik-sag{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .btn-kur{border:none;background:#ffd166;color:#3a2a10;border-radius:9px;padding:8px 12px;font-size:13.5px;font-weight:800;cursor:pointer;min-height:44px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
 .btn-kur[hidden]{display:none}
 header .btn-mini{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.45)}
@@ -110,20 +110,49 @@ header .alt{font-size:11px;opacity:.9}
 .vekalet-rozet.ok{background:var(--yesilb);color:var(--yesil);border-color:#b8dfc8}
 @media(max-width:360px){.yukle-btnler{gap:5px}.yukle-btn{font-size:11.5px;padding:8px 4px}}
 </style>
+<style>
+.kurulumRehber{box-sizing:border-box;max-width:100%;margin:0 0 14px;padding:12px 14px;background:#eef6ff;border:1.5px solid #b9d3ee;border-left:5px solid #d9a441;border-radius:10px;color:#24364a;font-size:14px;line-height:1.5;text-align:left;overflow-wrap:anywhere}
+.kurulumRehber>summary{display:list-item;list-style:disclosure-closed inside;cursor:pointer;font-weight:700;color:#204c78;font-size:15px}
+.kurulumRehber[open]>summary{list-style-type:disclosure-open}
+.kurulumRehber .kurulumBaslik{font-size:17px;font-weight:800;margin:12px 0 8px;color:#704600}
+.kurulumRehber .kurulumUyari{background:#fff4d6;border:1px solid #e8cc8c;border-radius:7px;padding:9px 11px;color:#633f00}
+.kurulumRehber .kurulumUyari p{margin:0 0 5px}
+.kurulumRehber .kurulumUyari p:last-child{margin:0}
+.kurulumRehber ol{margin:10px 0;padding-left:24px;list-style:decimal}
+.kurulumRehber li{margin:5px 0;padding-left:3px}
+.kurulumRehber a{color:#1559a6;text-decoration:underline;font-weight:700}
+.kurulumRehber code{background:#fff;padding:1px 4px;border-radius:4px;color:#24364a}
+.kurulumRehber .kurulumSon{margin:8px 0 0}
+.kurulumRehberAyar{margin-top:10px;margin-bottom:0}
+</style>
 </head>
 <body>
 <header>
   <div>
     <h1>UYAP-XML Kolay İcra Takip</h1>
-    <div class="alt">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · Mobil PWA v13</div>
+    <div class="alt">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · Mobil PWA v14</div>
   </div>
   <div class="baslik-sag">
     <button type="button" class="btn-kur" id="telefonaKurBtn" hidden>📲 Telefona Kur</button>
-    <button type="button" class="btn-mini" id="ayarlarAcBtn">Ayarlar / Vekil</button>
+    <button type="button" class="btn-mini" id="ayarlarAcBtn">⚙️ Ayarlar</button>
   </div>
 </header>
 
 <div class="kap">
+<details id="kurulumRehber" class="kurulumRehber" data-kurulum-rehber open>
+<summary>📖 MUTLAKA BENİ OKU! İlk Kurulum ve Ücretsiz Gemini Anahtarı Nasıl Alınır?</summary>
+<div class="kurulumBaslik">⚠️ MUTLAKA BENİ OKU!</div>
+<div class="kurulumUyari"><p><strong>Gemini API anahtarı girilmeden İlam (Mahkeme Kararı), fotoğraf veya taranmış PDF belgelerinin okunması mümkün değildir!</strong></p><p>Program elle veri girişiyle de XML üretebilir; ancak fotoğraf/PDF'den otomatik okuma ve yapay zekâ XML kontrolü için ücretsiz Gemini anahtarı şarttır.</p></div>
+<ol>
+<li><strong>Siteyi aç:</strong> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> adresine tıkla (tamamen Google'ın kendi resmi ve ücretsiz sayfasıdır, kredi kartı istemez).</li>
+<li><strong>Gmail ile gir:</strong> Normal Gmail (Google) hesabınla giriş yap.</li>
+<li><strong>Anahtar oluştur:</strong> Ekrandaki mavi <strong>"Create API key"</strong> (API anahtarı oluştur) düğmesine bas.</li>
+<li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
+<li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
+</ol>
+<p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
+</details>
+<script>(function(){try{if((localStorage.getItem("uyap_pwa_gemini_key_v1")||"").trim()){var d=document.currentScript.previousElementSibling;if(d)d.open=false;}}catch(e){}})();</script>
   <div class="gizlilik">
     <strong>%100 Cihazda Çalışır:</strong> Müvekkil, TC/VKN, IBAN ve XML verileri hiçbir sunucuya gönderilmez; tamamen telefonunuzda işlenir.
   </div>
@@ -384,10 +413,24 @@ header .alt{font-size:11px;opacity:.9}
       <input type="text" id="ay_cek_limit" inputmode="decimal">
     </div>
     <div class="alan" style="margin-top:8px">
-      <label>Google Gemini API Anahtarı (Opsiyonel — Yalnızca Kamera OCR İçin)</label>
-      <input type="password" id="ay_gemini" placeholder="İsteğe bağlı — boş bırakılabilir">
+      <label>Google Gemini API Anahtarı (Otomatik Belge Okuma İçin Gerekli)</label>
+      <input type="password" id="ay_gemini" placeholder="AIza... ile başlayan Gemini API anahtarını yapıştırın">
       <span class="kucuk">Anahtar yalnızca tarayıcınızın localStorage alanında saklanır.</span>
     </div>
+<details id="kurulumRehberAyar" class="kurulumRehber kurulumRehberAyar" data-kurulum-rehber open>
+<summary>📖 MUTLAKA BENİ OKU! İlk Kurulum ve Ücretsiz Gemini Anahtarı Nasıl Alınır?</summary>
+<div class="kurulumBaslik">⚠️ MUTLAKA BENİ OKU!</div>
+<div class="kurulumUyari"><p><strong>Gemini API anahtarı girilmeden İlam (Mahkeme Kararı), fotoğraf veya taranmış PDF belgelerinin okunması mümkün değildir!</strong></p><p>Program elle veri girişiyle de XML üretebilir; ancak fotoğraf/PDF'den otomatik okuma ve yapay zekâ XML kontrolü için ücretsiz Gemini anahtarı şarttır.</p></div>
+<ol>
+<li><strong>Siteyi aç:</strong> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> adresine tıkla (tamamen Google'ın kendi resmi ve ücretsiz sayfasıdır, kredi kartı istemez).</li>
+<li><strong>Gmail ile gir:</strong> Normal Gmail (Google) hesabınla giriş yap.</li>
+<li><strong>Anahtar oluştur:</strong> Ekrandaki mavi <strong>"Create API key"</strong> (API anahtarı oluştur) düğmesine bas.</li>
+<li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
+<li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
+</ol>
+<p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
+</details>
+<script>(function(){try{if((localStorage.getItem("uyap_pwa_gemini_key_v1")||"").trim()){var d=document.currentScript.previousElementSibling;if(d)d.open=false;}}catch(e){}})();</script>
     <hr style="border:none;border-top:1px solid var(--cizgi);margin:12px 0">
     <div class="alan">
       <label><input type="checkbox" id="ay_qwen_aktif"> Qwen ile Çapraz Teyit (Opsiyonel — İlam Okuma)</label>
@@ -425,10 +468,28 @@ header .alt{font-size:11px;opacity:.9}
     </div>
   </div>
 </div>
+<script>
+(function(){
+  var last=null;
+  window.kurulumRehberGuncelle=function(){
+    var key="";
+    try{key=(localStorage.getItem("uyap_pwa_gemini_key_v1")||"").trim();}catch(e){}
+    var active=!!key;
+    if(last!==active){
+      document.querySelectorAll("[data-kurulum-rehber]").forEach(function(d){d.open=!active;});
+      last=active;
+    }
+  };
+  window.kurulumRehberGuncelle();
+  window.addEventListener("storage",function(e){
+    if(e.key===null||e.key==="uyap_pwa_gemini_key_v1") window.kurulumRehberGuncelle();
+  });
+})();
+</script>
 <script>window.TT_ORTAM = "mobil";</script>
-<script src="./takip_talebi.js?v=13"></script>
-<script src="./app.js?v=13"></script>
-<script src="./ilam.js?v=13"></script>
-<script src="./ek_takipler.js?v=13"></script>
+<script src="./takip_talebi.js?v=14"></script>
+<script src="./app.js?v=14"></script>
+<script src="./ilam.js?v=14"></script>
+<script src="./ek_takipler.js?v=14"></script>
 </body>
 </html>

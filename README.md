@@ -1,3 +1,21 @@
+# ⚠️ MUTLAKA BENİ OKU — İlk Kurulum & Ücretsiz Gemini API Anahtarı Rehberi
+
+> **⚠️ MUTLAKA BENİ OKU!**
+>
+> **Gemini API anahtarı girilmeden İlam (Mahkeme Kararı), fotoğraf veya taranmış PDF belgelerinin okunması mümkün değildir!**
+>
+> Program elle veri girişiyle de XML üretebilir; ancak fotoğraf/PDF'den otomatik okuma ve yapay zekâ XML kontrolü için ücretsiz Gemini anahtarı şarttır.
+
+1. **Siteyi aç:** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresine tıkla (tamamen Google'ın kendi resmi ve ücretsiz sayfasıdır, kredi kartı istemez).
+2. **Gmail ile gir:** Normal Gmail (Google) hesabınla giriş yap.
+3. **Anahtar oluştur:** Ekrandaki mavi **"Create API key"** (API anahtarı oluştur) düğmesine bas.
+4. **Kopyala:** Ekranda **`AIza...`** diye başlayan uzun bir şifre çıkacak. Yanındaki **"Copy"** (Kopyala) düğmesine bas.
+5. **Programa yapıştır:** Bu programda sağ üstteki **⚙️ Ayarlar / Vekil / API** (mobilde **⚙️ Ayarlar**) düğmesine bas → **Gemini API Anahtarı** kutusuna yapıştır → **Kaydet** de.
+
+*Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.*
+
+---
+
 # UYAP-XML KOLAY İCRA TAKİP BAŞLANGICI
 
 **Her hakkı saklıdır. Av. Mehmet ÜNVER tarafından geliştirilmiştir.**

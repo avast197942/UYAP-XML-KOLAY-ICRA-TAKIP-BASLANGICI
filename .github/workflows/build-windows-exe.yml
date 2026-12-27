@@ -103,12 +103,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $exe = "dist\UYAP-XML-Kolay-Icra-Takip.exe"
+          $kurulumNotu = "## ⚠️ MUTLAKA BENİ OKU!`n`nGemini API anahtarı girilmeden İlam (Mahkeme Kararı), fotoğraf veya taranmış PDF belgelerinin okunması mümkün değildir.`nÜcretsiz Gemini API anahtarını 5 kolay adımda almak için kurulum rehberini okuyun: https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI#readme"
           $sha = "${{ github.sha }}"
           if ("${{ github.ref_type }}" -eq "tag") {
             $tag = "${{ github.ref_name }}"
             gh release view $tag 2>$null | Out-Null
             if ($LASTEXITCODE -eq 0) { gh release upload $tag $exe --clobber }
-            else { gh release create $tag $exe --target $sha --title "$tag - UYAP-XML Kolay Icra Takip" --notes "Kurulumsuz Windows .exe paketi." }
+            else { gh release create $tag $exe --target $sha --title "$tag - UYAP-XML Kolay Icra Takip" --notes ($kurulumNotu + "`n`nKurulumsuz Windows .exe paketi.") }
             exit $LASTEXITCODE
           }
           # Bu commit için zaten sürüm yayınlandıysa yalnızca dosyayı yenile
@@ -131,4 +132,4 @@ jobs:
           }
           if ($null -eq $best) { $tag = "v1.0.0" } else { $tag = "v$($best.Major).$($best.Minor + 1).0" }
           Write-Host "Yeni sürüm: $tag"
-          gh release create $tag $exe --target $sha --latest --title "$tag - UYAP-XML Kolay Icra Takip (Windows .exe)" --notes "Bu sürüm main dalına yapılan güncellemeden otomatik derlendi ve Windows üzerinde açılış/XML testi yapıldı. Her açılışta TCMB çek banka sorumluluk tutarı, faiz oranları ve EUR/USD kurları canlı kontrol edilir. En güncel .exe her zaman: https://github.com/${{ github.repository }}/releases/latest/download/UYAP-XML-Kolay-Icra-Takip.exe"
+          gh release create $tag $exe --target $sha --latest --title "$tag - UYAP-XML Kolay Icra Takip (Windows .exe)" --notes ($kurulumNotu + "`n`nBu sürüm main dalına yapılan güncellemeden otomatik derlendi ve Windows üzerinde açılış/XML testi yapıldı. Her açılışta TCMB çek banka sorumluluk tutarı, faiz oranları ve EUR/USD kurları canlı kontrol edilir. En güncel .exe her zaman: https://github.com/${{ github.repository }}/releases/latest/download/UYAP-XML-Kolay-Icra-Takip.exe")

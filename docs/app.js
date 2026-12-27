@@ -1403,6 +1403,7 @@
       const lim = parseSayi($("#ay_cek_limit").value);
       if (isFinite(lim) && lim > 0) { state.cekBankaLimiti = lim; localStorage.setItem(LS_CEK_LIMIT, String(lim)); }
       localStorage.setItem(LS_GEMINI, $("#ay_gemini").value.trim());
+      if(window.kurulumRehberGuncelle) window.kurulumRehberGuncelle();
       renderVekilRozet(); renderEvraklar(); guncelleCanliOzet(); modal.style.display = "none";
     });
     $("#xmlIndirBtn").addEventListener("click", function () { if (root.UYAP_EK && root.UYAP_EK.onizlemeAc) root.UYAP_EK.onizlemeAc(state.tur, false, function () { xmlSonucIsle(false); }); else xmlSonucIsle(false); });

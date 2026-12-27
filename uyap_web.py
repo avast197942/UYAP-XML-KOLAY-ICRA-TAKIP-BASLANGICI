@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -34,7 +35,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.13.0"
+APP_VERSION = "1.14.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -101,8 +102,12 @@ def guncelleme_uygula():
     if not url or not str(url).startswith("https://github.com/" + GITHUB_REPO + "/releases/download/"):
         return {"ok": False, "hata": "Yeni sürümün .exe dosyası bulunamadı.", "sayfa": b.get("sayfa")}
     mevcut = Path(sys.executable).resolve()
-    klasor = mevcut.parent
-    yeni = klasor / "UYAP-XML-Kolay-Icra-Takip.new.exe"
+    gecici = Path(tempfile.gettempdir())
+    pid = os.getpid()
+    yeni = gecici / f"UYAP-XML-update-{pid}.exe"
+    bat = gecici / f"UYAP-XML-update-{pid}.bat"
+    yerel = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "UYAP-XML-Kolay-Icra"
+    yedek = yerel / EXE_ADI
     try:
         with requests.get(url, stream=True, timeout=(6, 60), headers={"User-Agent": "UYAP-XML-Kolay-Icra-Takip"}) as r:
             r.raise_for_status()
@@ -122,21 +127,75 @@ def guncelleme_uygula():
         except Exception:
             pass
         return {"ok": False, "hata": f"İndirme başarısız: {e}"}
-    bat = klasor / "uyap_guncelle.bat"
-    bat.write_text(
-        "@echo off\r\n"
-        "ping -n 3 127.0.0.1 >nul\r\n"
-        f'move /y "{yeni}" "{mevcut}" >nul\r\n'
-        f'start "" "{mevcut}"\r\n'
-        'del "%~f0"\r\n',
-        encoding="mbcs" if os.name == "nt" else "utf-8",
-    )
-    import subprocess
-    flags = 0
-    if os.name == "nt":
-        flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-    subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(klasor), creationflags=flags, close_fds=True,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    satirlar = [
+        "@echo off",
+        "setlocal DisableDelayedExpansion",
+        "set /a UYAP_DENEME=0",
+        "set /a UYAP_BEKLE=0",
+        "ping -n 3 127.0.0.1 >nul",
+        ":bekle",
+        f'powershell -NoProfile -NonInteractive -Command "if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit 0 }} else {{ exit 1 }}" >nul 2>&1',
+        "if errorlevel 1 goto kopyala",
+        "set /a UYAP_BEKLE+=1",
+        "if %UYAP_BEKLE% GEQ 15 goto kopyala",
+        "ping -n 2 127.0.0.1 >nul",
+        "goto bekle",
+        ":kopyala",
+        "set /a UYAP_DENEME+=1",
+        'copy /y "%UYAP_TEMP_EXE%" "%UYAP_TARGET_EXE%" >nul 2>&1',
+        "if errorlevel 1 goto tekrar",
+        'fc /b "%UYAP_TEMP_EXE%" "%UYAP_TARGET_EXE%" >nul 2>&1',
+        "if errorlevel 1 goto tekrar",
+        'set "UYAP_BASLAT=%UYAP_TARGET_EXE%"',
+        "goto baslat",
+        ":tekrar",
+        "if %UYAP_DENEME% GEQ 5 goto yedek",
+        "ping -n 2 127.0.0.1 >nul",
+        "goto kopyala",
+        ":yedek",
+        'if not exist "%UYAP_FALLBACK_DIR%" mkdir "%UYAP_FALLBACK_DIR%" >nul 2>&1',
+        'copy /y "%UYAP_TEMP_EXE%" "%UYAP_FALLBACK_EXE%" >nul 2>&1',
+        "if errorlevel 1 goto basarisiz",
+        'fc /b "%UYAP_TEMP_EXE%" "%UYAP_FALLBACK_EXE%" >nul 2>&1',
+        "if errorlevel 1 goto basarisiz",
+        'set "UYAP_BASLAT=%UYAP_FALLBACK_EXE%"',
+        ":baslat",
+        "set PYINSTALLER_RESET_ENVIRONMENT=1",
+        'cd /d "%UYAP_UPDATE_DIR%"',
+        'start "" "%UYAP_BASLAT%"',
+        'del /q "%UYAP_TEMP_EXE%" >nul 2>&1',
+        "goto bitir",
+        ":basarisiz",
+        "set PYINSTALLER_RESET_ENVIRONMENT=1",
+        'start "" "%UYAP_TARGET_EXE%"',
+        ":bitir",
+        'del "%~f0"',
+    ]
+    try:
+        with open(bat, "w", encoding="ascii", newline="") as f:
+            f.write((chr(13) + chr(10)).join(satirlar) + chr(13) + chr(10))
+        import subprocess
+        flags = 0
+        if os.name == "nt":
+            flags = 0x00000008 | 0x00000200 | 0x08000000
+        ortam = os.environ.copy()
+        ortam.update({
+            "UYAP_TEMP_EXE": str(yeni),
+            "UYAP_TARGET_EXE": str(mevcut),
+            "UYAP_FALLBACK_DIR": str(yerel),
+            "UYAP_FALLBACK_EXE": str(yedek),
+            "UYAP_UPDATE_DIR": str(gecici),
+        })
+        subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(gecici), env=ortam, creationflags=flags, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        for dosya in (yeni, bat):
+            try:
+                dosya.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return {"ok": False, "hata": f"Güncelleme başlatılamadı: {e}", "sayfa": GITHUB_RELEASES_URL}
     threading.Timer(1.0, lambda: os._exit(0)).start()
     return {"ok": True, "mesaj": f"Yeni sürüm (v{b.get('son')}) indirildi; program yeniden başlatılıyor…", "son": b.get("son")}
 
@@ -1718,7 +1777,10 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/favicon.ico":
                 self.send_response(204); self.end_headers(); return
             if u.path in ("/", "/index.html"):
-                return self._gonder(200, SAYFA, "text/html; charset=utf-8")
+                sayfa = SAYFA
+                if _gemini_anahtari():
+                    sayfa = sayfa.replace("data-kurulum-rehber open>", "data-kurulum-rehber>")
+                return self._gonder(200, sayfa, "text/html; charset=utf-8")
             if u.path == "/api/durum":
                 from concurrent.futures import ThreadPoolExecutor
                 vekiller = [{"secim": k, "ad": f"Av. {v['ad'].capitalize()} {v['soyad']}"} for k, v in U.VEKILLER.items()]
@@ -2288,12 +2350,27 @@ button.ana:hover{background:var(--ana2)}
 
 @media (max-width:1100px){header{flex-wrap:wrap}.ustSekmeBar{grid-template-columns:repeat(4,1fr)}}
 </style>
+<style>
+.kurulumRehber{box-sizing:border-box;max-width:100%;margin:0 0 14px;padding:12px 14px;background:#eef6ff;border:1.5px solid #b9d3ee;border-left:5px solid #d9a441;border-radius:10px;color:#24364a;font-size:14px;line-height:1.5;text-align:left;overflow-wrap:anywhere}
+.kurulumRehber>summary{display:list-item;list-style:disclosure-closed inside;cursor:pointer;font-weight:700;color:#204c78;font-size:15px}
+.kurulumRehber[open]>summary{list-style-type:disclosure-open}
+.kurulumRehber .kurulumBaslik{font-size:17px;font-weight:800;margin:12px 0 8px;color:#704600}
+.kurulumRehber .kurulumUyari{background:#fff4d6;border:1px solid #e8cc8c;border-radius:7px;padding:9px 11px;color:#633f00}
+.kurulumRehber .kurulumUyari p{margin:0 0 5px}
+.kurulumRehber .kurulumUyari p:last-child{margin:0}
+.kurulumRehber ol{margin:10px 0;padding-left:24px;list-style:decimal}
+.kurulumRehber li{margin:5px 0;padding-left:3px}
+.kurulumRehber a{color:#1559a6;text-decoration:underline;font-weight:700}
+.kurulumRehber code{background:#fff;padding:1px 4px;border-radius:4px;color:#24364a}
+.kurulumRehber .kurulumSon{margin:8px 0 0}
+.kurulumRehberAyar{margin-top:10px;margin-bottom:0}
+</style>
 </head>
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.13.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.13.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.14.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.14.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2304,6 +2381,19 @@ button.ana:hover{background:var(--ana2)}
 <div class="gizlilikSerit" id="gizlilikSerit">🔒 <b>%100 Bilgisayarınızda Çalışır:</b> Müvekkil, TC/VKN, IBAN ve XML verileri hiçbir sunucuya gönderilmez; tamamen kendi cihazınızda işlenir.</div>
 <div id="guncellemeBanner" style="display:none;background:#fff4d1;border-bottom:1px solid #e0b040;padding:10px 22px;font-size:15px;color:#5a4300"></div>
 <main>
+<details id="kurulumRehber" class="kurulumRehber" data-kurulum-rehber open>
+<summary>📖 MUTLAKA BENİ OKU! İlk Kurulum ve Ücretsiz Gemini Anahtarı Nasıl Alınır?</summary>
+<div class="kurulumBaslik">⚠️ MUTLAKA BENİ OKU!</div>
+<div class="kurulumUyari"><p><strong>Gemini API anahtarı girilmeden İlam (Mahkeme Kararı), fotoğraf veya taranmış PDF belgelerinin okunması mümkün değildir!</strong></p><p>Program elle veri girişiyle de XML üretebilir; ancak fotoğraf/PDF'den otomatik okuma ve yapay zekâ XML kontrolü için ücretsiz Gemini anahtarı şarttır.</p></div>
+<ol>
+<li><strong>Siteyi aç:</strong> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> adresine tıkla (tamamen Google'ın kendi resmi ve ücretsiz sayfasıdır, kredi kartı istemez).</li>
+<li><strong>Gmail ile gir:</strong> Normal Gmail (Google) hesabınla giriş yap.</li>
+<li><strong>Anahtar oluştur:</strong> Ekrandaki mavi <strong>"Create API key"</strong> (API anahtarı oluştur) düğmesine bas.</li>
+<li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
+<li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
+</ol>
+<p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
+</details>
   <section class="sekmeKart" id="sekmeKart">
   <h2 class="sekmeKartBaslik">1. Takip Türünü Seçin</h2>
   <nav class="ustSekmeBar" id="evrakSekme" aria-label="Takip Türleri">
@@ -2937,6 +3027,19 @@ button.ana:hover{background:var(--ana2)}
         <button type="button" onclick="const e=$('#ayarGeminiKey');e.type=e.type==='password'?'text':'password'">👁 Göster</button>
         <label style="font-size:12.5px;cursor:pointer"><input type="checkbox" id="ayarGeminiTemizle" style="width:auto"> Anahtarı sil</label>
       </div>
+<details id="kurulumRehberAyar" class="kurulumRehber kurulumRehberAyar" data-kurulum-rehber open>
+<summary>📖 MUTLAKA BENİ OKU! İlk Kurulum ve Ücretsiz Gemini Anahtarı Nasıl Alınır?</summary>
+<div class="kurulumBaslik">⚠️ MUTLAKA BENİ OKU!</div>
+<div class="kurulumUyari"><p><strong>Gemini API anahtarı girilmeden İlam (Mahkeme Kararı), fotoğraf veya taranmış PDF belgelerinin okunması mümkün değildir!</strong></p><p>Program elle veri girişiyle de XML üretebilir; ancak fotoğraf/PDF'den otomatik okuma ve yapay zekâ XML kontrolü için ücretsiz Gemini anahtarı şarttır.</p></div>
+<ol>
+<li><strong>Siteyi aç:</strong> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> adresine tıkla (tamamen Google'ın kendi resmi ve ücretsiz sayfasıdır, kredi kartı istemez).</li>
+<li><strong>Gmail ile gir:</strong> Normal Gmail (Google) hesabınla giriş yap.</li>
+<li><strong>Anahtar oluştur:</strong> Ekrandaki mavi <strong>"Create API key"</strong> (API anahtarı oluştur) düğmesine bas.</li>
+<li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
+<li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
+</ol>
+<p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
+</details>
     </div>
 
     <div class="onizlemeBolum">
@@ -3025,9 +3128,9 @@ function guncellemeBannerGoster(g){
   if(!g || !g.yeni_var){ b.style.display="none"; return; }
   const v="v"+String(g.son||"").replace(/^v/i,"");
   if(g.frozen){
-    b.innerHTML='<b>Yeni sürüm hazır ('+esc(v)+')</b> — şu an kullandığınız sürüm v'+esc(g.mevcut)+'. <button class="ana" style="font-size:14px;padding:6px 14px;margin-left:10px" id="guncelleBtn" onclick="simdiGuncelle()">Şimdi Güncelle</button> <span id="guncelleDurum"></span>';
+    b.innerHTML='<b>Yeni sürüm hazır ('+esc(v)+')</b> — şu an kullandığınız sürüm v'+esc(g.mevcut)+'. <button class="ana" style="font-size:14px;padding:6px 14px;margin-left:10px" id="guncelleBtn" onclick="simdiGuncelle()">Şimdi Güncelle</button> <a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/latest/download/UYAP-XML-Kolay-Icra-Takip.exe" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-left:10px;padding:6px 12px;border:1px solid #c9a64b;border-radius:6px;background:#fff;color:#204c78;font-size:14px;font-weight:600;text-decoration:none">📥 Manuel İndir</a> <span id="guncelleDurum"></span>';
   }else{
-    b.innerHTML='<b>Yeni sürüm hazır ('+esc(v)+')</b> — şu an kullandığınız sürüm v'+esc(g.mevcut)+'. <a href="'+esc(g.sayfa||"https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/latest")+'" target="_blank" rel="noopener">Yeni sürümü indir</a>';
+    b.innerHTML='<b>Yeni sürüm hazır ('+esc(v)+')</b> — şu an kullandığınız sürüm v'+esc(g.mevcut)+'. <a href="'+esc(g.sayfa||"https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/latest")+'" target="_blank" rel="noopener">Yeni sürümü indir</a> <a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/latest/download/UYAP-XML-Kolay-Icra-Takip.exe" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-left:10px;padding:6px 12px;border:1px solid #c9a64b;border-radius:6px;background:#fff;color:#204c78;font-size:14px;font-weight:600;text-decoration:none">📥 Manuel İndir</a>';
   }
   b.style.display="block";
 }
@@ -3410,6 +3513,10 @@ async function yukle(f){
 }
 
 function geminiRozetGuncelle(aktif){
+  if(window.kurulumRehberSon !== !!aktif){
+    document.querySelectorAll("[data-kurulum-rehber]").forEach(function(d){ d.open = !aktif; });
+    window.kurulumRehberSon = !!aktif;
+  }
   const g = $("#geminiRozet");
   if(!g) return;
   g.style.display = "";
@@ -5632,6 +5739,16 @@ window.TT_ORTAM = "masaustu";
 
   root.TTOnizleme = { goster: goster, cozumle: cozumle, tekrarKontrol: function () { kontrol(); }, yazdir: yazdir, istem: istem, sonGemini: null, ortam: ORTAM };
 })(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>
+(function(){
+  var b=document.getElementById("birak"), k=document.getElementById("kurulumRehber");
+  if(b&&k){
+    var sync=function(){k.style.display=b.style.display==="none"?"none":"";};
+    new MutationObserver(sync).observe(b,{attributes:true,attributeFilter:["style"]});
+    sync();
+  }
+})();
 </script>
 </body>
 </html>
