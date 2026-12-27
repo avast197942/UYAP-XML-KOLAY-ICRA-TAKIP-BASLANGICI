@@ -679,6 +679,19 @@ def _borclu_vekil_element(dosya: ET.Element, vk: Dict[str, Any], idx: int) -> st
     return vid
 
 
+NET_HESAP_NOTU = "(netten hesaplanmıştır)"
+
+
+def net_hesap_notu_ekle(metin: Any, sinir: int = 300) -> str:
+    """Brütten nete çevrilen işçilik kalemine tek bir net hesap notu ekler."""
+    s = str(metin or "").strip()
+    desen = re.compile(r"\(?\s*netten\s+hesaplanmıştır\s*\)?", re.IGNORECASE)
+    s = desen.sub("", s)
+    s = re.sub(r"[ \t]{2,}", " ", s).strip()
+    s = s[:max(0, sinir - len(NET_HESAP_NOTU) - 1)].rstrip()
+    return (s + " " + NET_HESAP_NOTU).strip()
+
+
 def ilam_xml_uret(
     vekil: Any,
     alacakli: Any,
@@ -715,6 +728,8 @@ def ilam_xml_uret(
         talep_parcalar.append(f"(Tebligat K. m. 11 gereğince borçlu vekili Av. {bv_adlar} adına tebligat çıkarılması talep olunur.)")
     if hesap.get("hesap_modu") == "net":
         talep_parcalar.append("(İşçilik alacakları tahmini net tutar üzerinden hesaplanmıştır.)")
+        if any(float(k.get("esas_tutar") or 0) > 0 and k.get("brut_net_turu") for k in hesap.get("kalemler", [])):
+            talep_parcalar.append("Brüt hükmedilen işçilik alacakları " + NET_HESAP_NOTU + ".")
     else:
         talep_parcalar.append("(Brüt hükmedilen kalemlerde yasal kesintiler infaz/ödeme aşamasında dikkate alınacaktır.)")
     talep_metni = " ".join(p for p in talep_parcalar if p)
@@ -817,12 +832,15 @@ def ilam_xml_uret(
             _ack += f" — faiz başlangıcı {k.get('faiz_baslangic')}"
         elif str(k.get("faiz_turu") or "").lower() != "yok":
             _ack += " — faiz başlangıç tarihi eksik"
-        ak.set("alacakKalemKodAciklama", _ack[:300])
+        _netten = hesap.get("hesap_modu") == "net" and bool(k.get("brut_net_turu"))
+        ak.set("alacakKalemKodAciklama", net_hesap_notu_ekle(_ack) if _netten else _ack[:300])
         ak.set("alacakKalemTutar", f"{tutar:.2f}")
         ak.set("alacakKalemIlkTutar", f"{tutar:.2f}")
         ak.set("tutarTur", "PRBRMTL")
         ak.set("tutarAdi", "TL - Türk Lirası")
-        if k.get("aciklama"):
+        if _netten:
+            ak.set("aciklama", net_hesap_notu_ekle(k.get("aciklama") or k.get("ad") or uyap_ad))
+        elif k.get("aciklama"):
             ak.set("aciklama", str(k["aciklama"])[:300])
 
         ft = str(k.get("faiz_turu") or "yok").lower()
@@ -857,12 +875,12 @@ def ilam_xml_uret(
                 fk.set("alacakKalemKodTuru", "2")
                 fk.set("alacakKalemAdi", "Geçmiş Gün Faizi")
                 ack = DF.donem_aciklama(str(k.get("ad") or uyap_ad), d)
-                fk.set("alacakKalemKodAciklama", ack[:300])
+                fk.set("alacakKalemKodAciklama", net_hesap_notu_ekle(ack) if _netten else ack[:300])
                 fk.set("alacakKalemTutar", f"{float(d['faiz']):.2f}")
                 fk.set("alacakKalemIlkTutar", f"{float(d['faiz']):.2f}")
                 fk.set("tutarTur", "PRBRMTL")
                 fk.set("tutarAdi", "TL - Türk Lirası")
-                fk.set("aciklama", (ack + f", {ft}")[:300])
+                fk.set("aciklama", net_hesap_notu_ekle(ack + f", {ft}") if _netten else (ack + f", {ft}")[:300])
                 for tid in taraf_idleri:
                     r = ET.SubElement(fk, "ref")
                     r.set("id", tid)

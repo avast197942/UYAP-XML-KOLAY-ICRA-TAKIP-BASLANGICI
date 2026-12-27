@@ -217,6 +217,13 @@
     return null;
   }
 
+  function netHesapNotuEkle(metin, sinir) {
+    const not = "(netten hesaplanmıştır)";
+    let s = String(metin || "").replace(/\(?\s*netten\s+hesaplanmıştır\s*\)?/gi, "").replace(/[ \t]{2,}/g, " ").trim();
+    if (sinir) s = s.slice(0, Math.max(0, sinir - not.length - 1)).trim();
+    return (s + " " + not).trim();
+  }
+
   function brutNetHesapla(brut, tur) {
     const sgk = tur === "ucret" ? brut * 0.14 : 0;
     const iss = tur === "ucret" ? brut * 0.01 : 0;
@@ -301,7 +308,7 @@
       bAna += tutar; bFaiz += fb.faiz; nAna += netTutar; nFaiz += fn.faiz;
       const esas = (isNet && bn) ? netTutar : tutar;
       const isl = (isNet && bn) ? fn.faiz : fb.faiz;
-      return Object.assign({}, k, { brut_tutar: tutar, net_tutar: netTutar, esas_tutar: esas, islemis_faiz: isl, toplam: yuvarla(esas + isl), son_oran: fb.son_oran, dokum: ((isNet && bn) ? fn.dokum : fb.dokum) || [] });
+      return Object.assign({}, k, { netten_hesaplandi: !!(isNet && bn), brut_tutar: tutar, net_tutar: netTutar, esas_tutar: esas, islemis_faiz: isl, toplam: yuvarla(esas + isl), son_oran: fb.son_oran, dokum: ((isNet && bn) ? fn.dokum : fb.dokum) || [] });
     });
     return {
       takip_tarihi: tarihTr(takip),
@@ -813,7 +820,8 @@
     const bvList = (global.UYAP_TEBLIGAT && global.UYAP_TEBLIGAT.muhatabi("ilam") === "borclu") ? [] : st.borclu_vekilleri.filter(function (v) { return (v.ad_soyad || "").trim(); }).map(function (v) { return Object.assign({}, v); });
 
     const talep = mahkeme + " " + kararT + " tarihli " + esas[0] + "/" + esas[1] + " E., " + karar[0] + "/" + karar[1] + " K. sayılı ilamı gereğince toplam " + trSayi(h.secili_toplam) + " TL tahsili talebidir." +
-      (bvList.length ? " (Tebligat K. m.11 gereğince borçlu vekili Av. " + bvList.map(function (x) { return x.ad_soyad; }).join(", ") + " adına tebligat çıkarılması talep olunur.)" : "");
+      (bvList.length ? " (Tebligat K. m.11 gereğince borçlu vekili Av. " + bvList.map(function (x) { return x.ad_soyad; }).join(", ") + " adına tebligat çıkarılması talep olunur.)" : "") +
+      (h.kalemler.some(function (k) { return k.esas_tutar > 0 && k.netten_hesaplandi; }) ? " Brüt hükmedilen işçilik alacakları (netten hesaplanmıştır)." : "");
 
     const L = ['<?xml version="1.0" encoding="utf-8"?>', '<exchangeData>', '  <exchangeHeader versiyon="1.2"/>', '  <dosyalar>'];
     L.push('    <dosya id="dosya_1" dosyaTipi="Genel İcra Dairesi" dosyaTuru="0" takipTuru="0" takipYolu="1" takipSekli="0" mahiyetKodu="4045" BK84MaddeUygulansin="E" BSMV5Uygulansin="H" BSMV15Uygulansin="H" KKDFUygulansin="H" dosyaBelirleyicisi="' + xmlEsc((mahkeme + " " + esas[0] + "/" + esas[1]).trim() || borclular[0].ad) + '" alacaklininTalepEttigiHak="' + xmlEsc(talep) + '" aciklama48e9="Haciz">');
@@ -887,7 +895,8 @@
       let kod = String(k.tur_kodu || "7172"), info = ILAM_KODLARI[kod] || [k.ad || "Asıl Alacak", "1"];
       if (h.hesap_modu === "net" && kod === "8719") { kod = "9216"; info = ["Kıdem Tazminatı (Net)", "1"]; }
       else if (h.hesap_modu === "net" && kod === "6664") { kod = "9217"; info = ["İhbar Tazminatı (Net)", "1"]; }
-      L.push('        <alacakKalemi id="kalem_' + ks + '" alacakKalemKod="' + kod + '" alacakKalemKodTuru="' + info[1] + '" alacakKalemAdi="' + xmlEsc(info[0]) + '" alacakKalemKodAciklama="' + xmlEsc((k.ad || info[0]) + (k.faiz_turu !== "yok" ? (k.faiz_baslangic ? " — faiz başlangıcı " + k.faiz_baslangic : " — faiz başlangıç tarihi eksik") : "")) + '" alacakKalemTutar="' + k.esas_tutar.toFixed(2) + '" alacakKalemIlkTutar="' + k.esas_tutar.toFixed(2) + '" tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası">');
+      const anaAck = (k.ad || info[0]) + (k.faiz_turu !== "yok" ? (k.faiz_baslangic ? " — faiz başlangıcı " + k.faiz_baslangic : " — faiz başlangıç tarihi eksik") : "");
+      L.push('        <alacakKalemi id="kalem_' + ks + '" alacakKalemKod="' + kod + '" alacakKalemKodTuru="' + info[1] + '" alacakKalemAdi="' + xmlEsc(info[0]) + '" alacakKalemKodAciklama="' + xmlEsc(k.netten_hesaplandi ? netHesapNotuEkle(anaAck, 300) : anaAck) + '" alacakKalemTutar="' + k.esas_tutar.toFixed(2) + '" alacakKalemIlkTutar="' + k.esas_tutar.toFixed(2) + '" tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası"' + (k.netten_hesaplandi ? ' aciklama="' + xmlEsc(netHesapNotuEkle(k.aciklama || k.ad || info[0], 300)) + '"' : '') + '>');
       if (FAIZ_KODLARI[k.faiz_turu]) {
         fs++;
         const fi = FAIZ_KODLARI[k.faiz_turu];
@@ -902,7 +911,8 @@
         if (!dk.length) dk = [{ bas: k.faiz_baslangic || "", son: h.takip_tarihi, gun: 0, oran: Number(k.son_oran) || 0, faiz: k.islemis_faiz }];
         dk.forEach(function (d) {
           ks++;
-          const ack = D ? D.donemAciklama(k.ad || info[0], d) : ((k.ad || info[0]) + " İşlemiş Faizi (" + d.bas + " - " + d.son + " · %" + d.oran + " · " + d.gun + " gün)");
+          let ack = D ? D.donemAciklama(k.ad || info[0], d) : ((k.ad || info[0]) + " İşlemiş Faizi (" + d.bas + " - " + d.son + " · %" + d.oran + " · " + d.gun + " gün)");
+          if (k.netten_hesaplandi) ack = netHesapNotuEkle(ack, 300);
           L.push('        <alacakKalemi id="kalem_' + ks + '" alacakKalemKod="7182" alacakKalemKodTuru="2" alacakKalemAdi="Geçmiş Gün Faizi" alacakKalemKodAciklama="' + xmlEsc(ack) + '" alacakKalemTutar="' + Number(d.faiz).toFixed(2) + '" alacakKalemIlkTutar="' + Number(d.faiz).toFixed(2) + '" tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası" aciklama="' + xmlEsc(ack) + '">');
           tarafIds.forEach(function (tid) { L.push('          <ref id="' + tid + '" to="taraf"/>'); });
           L.push('        </alacakKalemi>');
@@ -993,7 +1003,7 @@
       const D = global.UYAP_DONEMSEL; const dk = k.dokum || [];
       const dokumTxt = (D && dk.length) ? dk.map(function (d) { return d.bas + " - " + d.son + " arası " + D.oranTr(d.oran) + " — işlemiş faiz: " + trSayi(d.faiz) + " TL (" + d.gun + " gün)"; }).join(" | ") : "";
       const isl_oran = k.son_oran ? " · Takip tarihinden itibaren işleyecek faiz: " + (D ? D.isleyecekMetni(k.son_oran) : "değişen oranlarda") : "";
-      return { ad: k.ad, anapara: trSayi(k.esas_tutar) + " TL", faiz: donem + (ftAd[k.faiz_turu] || k.faiz_turu) + " · " + (bas || "—") + " → " + (h.takip_tarihi || "—") + (dokumTxt ? " · Dönemsel döküm: " + dokumTxt : "") + isl_oran, islemis: isl, toplam: trSayi(k.toplam) + " TL" };
+      return { ad: k.netten_hesaplandi ? netHesapNotuEkle(k.ad || "Kalem") : k.ad, anapara: trSayi(k.esas_tutar) + " TL", faiz: donem + (ftAd[k.faiz_turu] || k.faiz_turu) + " · " + (bas || "—") + " → " + (h.takip_tarihi || "—") + (dokumTxt ? " · Dönemsel döküm: " + dokumTxt : "") + isl_oran, islemis: isl, toplam: trSayi(k.toplam) + " TL" };
     });
     return { taraf: st.taraf, rows: rows, sari: sari, borclu_vekilleri: st.borclu_vekilleri || [], islah_tarihi: ($("#m_ilam_islah_tarih") || {}).value || "",
       toplam: "Genel Toplam: Anapara " + trSayi(h.secili_anapara) + " TL + İşlemiş Faiz " + trSayi(h.secili_faiz) + " TL = " + trSayi(h.secili_toplam) + " TL" };
