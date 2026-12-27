@@ -997,6 +997,19 @@
     });
   }
 
+  const BOS_DOSYA_MESAJ_MOBIL = "Seçilen dosya 0 bayt (boş). Dosya indirme yarıda kesilmiş veya bozuk olabilir; PDF'yi yeniden indirip deneyin.";
+  async function dosyalariBellegeAlMobil(fileList) {
+    const out = [];
+    for (const f of Array.from(fileList || [])) {
+      if (!f) continue;
+      let buf;
+      try { buf = await f.arrayBuffer(); } catch (e) { buf = new ArrayBuffer(0); }
+      out.push(new File([buf], f.name || "belge", { type: f.type || "", lastModified: f.lastModified || Date.now() }));
+    }
+    const bos = out.filter(function (f) { return !f.size; });
+    if (bos.length) alert(BOS_DOSYA_MESAJ_MOBIL + (bos[0].name ? "\n(" + bos[0].name + ")" : ""));
+    return out.filter(function (f) { return f.size > 0; });
+  }
   function kuyrugaEkle(kuyruk, fileList, redrawFn) {
     if (!fileList || !fileList.length) return;
     for (let i = 0; i < fileList.length; i++) {
@@ -1330,8 +1343,8 @@
     ["#belgeKamera", "#belgeFoto", "#belgePdf"].forEach(function (sel) {
       const inp = $(sel);
       if (inp) inp.addEventListener("change", function (e) {
-        if (e.target.files && e.target.files.length) kuyrugaEkle(belgeKuyruk, e.target.files, belgeKuyrukCiz);
-        e.target.value = "";
+        const el = e.target;
+        dosyalariBellegeAlMobil(el.files).then(function (k) { el.value = ""; if (k.length) kuyrugaEkle(belgeKuyruk, k, belgeKuyrukCiz); });
       });
     });
     if ($("#belgeKuyrukTemizle")) $("#belgeKuyrukTemizle").addEventListener("click", function () { kuyrukTemizle(belgeKuyruk, belgeKuyrukCiz); });
@@ -1345,8 +1358,8 @@
     ["#vekKamera", "#vekFoto", "#vekPdf"].forEach(function (sel) {
       const inp = $(sel);
       if (inp) inp.addEventListener("change", function (e) {
-        if (e.target.files && e.target.files.length) kuyrugaEkle(vekKuyruk, e.target.files, vekKuyrukCiz);
-        e.target.value = "";
+        const el = e.target;
+        dosyalariBellegeAlMobil(el.files).then(function (k) { el.value = ""; if (k.length) kuyrugaEkle(vekKuyruk, k, vekKuyrukCiz); });
       });
     });
     if ($("#vekKuyrukTemizle")) $("#vekKuyrukTemizle").addEventListener("click", function () { kuyrukTemizle(vekKuyruk, vekKuyrukCiz); });

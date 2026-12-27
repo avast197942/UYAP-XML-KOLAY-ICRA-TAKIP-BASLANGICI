@@ -34,7 +34,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.9.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1565,7 +1565,7 @@ def _coklu_dosyalari_birlestir(dosyalar: list) -> tuple:
         ad0 = str(d0.get("ad") or "belge.pdf")
         veri0 = base64.b64decode(str(d0.get("b64") or ""))
         if not veri0:
-            raise ValueError("Dosya boş.")
+            raise ValueError("Seçilen dosya 0 bayt (boş). Dosya indirme yarıda kesilmiş veya bozuk olabilir; PDF'yi yeniden indirip deneyin.")
         return veri0, ad0
     birlesik = fitz.open()
     adlar = []
@@ -1611,7 +1611,7 @@ def _istekten_belge_al(handler, varsayilan_ad: str) -> tuple:
     ct = (handler.headers.get("Content-Type") or "").lower()
     raw = handler._govde()
     if not raw:
-        raise ValueError("Dosya boş")
+        raise ValueError("Seçilen dosya 0 bayt (boş). Dosya indirme yarıda kesilmiş veya bozuk olabilir; PDF'yi yeniden indirip deneyin.")
     if "application/json" in ct:
         payload = json.loads(raw.decode("utf-8") or "{}")
         dosyalar = payload.get("dosyalar") or []
@@ -2263,8 +2263,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.8.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.8.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.9.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.9.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2379,7 +2379,7 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="ilamAlani" style="display:none">
         <h3>⚖️ 2. İlam (Mahkeme Kararı) Bilgileri &amp; Kalem Hesabı
           <span class="bosluk"></span>
-          <input type="file" id="ilamDosya" accept=".pdf,image/*" style="display:none" onchange="ilamDosyaYukle(this.files[0]);this.value=''">
+          <input type="file" id="ilamDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) ilamDosyaYukle(ok);})(this)">
           <button type="button" class="ana" style="font-size:14px;padding:8px 14px" onclick="$('#ilamDosya').click()">📄 Karar PDF / Fotoğraf Yükle (Gemini)</button>
         </h3>
         <div class="kucuk" id="ilamOkumaDurum" style="margin-bottom:8px">Mahkeme kararını (PDF/fotoğraf) yükleyin; hüküm kalemleri, faiz türleri, tarihler, karşı taraf vekilleri ve kesinleşme şartı otomatik okunur. İsterseniz elle de girebilirsiniz.</div>
@@ -2474,7 +2474,7 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="kiraAlani" style="display:none">
         <h3>🏠 2. Kira &amp; Tahliye (Örnek 7 / 13 / 14)
           <span class="bosluk"></span>
-          <input type="file" id="kiraDosya" accept=".pdf,image/*" style="display:none" onchange="kiraDosyaYukle(this.files[0]);this.value=''">
+          <input type="file" id="kiraDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) kiraDosyaYukle(ok);})(this)">
           <button type="button" class="ana" style="font-size:13px;padding:7px 12px" onclick="$('#kiraDosya').click()">📄 Sözleşme / Taahhüt Yükle (Gemini + Qwen)</button>
         </h3>
         <div class="kucuk" id="kiraOkumaDurum" style="margin-bottom:8px">Kira sözleşmesi veya yazılı tahliye taahhüdünü yükleyin; sistem otomatik algılar, okunamayan alanları ASLA tahmin etmez ve size sorar.</div>
@@ -2552,7 +2552,7 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="nafakaAlani" style="display:none">
         <h3>👨‍👩‍👧 2. Nafaka &amp; Çocuk Teslimi (ADM)
           <span class="bosluk"></span>
-          <input type="file" id="nafakaDosya" accept=".pdf,image/*" style="display:none" onchange="nafakaDosyaYukle(this.files[0]);this.value=''">
+          <input type="file" id="nafakaDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) nafakaDosyaYukle(ok);})(this)">
           <button type="button" class="ana" style="font-size:13px;padding:7px 12px" onclick="$('#nafakaDosya').click()">📄 Karar / Ara Karar Yükle (Gemini + Qwen)</button>
         </h3>
         <div class="kucuk" id="nafakaOkumaDurum" style="margin-bottom:8px">Mahkeme ilamı veya ara kararı yükleyin; sistem takip yolunu önerir, tereddütte ASLA yorum yapmaz ve size sorar.</div>
@@ -2637,7 +2637,7 @@ button.ana:hover{background:var(--ana2)}
       <div class="kart" id="genelAlani" style="display:none">
         <h3>📄 2. Genel Haciz — İlamsız Takip (Örnek 7 · Kod 1407)
           <span class="bosluk"></span>
-          <input type="file" id="genelDosya" accept=".pdf,image/*" style="display:none" onchange="genelDosyaYukle(this.files[0]);this.value=''">
+          <input type="file" id="genelDosya" accept=".pdf,image/*" style="display:none" onchange="(async(el)=>{const k=await dosyalariBellegeAlMasa(el.files); el.value=''; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) genelDosyaYukle(ok);})(this)">
           <button type="button" class="ana" style="font-size:13px;padding:7px 12px" onclick="$('#genelDosya').click()">📄 Sözleşme / Fatura / Dekont Yükle (Gemini + Qwen)</button>
         </h3>
         <div class="kucuk" id="genelOkumaDurum" style="margin-bottom:8px">Sözleşme, fatura, makbuz, banka dekontu veya cari hesap özeti yükleyin; Gemini + Qwen en uygun takip yolunu önerir, okunamayanları size sorar.</div>
@@ -2973,6 +2973,44 @@ const birak=$("#birak"), dosya=$("#dosya");
 const anaKuyruk=[], ustVekKuyruk=[];
 let sonVekaletnameMuvekkil=null, aktifKameraHedef="ana", kameraStream=null;
 
+
+// ---------- v1.9.0: dosyayı input sıfırlanmadan ÖNCE belleğe kopyala + 0 bayt kontrolü ----------
+const BOS_DOSYA_MESAJ = "Seçilen dosya 0 bayt (boş). Dosya indirme yarıda kesilmiş veya bozuk olabilir; PDF'yi yeniden indirip deneyin.";
+async function dosyalariBellegeAlMasa(fileList){
+  const out = [];
+  for(const f of Array.from(fileList || [])){
+    if(!f) continue;
+    let buf;
+    try { buf = await f.arrayBuffer(); } catch(e) { buf = new ArrayBuffer(0); }
+    out.push(new File([buf], f.name || "belge", {type: f.type || "", lastModified: f.lastModified || Date.now()}));
+  }
+  return out;
+}
+function bosDosyalariAyiklaMasa(files){
+  const bos = files.filter(f => !f || !f.size);
+  if(bos.length) alert(BOS_DOSYA_MESAJ + (bos.length && bos[0] && bos[0].name ? "\n(" + bos[0].name + ")" : ""));
+  return files.filter(f => f && f.size);
+}
+function calismaAcikMiMasa(){ const cal = $("#calisma"); return !!(cal && getComputedStyle(cal).display !== "none"); }
+async function calismaBelgeYukleMasa(files){
+  files = bosDosyalariAyiklaMasa(files);
+  if(!files.length) return;
+  const tur = (typeof durum !== "undefined" && durum.aktifSekme) || aktifUstSekmeBul();
+  if(tur === "ilam") return ilamDosyaYukle(files);
+  if(tur === "kira") return kiraDosyaYukle(files);
+  if(tur === "nafaka") return nafakaDosyaYukle(files);
+  if(tur === "genel") return genelDosyaYukle(files);
+  return dosyalariYukle(files);
+}
+async function masaGirdiSecildi(hedef, input){
+  const fs = Array.from(input.files || []);
+  let kopya = [];
+  try { kopya = await dosyalariBellegeAlMasa(fs); } finally { input.value = ""; }
+  if(!kopya.length) return;
+  if(hedef === "ana" && calismaAcikMiMasa()){ await calismaBelgeYukleMasa(kopya); return; }
+  kopya = bosDosyalariAyiklaMasa(kopya);
+  if(kopya.length) kuyrugaEkleMasa(hedef, kopya);
+}
 function dosyaBoyutMasa(b){ if(!b||b<1024) return (b||0)+" B"; if(b<1048576) return (b/1024).toFixed(0)+" KB"; return (b/1048576).toFixed(1)+" MB"; }
 function pdfMiMasa(f){ return !!(f && (f.type==="application/pdf" || /\.pdf$/i.test(f.name||""))); }
 function dosyaBase64Masa(f){
@@ -2980,7 +3018,12 @@ function dosyaBase64Masa(f){
 }
 async function dosyalarJsonGovde(files){
   const out=[];
-  for(const f of files){ out.push({ad: f.name || "belge.png", b64: await dosyaBase64Masa(f)}); }
+  for(const f of files){
+    const b64 = await dosyaBase64Masa(f);
+    if(!b64) throw new Error(BOS_DOSYA_MESAJ);
+    out.push({ad: f.name || "belge.png", b64: b64});
+  }
+  if(!out.length) throw new Error("En az bir dosya ekleyin.");
   return JSON.stringify({dosyalar: out});
 }
 
@@ -3142,16 +3185,17 @@ async function ustVekaletnameOku(){
   }
 }
 
-dosya.onchange=()=>{ if(dosya.files.length) kuyrugaEkleMasa("ana", dosya.files); dosya.value=""; };
-if($("#dosyaFoto")) $("#dosyaFoto").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("ana", e.target.files); e.target.value=""; };
-if($("#dosyaPdf")) $("#dosyaPdf").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("ana", e.target.files); e.target.value=""; };
-if($("#ustVekFoto")) $("#ustVekFoto").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("vekalet", e.target.files); e.target.value=""; };
-if($("#ustVekPdf")) $("#ustVekPdf").onchange=e=>{ if(e.target.files.length) kuyrugaEkleMasa("vekalet", e.target.files); e.target.value=""; };
+dosya.onchange=()=>masaGirdiSecildi("ana", dosya);
+if($("#dosyaFoto")) $("#dosyaFoto").onchange=e=>masaGirdiSecildi("ana", e.target);
+if($("#dosyaPdf")) $("#dosyaPdf").onchange=e=>masaGirdiSecildi("ana", e.target);
+if($("#ustVekFoto")) $("#ustVekFoto").onchange=e=>masaGirdiSecildi("vekalet", e.target);
+if($("#ustVekPdf")) $("#ustVekPdf").onchange=e=>masaGirdiSecildi("vekalet", e.target);
 ["dragenter","dragover"].forEach(e=>{ document.addEventListener(e, ev=>{ev.preventDefault(); birak.classList.add("uzerinde");}); });
 document.addEventListener("dragleave", ev=>{ev.preventDefault(); birak.classList.remove("uzerinde");});
-document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const fs=Array.from(ev.dataTransfer.files||[]); if(fs.length){ const cal=$("#calisma"); if(!cal || getComputedStyle(cal).display==="none") kuyrugaEkleMasa("ana", fs); else dosyalariYukle(fs); } });
+document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const fs=Array.from(ev.dataTransfer.files||[]); if(fs.length){ const cal=$("#calisma"); if(!cal || getComputedStyle(cal).display==="none") kuyrugaEkleMasa("ana", fs); else dosyalariBellegeAlMasa(fs).then(k=>calismaBelgeYukleMasa(k)); } });
 
 async function yukle(f){
+  if(!f || !f.size){ alert(BOS_DOSYA_MESAJ); return; }
   $("#yukleniyor").style.display="flex";
   try{
     const r = await fetch("/api/oku",{method:"POST", headers:{"X-Dosya-Adi":encodeURIComponent(f.name),"Content-Type":"application/octet-stream"}, body:f});
@@ -3975,7 +4019,7 @@ function toplamOzetGuncelle(){
   });
 }
 function pdfBonoSec(){ $("#ekDosya").click(); }
-document.addEventListener("change", ev=>{ if(ev.target.id==="ekDosya"){ const fs=Array.from(ev.target.files||[]); ev.target.value=""; if(fs.length) ekDosyalariOku(fs); } });
+document.addEventListener("change", ev=>{ if(ev.target.id==="ekDosya"){ const el=ev.target; dosyalariBellegeAlMasa(el.files).then(k=>{ el.value=""; const ok=bosDosyalariAyiklaMasa(k); if(ok.length) ekDosyalariOku(ok); }); } });
 async function dosyalariYukle(fs){
   await yukle(fs[0]);
   if(fs.length>1) await ekDosyalariOku(fs.slice(1));
