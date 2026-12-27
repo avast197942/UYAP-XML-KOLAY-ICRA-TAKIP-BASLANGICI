@@ -1048,7 +1048,7 @@ def _gemini_json_oku(metin: str, gorseller: List[Tuple[str, bytes]], gemini_key:
     parts: List[Dict[str, Any]] = [{"text": prompt}]
     if metin and len(metin.strip()) > 30:
         parts.append({"text": "BELGE METNİ:\n" + metin[:24000]})
-    for mime, veri in gorseller[:4]:
+    for mime, veri in gorseller[:25]:
         parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(veri).decode("ascii")}})
 
     modeller = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]

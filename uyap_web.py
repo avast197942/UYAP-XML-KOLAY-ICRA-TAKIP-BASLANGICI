@@ -150,7 +150,7 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("UYAP_PORT") or os.environ.get("UYAP_WEB_PORT") or "8765")
 CIKTI = BASE / "cikti"
 MAX_BOYUT = 30 * 1024 * 1024
-MAX_SAYFA = 12
+MAX_SAYFA = 25
 GEMINI_MODELLER = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]
 
 (BASE / "logs").mkdir(exist_ok=True)
@@ -1876,6 +1876,10 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "secim": anahtar, "vekiller": vekiller})
             if u.path == "/api/guncelle":
                 return self._gonder(200, guncelleme_uygula())
+            if u.path == "/api/onizleme":
+                veri, ad = _istekten_belge_al(self, "belge.pdf")
+                h = BelgeOkuyucu.sayfalari_hazirla(veri, ad)
+                return self._gonder(200, {"ok": True, "onizleme": h["onizleme"], "toplam_sayfa": h["toplam_sayfa"]})
             if u.path == "/api/oku":
                 veri, ad = _istekten_belge_al(self, "belge.pdf")
                 return self._gonder(200, BelgeOkuyucu.oku(veri, ad))
@@ -2062,6 +2066,7 @@ main{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
 #calisma{display:none;grid-template-columns:minmax(340px,44%) 1fr;gap:18px;margin-top:18px}
 #sol{position:sticky;top:70px;align-self:start;background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;padding:10px}
 #sol .arac{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+#sol.birakUzerinde{outline:3px dashed #1f6fb2;outline-offset:3px;background:#eaf2fb}
 #onizlemeKutu{overflow:auto;max-height:calc(100vh - 140px);background:#eee;border-radius:8px;text-align:center}
 #onizlemeKutu img{width:100%;display:block}
 .kart{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;padding:14px 16px;margin-bottom:14px}
@@ -2317,7 +2322,7 @@ button.ana:hover{background:var(--ana2)}
   <div id="birak">
     <div class="birakIkon" aria-hidden="true">📄</div>
     <h2>Çoklu Fotoğraf &amp; PDF Ekleyin veya Sürükleyin</h2>
-    <div class="birakAlt">Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura · Birden fazla fotoğraf ve PDF birlikte eklenebilir</div>
+    <div class="birakAlt">Bono, Çek, İlam, Kira Sözleşmesi, Nafaka Kararı veya Fatura · Birden fazla fotoğraf ve PDF birlikte eklenebilir · 25 sayfaya kadar fotoğraf veya PDF'yi toplu sürükleyip bırakabilirsiniz</div>
     <div class="yukleAksiyonSatir" onclick="event.stopPropagation()">
       <button type="button" class="yukleAksiyonBtn" onclick="kameraAc('ana')">📷 Kamera ile Çek</button>
       <button type="button" class="yukleAksiyonBtn" onclick="document.getElementById('dosyaFoto').click()">🖼️ Fotoğraf Ekle</button>
@@ -2345,6 +2350,8 @@ button.ana:hover{background:var(--ana2)}
     <input type="file" id="dosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
     <input type="file" id="dosyaFoto" accept="image/*" multiple style="display:none">
     <input type="file" id="dosyaPdf" accept="application/pdf,.pdf" multiple style="display:none">
+    <input type="file" id="sayfaEkleDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
+    <input type="file" id="baskaBelgeDosya" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple style="display:none">
   </div>
 
   <div id="calisma">
@@ -2353,7 +2360,8 @@ button.ana:hover{background:var(--ana2)}
         <button onclick="sayfaDegis(-1)">‹</button><span id="sayfaBilgi">Sayfa 1/1</span><button onclick="sayfaDegis(1)">›</button>
         <span class="bosluk"></span>
         <button onclick="yakinlas(-0.25)">−</button><span id="zoomBilgi">100%</span><button onclick="yakinlas(0.25)">+</button>
-        <button onclick="document.getElementById('dosya').click()">Başka belge</button>
+        <button type="button" id="sayfaEkleBtn" title="Açık belgeye sayfa ekler ve tüm sayfaları birlikte yeniden okur" onclick="document.getElementById('sayfaEkleDosya').click()">➕ Sayfa Ekle</button>
+        <button type="button" id="baskaBelgeBtn" title="Yeni belge seçer (açık belgenin yerine geçer)" onclick="document.getElementById('baskaBelgeDosya').click()">🔄 Başka belge / Yeni Belge</button>
       </div>
       <div id="onizlemeKutu"><img id="onizleme" alt="Belge önizleme"><div id="onizlemeYok" class="kucuk" style="padding:30px">Önizleme yok (belgesiz giriş)</div></div>
     </div>
@@ -3007,9 +3015,62 @@ async function masaGirdiSecildi(hedef, input){
   let kopya = [];
   try { kopya = await dosyalariBellegeAlMasa(fs); } finally { input.value = ""; }
   if(!kopya.length) return;
-  if(hedef === "ana" && calismaAcikMiMasa()){ await calismaBelgeYukleMasa(kopya); return; }
+  if(hedef === "ana" && calismaAcikMiMasa()){ kopya = bosDosyalariAyiklaMasa(kopya); if(kopya.length) await calismaDosyalariUygulaMasa(kopya, false); return; }
   kopya = bosDosyalariAyiklaMasa(kopya);
   if(kopya.length) kuyrugaEkleMasa(hedef, kopya);
+}
+
+// ---------- v1.9.0: çalışma ekranında ➕ Sayfa Ekle / 🔄 Başka belge + toplu sürükle-bırak (25 sayfaya kadar) ----------
+const MAX_SAYFA_JS = 25;
+const MAX_DOSYA_TOPLU = 25;
+let calismaBelgeDosyalari = [];
+function topluSinirlaMasa(files){
+  if(files.length > MAX_DOSYA_TOPLU){ alert("Tek seferde en fazla " + MAX_DOSYA_TOPLU + " dosya/sayfa eklenebilir. İlk " + MAX_DOSYA_TOPLU + " dosya alındı."); return files.slice(0, MAX_DOSYA_TOPLU); }
+  return files;
+}
+async function calismaOnizlemeYenileMasa(){
+  if(!calismaBelgeDosyalari.length) return;
+  try{
+    const r = await fetch("/api/onizleme", {method:"POST", headers:{"Content-Type":"application/json"}, body: await dosyalarJsonGovde(calismaBelgeDosyalari)});
+    const j = await r.json();
+    if(j && j.ok && Array.isArray(j.onizleme) && j.onizleme.length){ durum.onizleme = j.onizleme; durum.sayfa = 0; durum.zoom = durum.zoom || 1; onizlemeGoster(); }
+  }catch(e){}
+}
+async function bonoTopluOkuMasa(files){
+  $("#yukleniyor").style.display="flex";
+  try{
+    const r = await fetch("/api/oku", {method:"POST", headers:{"Content-Type":"application/json"}, body: await dosyalarJsonGovde(files)});
+    const j = await r.json();
+    if(!r.ok || !j.ok) throw new Error(j.hata || "Okuma başarısız");
+    formuDoldur(j);
+  }catch(e){ alert("Belge okunamadı: " + e.message); }
+  finally{ $("#yukleniyor").style.display="none"; }
+}
+async function calismaBelgeleriOkuMasa(){
+  const tur = (typeof durum !== "undefined" && durum.aktifSekme) || aktifUstSekmeBul();
+  const files = calismaBelgeDosyalari.slice();
+  if(!files.length) return;
+  if(tur === "ilam") await ilamDosyaYukle(files);
+  else if(tur === "kira") await kiraDosyaYukle(files);
+  else if(tur === "nafaka") await nafakaDosyaYukle(files);
+  else if(tur === "genel") await genelDosyaYukle(files);
+  else await bonoTopluOkuMasa(files);
+  if(sonVekaletnameMuvekkil) vekaletnameyiFormBossaUygula(sonVekaletnameMuvekkil, true);
+  if(["ilam","kira","nafaka","genel"].includes(tur) || !durum.onizleme || !durum.onizleme.length) await calismaOnizlemeYenileMasa();
+}
+async function calismaDosyaSecildiMasa(input, ekle){
+  const fs = Array.from(input.files || []);
+  let kopya = [];
+  try { kopya = await dosyalariBellegeAlMasa(fs); } finally { input.value = ""; }
+  kopya = bosDosyalariAyiklaMasa(kopya);
+  if(!kopya.length) return;
+  await calismaDosyalariUygulaMasa(kopya, ekle);
+}
+async function calismaDosyalariUygulaMasa(kopya, ekle){
+  kopya = topluSinirlaMasa(kopya);
+  if(ekle && calismaBelgeDosyalari.length) calismaBelgeDosyalari = topluSinirlaMasa(calismaBelgeDosyalari.concat(kopya));
+  else calismaBelgeDosyalari = kopya;
+  await calismaBelgeleriOkuMasa();
 }
 function dosyaBoyutMasa(b){ if(!b||b<1024) return (b||0)+" B"; if(b<1048576) return (b/1024).toFixed(0)+" KB"; return (b/1048576).toFixed(1)+" MB"; }
 function pdfMiMasa(f){ return !!(f && (f.type==="application/pdf" || /\.pdf$/i.test(f.name||""))); }
@@ -3058,6 +3119,7 @@ function kuyrugaEkleMasa(hedef, fileList){
   const k = hedef==="vekalet" ? ustVekKuyruk : anaKuyruk;
   for(const f of Array.from(fileList||[])){
     if(!f) continue;
+    if(k.length >= MAX_DOSYA_TOPLU){ alert("Listeye en fazla " + MAX_DOSYA_TOPLU + " dosya/sayfa eklenebilir."); break; }
     const pdf=pdfMiMasa(f);
     let url="";
     if(!pdf){ try{url=URL.createObjectURL(f);}catch(e){} }
@@ -3123,6 +3185,7 @@ function aktifUstSekmeBul(){
 async function anaKuyruguOku(){
   if(!anaKuyruk.length) return;
   const files = anaKuyruk.map(o=>o.file);
+  calismaBelgeDosyalari = files.slice();
   const tur = aktifUstSekmeBul();
   if(tur==="ilam"){ belgesizBasla("ilam"); await ilamDosyaYukle(files); }
   else if(tur==="kira"){ belgesizBasla("kira"); await kiraDosyaYukle(files); }
@@ -3192,7 +3255,11 @@ if($("#ustVekFoto")) $("#ustVekFoto").onchange=e=>masaGirdiSecildi("vekalet", e.
 if($("#ustVekPdf")) $("#ustVekPdf").onchange=e=>masaGirdiSecildi("vekalet", e.target);
 ["dragenter","dragover"].forEach(e=>{ document.addEventListener(e, ev=>{ev.preventDefault(); birak.classList.add("uzerinde");}); });
 document.addEventListener("dragleave", ev=>{ev.preventDefault(); birak.classList.remove("uzerinde");});
-document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const fs=Array.from(ev.dataTransfer.files||[]); if(fs.length){ const cal=$("#calisma"); if(!cal || getComputedStyle(cal).display==="none") kuyrugaEkleMasa("ana", fs); else dosyalariBellegeAlMasa(fs).then(k=>calismaBelgeYukleMasa(k)); } });
+document.addEventListener("drop", ev=>{ ev.preventDefault(); birak.classList.remove("uzerinde"); const sol=$("#sol"); if(sol) sol.classList.remove("birakUzerinde"); const fs=Array.from((ev.dataTransfer && ev.dataTransfer.files) || []); if(!fs.length) return; dosyalariBellegeAlMasa(fs).then(async k=>{ k = bosDosyalariAyiklaMasa(k); if(!k.length) return; if(!calismaAcikMiMasa()){ kuyrugaEkleMasa("ana", topluSinirlaMasa(k)); } else { const solUstu = !!(sol && ev.target && sol.contains(ev.target)); await calismaDosyalariUygulaMasa(k, solUstu); } }).catch(e=>alert("Belge okunamadı: " + e.message)); });
+["dragenter","dragover"].forEach(e=>document.addEventListener(e, ev=>{ const sol=$("#sol"); if(sol && calismaAcikMiMasa() && ev.target && sol.contains(ev.target)) sol.classList.add("birakUzerinde"); }));
+document.addEventListener("dragleave", ev=>{ const sol=$("#sol"); if(sol && (!ev.relatedTarget || !sol.contains(ev.relatedTarget))) sol.classList.remove("birakUzerinde"); });
+if($("#sayfaEkleDosya")) $("#sayfaEkleDosya").onchange = e => calismaDosyaSecildiMasa(e.target, true);
+if($("#baskaBelgeDosya")) $("#baskaBelgeDosya").onchange = e => calismaDosyaSecildiMasa(e.target, false);
 
 async function yukle(f){
   if(!f || !f.size){ alert(BOS_DOSYA_MESAJ); return; }
@@ -3457,7 +3524,7 @@ function formuDoldur(j){
   $("#sonuc").style.display="none";
   durum.onizleme = j.onizleme||[]; durum.sayfa=0; durum.zoom=1; durum.faizElle=false; durum.komisyonElle=false; durum.kurElle=false;
   onizlemeGoster();
-  if(j.toplam_sayfa>2) alert("Belge "+j.toplam_sayfa+" sayfa; ilk 2 sayfa okundu.");
+  if(j.toplam_sayfa>2) alert("Belge "+j.toplam_sayfa+" sayfa; ilk "+MAX_SAYFA_JS+" sayfa okundu.");
   const s=j.senet||{};
   if(s.tur && s.tur.deger==="cek" && s.ibraz_tarihi && s.ibraz_tarihi.deger && (!s.vade || !s.vade.deger)){ s.vade = s.ibraz_tarihi; }
   [["tur","Evrak türü"],["tutar","Tutar"],["para","Para birimi"],["vade","Vade / İbraz tarihi"],["tanzim","Tanzim / Düzenleme tarihi"],["tanzim_yeri","Tanzim / Düzenleme yeri"],

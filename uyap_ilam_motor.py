@@ -992,10 +992,10 @@ def pdf_metin_cikar(veri: bytes, dosya_adi: str = "") -> Tuple[str, List[Tuple[s
             except ImportError:
                 import fitz
             doc = fitz.open(stream=veri, filetype="pdf")
-            sayfalar = [doc[i].get_text("text") for i in range(min(len(doc), 15))]
+            sayfalar = [doc[i].get_text("text") for i in range(min(len(doc), 25))]
             metin = "\n".join(sayfalar).strip()
             if len(metin) < 120:
-                for i in range(min(len(doc), 8)):
+                for i in range(min(len(doc), 25)):
                     pix = doc[i].get_pixmap(dpi=150)
                     gorseller.append(("image/png", pix.tobytes("png")))
             doc.close()

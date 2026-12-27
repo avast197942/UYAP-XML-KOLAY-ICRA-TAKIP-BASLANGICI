@@ -1015,6 +1015,7 @@
     for (let i = 0; i < fileList.length; i++) {
       const f = fileList[i];
       if (!f) continue;
+      if (kuyruk.length >= 25) { alert("Listeye en fazla 25 dosya/sayfa eklenebilir."); break; }
       const pdf = pdfDosyaMi(f);
       let url = "";
       if (!pdf) { try { url = URL.createObjectURL(f); } catch (e) {} }
@@ -1348,6 +1349,25 @@
       });
     });
     if ($("#belgeKuyrukTemizle")) $("#belgeKuyrukTemizle").addEventListener("click", function () { kuyrukTemizle(belgeKuyruk, belgeKuyrukCiz); });
+    function belgeKuyrugunuOkuMobil() {
+      if (!belgeKuyruk.length) { alert("Önce sayfa/belge ekleyin."); return; }
+      const files = belgeKuyruk.map(function (o) { return o.file; });
+      if (state.tur === "ilam" && root.UYAP_ILAM) { root.UYAP_ILAM.belgeOku(files); }
+      else if ((state.tur === "kira" || state.tur === "nafaka" || state.tur === "genel") && root.UYAP_EK) { root.UYAP_EK.belgeOku(state.tur, files); }
+      else { geminiBelgeOku(files); }
+    }
+    if ($("#belgeSayfaEkleBtn")) $("#belgeSayfaEkleBtn").addEventListener("click", function () { const i = $("#belgePdf"); if (i) i.click(); });
+    if ($("#belgeYenidenOkuBtn")) $("#belgeYenidenOkuBtn").addEventListener("click", belgeKuyrugunuOkuMobil);
+    const kutu = $("#belgeYukleKutu");
+    if (kutu) {
+      ["dragenter", "dragover"].forEach(function (t) { kutu.addEventListener(t, function (ev) { ev.preventDefault(); kutu.classList.add("uzerinde"); }); });
+      kutu.addEventListener("dragleave", function () { kutu.classList.remove("uzerinde"); });
+      kutu.addEventListener("drop", function (ev) {
+        ev.preventDefault(); kutu.classList.remove("uzerinde");
+        const fs = Array.from((ev.dataTransfer && ev.dataTransfer.files) || []);
+        if (fs.length) dosyalariBellegeAlMobil(fs).then(function (k) { if (k.length) kuyrugaEkle(belgeKuyruk, k, belgeKuyrukCiz); });
+      });
+    }
     if ($("#belgeKuyrukOkuBtn")) $("#belgeKuyrukOkuBtn").addEventListener("click", function () {
       if (!belgeKuyruk.length) return;
       const files = belgeKuyruk.map(function (o) { return o.file; });
