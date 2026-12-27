@@ -125,12 +125,15 @@
   function bentler(v) {
     var al = v.alacaklilar.map(function (b, i) { return tarafSatir(b, v.alacaklilar.length > 1 ? i : null, "Alacaklı"); }).join("");
     al += v.vekiller.map(function (w) { return "<div><b>Vekili:</b> Av. " + esc(w.ad || "—") + (w.tc ? " · T.C.: " + esc(w.tc) : "") + (w.buro ? " · " + esc(w.buro) : "") + "<br><span class=\"ttAdres\">Adres: " + esc(w.adres || "—") + "</span></div>"; }).join("");
-    var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, "Borçlu"); }).join("");
-    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili:</b> Av. " + esc(w.ad || "—") + "</div>"; }).join("");
+    var boEtiket = (v.kodlar && v.kodlar.mahiyetKodu === "4045") ? "Borçlu (Davalı)" : "Borçlu";
+    var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, boEtiket); }).join("");
+    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> Av. " + esc(w.ad || "—") + (w.adres ? "<br><span class=\"ttAdres\">Adres: " + esc(w.adres) + "</span>" : "") + "</div>"; }).join("");
     bo += v.digerTaraflar.map(function (b) { return tarafSatir(b, null, b.rol || "Diğer Taraf"); }).join("");
     var kal = v.kalemler.length ? "<table class=\"ttKalem\"><thead><tr><th>Alacak Kalemi</th><th>Kod</th><th>Tutar</th><th>Faiz / Başlangıç</th></tr></thead><tbody>"
       + v.kalemler.map(function (k) { return "<tr><td>" + esc(k.ad) + (k.aciklama && k.aciklama !== k.ad ? " <small>(" + esc(k.aciklama) + ")</small>" : "") + "</td><td>" + esc(k.kod) + "</td><td class=\"ttSag\">" + tl(k.tutar) + " " + esc((k.para || "TL").split(" ")[0]) + "</td><td>" + esc([k.faizTip, k.faizOran ? "%" + k.faizOran : "", k.faizBaslangic].filter(Boolean).join(" · ") || "—") + "</td></tr>"; }).join("")
-      + "</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr></tfoot></table>"
+      + "</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı (Anapara + İşlemiş Faiz)</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr>"
+      + (function () { var fz = v.kalemler.filter(function (k) { return k.kod === "7182"; }).reduce(function (s, k) { return s + k.tutar; }, 0); return "<tr><td colspan=\"2\">Anapara: " + tl(v.toplam - fz) + " TL · İşlemiş Faiz: " + tl(fz) + " TL</td><td class=\"ttSag\"><b>Genel Toplam: " + tl(v.toplam) + " TL</b></td><td></td></tr>"; })()
+      + "</tfoot></table>"
       : "<div>Para alacağı kalemi bulunmamaktadır" + (v.ornek === "14" ? " (yalnızca tahliye talebi)." : ".") + "</div>";
     var ibanlar = v.alacaklilar.map(function (b) { return b.iban; }).filter(Boolean);
     var kod = "takipTuru=" + v.kodlar.takipTuru + ", takipYolu=" + v.kodlar.takipYolu + ", takipSekli=" + v.kodlar.takipSekli + (v.kodlar.mahiyetKodu ? ", mahiyetKodu=" + v.kodlar.mahiyetKodu : "");

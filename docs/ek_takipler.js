@@ -686,6 +686,26 @@
     });
   }
 
+
+  // Mobil PWA v15: İlam önizlemesinde Borçlu (Davalı), Borçlu Vekili ve gerçek TL işlemiş faiz
+  function mobIlamTaraflar(t) {
+    const il = global.UYAP_ILAM && global.UYAP_ILAM.onizlemeVerisi ? global.UYAP_ILAM.onizlemeVerisi() : null;
+    const etk = il && il.taraf === "davali" ? "Borçlu (Davacı)" : "Borçlu (Davalı)";
+    let h = (t.borclular || []).map(function (b, i) { return "<b>" + etk + (t.borclular.length > 1 ? " " + (i + 1) : "") + ":</b> " + esc(b.ad || "—") + " (" + esc(b.kimlik || "TC/VKN yok") + (b.mersis && b.mersis !== b.kimlik ? " · MERSİS: " + esc(b.mersis) : "") + ") — " + esc(b.adres || "Adres yok"); }).join("<br>") || "<b>" + etk + ":</b> —";
+    const bv = il ? (il.borclu_vekilleri || []).filter(function (v) { return (v.ad_soyad || "").trim(); }) : [];
+    h += bv.length ? '<br><span style="color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> ' + bv.map(function (v) { return esc(v.ad_soyad) + ((v.adres || v.uets) ? " — " + esc(v.adres || ("UETS: " + v.uets)) : ""); }).join(", ") + "</span>" : '<br><span class="kucuk">Borçlu vekili tespit edilmedi (tebligat borçlu asile çıkar).</span>';
+    return h;
+  }
+  function mobIlamKalemler() {
+    const il = global.UYAP_ILAM && global.UYAP_ILAM.onizlemeVerisi ? global.UYAP_ILAM.onizlemeVerisi() : null;
+    if (!il) return "";
+    let h = '<div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr><th style="text-align:left">Kalem</th><th>Anapara</th><th style="text-align:left">Faiz</th><th>İşlemiş Faiz</th><th>Toplam</th></tr></thead><tbody>'
+      + il.rows.map(function (r) { return '<tr><td>' + esc(r.ad) + '</td><td style="text-align:right">' + esc(r.anapara) + '</td><td>' + esc(r.faiz) + '</td><td style="text-align:right">' + esc(r.islemis) + '</td><td style="text-align:right">' + esc(r.toplam) + "</td></tr>"; }).join("")
+      + "</tbody></table></div><div style=\"margin:6px 0;font-size:13px\"><b>" + esc(il.toplam) + "</b></div>";
+    h += (il.sari || []).map(function (m) { return '<div class="uyari-kutu" style="background:#fff4d1;border:1px solid #e0b040;color:#7a5200">⚠️ ' + esc(m) + "</div>"; }).join("");
+    return h;
+  }
+
   function onizlemeAc(tur, paylas, onConfirm) {
     const modal = $("#mobOnizlemeModal");
     if (!modal) return onConfirm();
@@ -704,7 +724,8 @@
     }
     $("#mobOnizlemeIcerik").innerHTML = ''
       + '<div class="uyari-kutu bilgi"><strong>Takip Türü:</strong> ' + esc(baslik) + '</div>'
-      + '<div style="font-size:13px;margin:8px 0"><b>Alacaklı:</b> ' + esc(t.alacakli.ad || "—") + '<br><b>Borçlu(lar):</b> ' + (t.borclular.map(function (b) { return esc(b.ad || "—"); }).join(", ") || "—") + '<br><b>Vekil:</b> ' + esc(t.vekil.adsoyad || "—") + '</div>'
+      + '<div style="font-size:13px;margin:8px 0"><b>Alacaklı:</b> ' + esc(t.alacakli.ad || "—") + '<br>' + (tur === "ilam" ? mobIlamTaraflar(t) : '<b>Borçlu(lar):</b> ' + (t.borclular.map(function (b) { return esc(b.ad || "—"); }).join(", ") || "—")) + '<br><b>Vekil:</b> ' + esc(t.vekil.adsoyad || "—") + '</div>'
+      + (tur === "ilam" ? mobIlamKalemler() : '')
       + (kirmizi.length ? kirmizi.map(function (m) { return '<div class="uyari-kutu kirmizi">🚨 ' + esc(m) + '</div>'; }).join("") : '<div class="uyari-kutu ok">✅ Kırmızı hukuki uyarı yok. Bilgileri kontrol ettiyseniz XML indirebilirsiniz.</div>');
     $("#mobOnizlemeKirmiziWrap").style.display = kirmizi.length ? "block" : "none";
     $("#mobOnizlemeKirmiziChk").checked = false;

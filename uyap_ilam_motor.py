@@ -784,7 +784,12 @@ def ilam_xml_uret(
         ak.set("alacakKalemKod", kod)
         ak.set("alacakKalemKodTuru", kod_turu)
         ak.set("alacakKalemAdi", uyap_ad)
-        ak.set("alacakKalemKodAciklama", str(k.get("ad") or uyap_ad))
+        _ack = str(k.get("ad") or uyap_ad)
+        if k.get("faiz_baslangic") and str(k.get("faiz_turu") or "yok").lower() != "yok":
+            _ack += f" — faiz başlangıcı {k.get('faiz_baslangic')}"
+        elif str(k.get("faiz_turu") or "").lower() != "yok":
+            _ack += " — faiz başlangıç tarihi eksik"
+        ak.set("alacakKalemKodAciklama", _ack[:300])
         ak.set("alacakKalemTutar", f"{tutar:.2f}")
         ak.set("alacakKalemIlkTutar", f"{tutar:.2f}")
         ak.set("tutarTur", "PRBRMTL")
@@ -852,6 +857,15 @@ KURALLAR:
    7172=Asıl Alacak, 8719=Kıdem Tazminatı, 6664=İhbar Tazminatı, 8723=Fazla Mesai, 9220=UBGT Ücreti, 8721=Yıllık İzin Ücreti, 9984=İşçi Ücret Alacağı, 12800=Maddi Tazminat, 12032=Manevi Tazminat, 7188=Mahkeme Vekalet Ücreti, 8709=Yargı Giderleri, 8732=Harç.
 6. Tarihler GG/AA/YYYY biçiminde, tutarlar noktalı ondalık sayı (örn: 22709.00) olsun.
 
+7. DAVA / TEMERRÜT TARİHİ ile ISLAH TARİHİ FAİZ AYRIMI (ÇOK ÖNEMLİ — TÜM İLAMLARDA):
+   - Gerekçe, dilekçe özeti ve hüküm metninin tamamında "ıslah" / "bedel artırım" tarihini ara ve "islah_tarihi" alanına GG/AA/YYYY olarak yaz (yoksa boş bırak; ASLA tahmin etme).
+   - Bir alacak kaleminde iki farklı faiz başlangıcı varsa (örn: "22.053,00 TL Fazla Mesai Ücreti alacağının 100,00 TL'sine dava tarihinden (15/01/2023), kalan 21.953,00 TL'sine ıslah tarihinden (12/05/2025) itibaren en yüksek banka mevduat faizi" veya "temerrüt/ihtar tarihinden X TL, ıslah tarihinden Y TL" veya "kısmi dava + bedel artırım/ıslah"), bu kalemi ASLA tek satırda ve boş tarihle birleştirme; DAİMA iki ayrı "kalemler" kaydına böl:
+     * {"ad": "Fazla Mesai Ücreti (Dava Tarihinden)", "tutar": <dava tarihinden işleyen kısım>, "faiz_baslangic": "<dava/temerrüt tarihi>", "faiz_donem_notu": "Dava tarihinden (...) itibaren"}
+     * {"ad": "Fazla Mesai Ücreti (Islah Tarihinden)", "tutar": <ıslah tarihinden işleyen kısım>, "faiz_baslangic": "<ıslah tarihi>", "faiz_donem_notu": "Islah tarihinden (...) itibaren"}
+   - Hükümde bir kısım için "ıslah tarihinden itibaren" yazıyorsa ıslah tarihini kararın tüm sayfalarında ara. Gerçekten yazmıyorsa yine iki satıra böl, ıslah satırında "faiz_baslangic": "" bırak ve "okunamayan_alanlar" listesine "Islah tarihi kararda geçmiyor — lütfen elle girin" ekle.
+   - İki kısmın tutarları toplamı hükümdeki kalem tutarına eşit olmalıdır.
+8. TARAF VE VEKİL BİLGİSİ (BAŞLIK KISMI): Kararın ilk sayfasındaki "DAVACI :", "DAVALI :", "VEKİLİ :" satırlarını eksiksiz oku. Şirket/kurum davalıda tip="kurum" yaz; 16 haneli MERSİS numarasını "mersis" alanına, 10 haneli vergi numarasını veya 11 haneli TC'yi "kimlik" alanına, köşeli parantez içindeki UETS adresini ([12345-12345-12345]) "uets" alanına yaz. Vekiller için de ad_soyad, baro_sicil, adres ve "uets" alanını yaz. Davacı ve davalı birden fazlaysa "davacilar"/"davalilar" dizisi de kullanılabilir; ancak "davaci" ve "davali" nesnelerini asla boş bırakma.
+
 DÖNDÜRÜLECEK JSON ŞEMASI:
 {
   "mahkeme": "MAHKEME ADI (BÜYÜK HARF)",
@@ -859,6 +873,7 @@ DÖNDÜRÜLECEK JSON ŞEMASI:
   "karar_no": "YYYY/NNN",
   "karar_tarihi": "GG/AA/YYYY",
   "dava_tarihi": "GG/AA/YYYY",
+  "islah_tarihi": "GG/AA/YYYY (varsa ıslah / bedel artırım tarihi, yoksa boş)",
   "dava_turu": "Kısa dava türü (örn: İşçilik Alacağı, Menfi Tespitten Dönüşen İstirdat)",
   "kesinlesme_serhi_var": false,
   "kesinlesme_tarihi": "",
@@ -866,8 +881,8 @@ DÖNDÜRÜLECEK JSON ŞEMASI:
   "kesinlesme_nedeni": "",
   "davaci": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "adres": "", "il": "", "ilce": ""},
   "davaci_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "adres": ""}],
-  "davali": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "adres": "", "il": "", "ilce": ""},
-  "davali_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "adres": ""}],
+  "davali": {"tip": "kisi|kurum", "ad": "", "kimlik": "", "mersis": "", "uets": "", "adres": "", "il": "", "ilce": ""},
+  "davali_vekilleri": [{"ad_soyad": "AV. AD SOYAD", "baro_sicil": "", "uets": "", "adres": ""}],
   "kalemler": [
     {
       "taraf": "davaci|davali|hazine",
@@ -877,11 +892,178 @@ DÖNDÜRÜLECEK JSON ŞEMASI:
       "brut_mu": true,
       "faiz_turu": "mevduat|yasal|ticari_avans|yok",
       "faiz_baslangic": "GG/AA/YYYY",
+      "faiz_donem_notu": "Dava tarihinden / Islah tarihinden / Karar tarihinden itibaren",
       "aciklama": "Hükümdeki kısa açıklama"
     }
   ],
+  "okunamayan_alanlar": [],
   "ozet_notlar": "Varsa önemli uyarılar (kısmen kabul/red, ödeme tarihi eksikliği vb.)"
 }"""
+
+
+
+# ===== v1.15.0: Dava/Temerrüt vs Islah faizi ayrımı + taraf/vekil tamamlama =====
+_TR_TARIH_RX = r"(\d{1,2}[./]\d{1,2}[./]\d{4})"
+_TUTAR_RX = r"(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?|\d+\.\d{1,2})"
+_ISLAH_RX = r"(?:ıslah|islah|isilah|bedel\s+art[ıi]r[ıi]m\w*)"
+_DAVA_RX = r"(?:dava|temerr[üu]t|ihtar|fesih|k[ıi]smi\s+dava)\s+tarih"
+
+
+def _tr_tutar(s: str) -> float:
+    s = str(s or "").strip()
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", s):
+        s = s.replace(".", "")
+    try:
+        return float(s)
+    except ValueError:
+        return 0.0
+
+
+def _islah_tarihi_bul(metin: str) -> str:
+    if not metin:
+        return ""
+    kaliplar = [
+        _ISLAH_RX + r"[^\d\n]{0,60}?" + _TR_TARIH_RX,
+        _TR_TARIH_RX + r"\s*tarih(?:li|inde)\s+(?:\w+\s+){0,3}?" + _ISLAH_RX,
+    ]
+    for kp in kaliplar:
+        for m in re.finditer(kp, metin, re.I):
+            t = tarih_tr(tarih_coz(m.group(1).replace(".", "/")))
+            if t:
+                return t
+    return ""
+
+
+def _taraf_metinden(metin: str, etiketler: str) -> Dict[str, str]:
+    """Karar başlığındaki 'DAVALI : UNVAN - 16 haneli MERSİS [UETS] UETS' satırını ve altındaki VEKİLİ satırını okur."""
+    out: Dict[str, str] = {}
+    if not metin:
+        return out
+    # PDF satır kaydırmasıyla bölünen UETS parçalarını birleştir
+    metin = re.sub(r"\[([\d\-]{6,16})\s*\n\s*([\d\-]{1,10})\]", lambda mm: "[" + mm.group(1) + mm.group(2) + "]", metin)
+    m = re.search(r"^\s*(?:" + etiketler + r")\s*[:\-]\s*(.+)$", metin, re.I | re.M)
+    if not m:
+        return out
+    satir = m.group(1).strip()
+    uets = ""
+    mu = re.search(r"\[(\d{5}-\d{5}-\d{5})\]", satir)
+    if mu:
+        uets = mu.group(1)
+    kimlik = ""
+    for mk in re.finditer(r"\b(\d{16}|\d{11}|\d{10})\b", re.sub(r"\[\d{5}-\d{5}-\d{5}\]", " ", satir)):
+        kimlik = mk.group(1)
+        break
+    ad = re.split(r"\s+[-–]\s+|\s+\[", satir)[0]
+    ad = re.sub(r"\s+\d{10,16}\b.*$", "", ad).strip(" -–,")
+    if ad:
+        out.update({"ad": ad, "kimlik": kimlik, "uets": uets})
+    kalan = metin[m.end():]
+    son = re.search(r"^\s*(?:DAVACI(?:LAR)?|DAVALI(?:LAR)?|KARŞI\s+DAVACI|MÜDAHİL|DAVA\s+TARİHİ|KARAR\s+TARİHİ)\s*[:\-]", kalan, re.I | re.M)
+    bolge = kalan[: son.start()] if son else kalan[:600]
+    mv = re.search(r"^\s*VEK[İI]L(?:İ|LERİ)?\s*[:\-]\s*(.+)$", bolge, re.I | re.M)
+    if mv:
+        vs = mv.group(1).strip()
+        vu = re.search(r"\[(\d{5}-\d{5}-\d{5})\]", vs)
+        vad = re.split(r"\s+[-–]\s+|\s+\[", vs)[0].strip(" -–,")
+        vad = re.sub(r"^Av\.?\s*", "", vad, flags=re.I).strip()
+        if vad:
+            out["vekil_ad"] = vad
+            out["vekil_uets"] = vu.group(1) if vu else ""
+    return out
+
+
+def _taraf_ham_sec(ham: Dict[str, Any], tekil: str, cogul: str) -> Any:
+    v = ham.get(tekil)
+    if isinstance(v, list):
+        v = next((x for x in v if x), None)
+    if isinstance(v, str) and v.strip():
+        v = {"ad": v}
+    if not (isinstance(v, dict) and str(v.get("ad") or v.get("unvan") or v.get("ad_soyad") or "").strip()):
+        c = ham.get(cogul)
+        if isinstance(c, dict):
+            c = [c]
+        if isinstance(c, list):
+            v = next((x if isinstance(x, dict) else {"ad": str(x)} for x in c if x), v)
+    if isinstance(v, dict):
+        v = dict(v)
+        if not str(v.get("ad") or "").strip():
+            v["ad"] = v.get("unvan") or v.get("ad_soyad") or v.get("isim") or ""
+        if not str(v.get("kimlik") or "").strip():
+            v["kimlik"] = v.get("mersis") or v.get("mersis_no") or v.get("vkn") or v.get("vergi_no") or v.get("tc") or ""
+    return v
+
+
+def _vekil_ham_sec(ham: Dict[str, Any], anahtar: str, tekil: str) -> List[Any]:
+    v = ham.get(anahtar)
+    if isinstance(v, dict):
+        v = [v]
+    if isinstance(v, str) and v.strip():
+        v = [v]
+    if not v and isinstance(ham.get(tekil), (dict, str)):
+        v = [ham.get(tekil)]
+    return v if isinstance(v, list) else []
+
+
+def ilam_dava_islah_bol(kalemler: List[Dict[str, Any]], dava_tarihi: str, islah_tarihi: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Tek kalemde 'X TL'sine dava tarihinden, kalan Y TL'sine ıslah tarihinden' varsa iki ayrı kaleme böler."""
+    uyarilar: List[str] = []
+    out: List[Dict[str, Any]] = []
+    for k in kalemler:
+        metin = " ".join(str(k.get(x) or "") for x in ("ad", "aciklama", "faiz_donem_notu", "faiz_aciklama"))
+        ad = str(k.get("ad") or "")
+        zaten_bolunmus = bool(re.search(r"\((?:Dava|Islah|Temerrüt) Tarihinden\)", ad, re.I))
+        var_islah = re.search(_ISLAH_RX + r"\s+tarih", metin, re.I)
+        var_dava = re.search(_DAVA_RX, metin, re.I)
+        if zaten_bolunmus or not (var_islah and var_dava):
+            if var_islah and not zaten_bolunmus and not str(k.get("faiz_baslangic") or "").strip() and islah_tarihi:
+                k = dict(k, faiz_baslangic=islah_tarihi)
+            out.append(k)
+            continue
+        toplam = float(k.get("tutar") or 0)
+        parcalar = []
+        for mm in re.finditer(r"(" + _DAVA_RX + r"|" + _ISLAH_RX + r"\s+tarih)", metin, re.I):
+            once = metin[: mm.start()]
+            tt = list(re.finditer(_TUTAR_RX + r"\s*TL", once, re.I))
+            tur = "islah" if re.search(_ISLAH_RX, mm.group(1), re.I) else "dava"
+            sonra = metin[mm.end(): mm.end() + 40]
+            mt = re.search(_TR_TARIH_RX, sonra)
+            tarih = tarih_tr(tarih_coz(mt.group(1).replace(".", "/"))) if mt else ""
+            tutar = _tr_tutar(tt[-1].group(1)) if tt else 0.0
+            parcalar.append({"tur": tur, "tutar": tutar, "tarih": tarih})
+        dava_p = next((p for p in parcalar if p["tur"] == "dava"), None)
+        isl_p = next((p for p in parcalar if p["tur"] == "islah"), None)
+        if not dava_p or not isl_p:
+            out.append(k)
+            continue
+        if abs(dava_p["tutar"] - toplam) < 0.01 and abs(isl_p["tutar"] - toplam) > 0.01:
+            dava_p["tutar"] = 0.0
+        if abs(isl_p["tutar"] - toplam) < 0.01 and abs(dava_p["tutar"] - toplam) > 0.01:
+            isl_p["tutar"] = 0.0
+        if (dava_p["tutar"] <= 0 or isl_p["tutar"] <= 0) and not k.get("_metin_tamamlama"):
+            if dava_p["tutar"] <= 0 and isl_p["tutar"] > 0:
+                dava_p["tutar"] = _yuvarla(toplam - isl_p["tutar"])
+            if isl_p["tutar"] <= 0 and dava_p["tutar"] > 0:
+                isl_p["tutar"] = _yuvarla(toplam - dava_p["tutar"])
+        if dava_p["tutar"] <= 0 or isl_p["tutar"] <= 0 or abs(dava_p["tutar"] + isl_p["tutar"] - toplam) > 0.05:
+            uyarilar.append(f"{ad}: hükümde dava ve ıslah tarihinden ayrı faiz var ancak kısım tutarları ayrıştırılamadı — lütfen '✂️ Dava/Islah Böl' ile elle bölün")
+            out.append(k)
+            continue
+        temel = re.sub(r"\s*\((?:Dava|Islah|Temerrüt) Tarihinden\)\s*", "", ad, flags=re.I).strip() or "Alacak"
+        d_tarih = dava_p["tarih"] or (dava_tarihi if re.search(r"dava\s+tarih", metin, re.I) else "") or str(k.get("faiz_baslangic") or "")
+        i_tarih = isl_p["tarih"] or islah_tarihi
+        d_etiket = "Temerrüt" if (re.search(r"temerr", metin, re.I) and not re.search(r"dava\s+tarih", metin, re.I)) else "Dava"
+        a = dict(k, ad=f"{temel} ({d_etiket} Tarihinden)", tutar=_yuvarla(dava_p["tutar"]), faiz_baslangic=d_tarih,
+                 faiz_donem_notu=f"{d_etiket} tarihinden" + (f" ({d_tarih})" if d_tarih else "") + " itibaren")
+        b = dict(k, ad=f"{temel} (Islah Tarihinden)", tutar=_yuvarla(isl_p["tutar"]), faiz_baslangic=i_tarih,
+                 faiz_donem_notu="Islah tarihinden" + (f" ({i_tarih})" if i_tarih else "") + " itibaren")
+        if not i_tarih:
+            uyarilar.append("Islah tarihi kararda geçmiyor — lütfen elle girin")
+        if not d_tarih:
+            uyarilar.append(f"{a['ad']}: Faiz başlangıç tarihi kararda geçmiyor — lütfen elle girin")
+        out.extend([a, b])
+    return out, uyarilar
 
 
 def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
@@ -892,7 +1074,7 @@ def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
         if isinstance(x, str):
             ad = re.sub(r"^Av\.?\s*", "", x.strip(), flags=re.I).strip()
             if ad:
-                out.append({"ad_soyad": ad, "baro_sicil": "", "adres": ""})
+                out.append({"ad_soyad": ad, "baro_sicil": "", "adres": "", "uets": ""})
         elif isinstance(x, dict):
             ad = re.sub(r"^Av\.?\s*", "", str(x.get("ad_soyad") or x.get("ad") or "").strip(), flags=re.I).strip()
             if ad:
@@ -900,6 +1082,7 @@ def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
                     "ad_soyad": ad,
                     "baro_sicil": str(x.get("baro_sicil") or x.get("baro_no") or "").strip(),
                     "adres": str(x.get("adres") or "").strip(),
+                    "uets": str(x.get("uets") or x.get("uets_adresi") or "").strip(),
                 })
     return out
 
@@ -914,16 +1097,28 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
     kes_serh = bool(ham.get("kesinlesme_serhi_var"))
     kes_tarih = tarih_tr(tarih_coz(ham.get("kesinlesme_tarihi"))) or ""
     ozet_notlar = str(ham.get("ozet_notlar") or "").strip()
+    islah_tarihi = tarih_tr(tarih_coz(ham.get("islah_tarihi"))) or ""
+    okunamayan = [str(x).strip() for x in (ham.get("okunamayan_alanlar") or []) if str(x).strip()] if isinstance(ham.get("okunamayan_alanlar"), list) else []
 
     def _taraf_norm(t: Any) -> Dict[str, str]:
         t = t if isinstance(t, dict) else {}
         tip = str(t.get("tip") or "").lower()
         ad = str(t.get("ad") or "").strip()
         kimlik = re.sub(r"\D", "", str(t.get("kimlik") or ""))
+        mersis = re.sub(r"\D", "", str(t.get("mersis") or t.get("mersis_no") or ""))
+        if len(kimlik) == 16 and not mersis:
+            mersis = kimlik
+        if len(mersis) == 16 and not kimlik:
+            kimlik = mersis
+        if tip in ("sirket", "şirket", "tuzel", "tüzel", "kurulus"):
+            tip = "kurum"
+        if len(mersis) == 16:
+            tip = "kurum"
         if tip not in ("kisi", "kurum"):
             tip = "kurum" if (len(kimlik) == 10 or any(w in ad.upper() for w in ("LTD", "A.Ş", "AŞ", "KOOP", "BELEDİYE", "ŞTİ", "SAN.", "TİC."))) else "kisi"
         return {
-            "tip": tip, "ad": ad, "kimlik": kimlik,
+            "tip": tip, "ad": ad, "kimlik": kimlik, "mersis": mersis,
+            "uets": str(t.get("uets") or t.get("uets_adresi") or "").strip(),
             "adres": str(t.get("adres") or "").strip(),
             "il": str(t.get("il") or "").strip(),
             "ilce": str(t.get("ilce") or "").strip(),
@@ -961,7 +1156,15 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
             "taraf": taraf, "tur_kodu": kod, "ad": ad, "tutar": tutar,
             "brut_mu": bool(k.get("brut_mu")), "faiz_turu": ft,
             "faiz_baslangic": fb, "aciklama": str(k.get("aciklama") or "").strip(),
+            "faiz_donem_notu": str(k.get("faiz_donem_notu") or "").strip(),
         })
+
+    if not islah_tarihi:
+        islah_tarihi = _islah_tarihi_bul(" ".join([ozet_notlar] + [x["ad"] + " " + x["aciklama"] + " " + x.get("faiz_donem_notu", "") for x in kalemler]))
+    kalemler, bol_uyari = ilam_dava_islah_bol(kalemler, dava_tarihi, islah_tarihi)
+    for u in bol_uyari:
+        if u not in okunamayan:
+            okunamayan.append(u)
 
     kes = kesinlesme_kontrol(
         dava_turu=dava_turu, mahkeme=mahkeme,
@@ -974,11 +1177,13 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
         "mahkeme": mahkeme, "esas_no": esas_no, "karar_no": karar_no,
         "karar_tarihi": karar_tarihi, "dava_tarihi": dava_tarihi, "dava_turu": dava_turu,
         "kesinlesme_serhi_var": kes_serh, "kesinlesme_tarihi": kes_tarih, "kesinlesme": kes,
-        "davaci": _taraf_norm(ham.get("davaci")),
-        "davaci_vekilleri": _vekil_listesi_norm(ham.get("davaci_vekilleri")),
-        "davali": _taraf_norm(ham.get("davali")),
-        "davali_vekilleri": _vekil_listesi_norm(ham.get("davali_vekilleri")),
+        "islah_tarihi": islah_tarihi,
+        "davaci": _taraf_norm(_taraf_ham_sec(ham, "davaci", "davacilar")),
+        "davaci_vekilleri": _vekil_listesi_norm(_vekil_ham_sec(ham, "davaci_vekilleri", "davaci_vekili")),
+        "davali": _taraf_norm(_taraf_ham_sec(ham, "davali", "davalilar")),
+        "davali_vekilleri": _vekil_listesi_norm(_vekil_ham_sec(ham, "davali_vekilleri", "davali_vekili")),
         "kalemler": kalemler, "ozet_notlar": ozet_notlar,
+        "okunamayan_alanlar": okunamayan,
     }
 
 
@@ -1294,6 +1499,7 @@ def ilam_belge_oku(
         ham = _ilam_metin_yedek(metin, neden)
     sonuc = ilam_sonuc_normalize(ham)
     sonuc["okuma_kaynak"] = kaynak
+    ilam_metin_ile_tamamla(sonuc, metin)
 
     q_sonuc, q_kaynak, q_hata = qwen_capraz_oku(metin, qwen_ayar)
     if q_sonuc is not None:
@@ -1305,4 +1511,97 @@ def ilam_belge_oku(
     else:
         sonuc["capraz_teyit"] = {"durum": "kapali", "rozet": "", "farklar": []}
 
+    return sonuc
+
+
+
+_KALEM_ADLARI = ["Kıdem Tazminatı", "İhbar Tazminatı", "Fazla Mesai", "UBGT", "Ulusal Bayram", "Yıllık İzin", "Hafta Tatili", "Ücret Alacağı", "Vekalet Ücreti", "Vekâlet Ücreti", "Yargılama Gider", "Maddi Tazminat", "Manevi Tazminat", "Asıl Alacak"]
+
+
+def ilam_metin_ile_tamamla(sonuc: Dict[str, Any], metin: str) -> Dict[str, Any]:
+    """v1.15.0: Gemini'nin boş bıraktığı davacı/davalı/vekil ve ıslah tarihini kararın metin katmanından tamamlar;
+    metindeki dava/ıslah bölünmesini deterministik olarak uygular. Tahmin yapmaz."""
+    if not metin or len(metin) < 20:
+        return sonuc
+    for anahtar, vk, etiket in (("davaci", "davaci_vekilleri", r"DAVACI(?:LAR)?"), ("davali", "davali_vekilleri", r"DAVALI(?:LAR)?")):
+        t = _taraf_metinden(metin, etiket)
+        if not t:
+            continue
+        hedef = sonuc.get(anahtar) or {}
+        if not str(hedef.get("ad") or "").strip() and t.get("ad"):
+            hedef["ad"] = t["ad"]
+        elif t.get("ad") and hedef.get("ad") and hedef["ad"] != t["ad"]:
+            import difflib
+            if difflib.SequenceMatcher(None, str(hedef["ad"]).upper(), t["ad"].upper()).ratio() >= 0.9:
+                hedef["ad"] = t["ad"]
+        ad_ayni = re.sub(r"\W", "", str(hedef.get("ad") or "").upper())[:12] == re.sub(r"\W", "", t.get("ad", "").upper())[:12]
+        if ad_ayni:
+            if not hedef.get("kimlik") and t.get("kimlik"):
+                hedef["kimlik"] = t["kimlik"]
+            if not hedef.get("mersis") and len(t.get("kimlik") or "") == 16:
+                hedef["mersis"] = t["kimlik"]
+            mu_u = re.search(r"\d{5}-\d{5}-\d{5}", str(hedef.get("uets") or ""))
+            hedef["uets"] = mu_u.group(0) if mu_u else (t.get("uets") or "")
+            kim = re.sub(r"\D", "", str(hedef.get("kimlik") or ""))
+            if len(kim) == 16 or hedef.get("mersis") or any(w in str(hedef.get("ad") or "").upper() for w in ("LİMİTED", "LTD", "A.Ş", "ANONİM", "ŞİRKET", "KOOPERAT")):
+                hedef["tip"] = "kurum"
+        sonuc[anahtar] = hedef
+        if t.get("vekil_ad") and not (sonuc.get(vk) or []):
+            sonuc[vk] = [{"ad_soyad": t["vekil_ad"], "baro_sicil": "", "adres": "", "uets": t.get("vekil_uets", "")}]
+        for vv in (sonuc.get(vk) or []):
+            mu_u = re.search(r"\d{5}-\d{5}-\d{5}", str(vv.get("uets") or ""))
+            if mu_u:
+                vv["uets"] = mu_u.group(0)
+            elif t.get("vekil_uets") and vv is sonuc[vk][0]:
+                vv["uets"] = t["vekil_uets"]
+    if not sonuc.get("islah_tarihi"):
+        it = _islah_tarihi_bul(metin)
+        if it:
+            sonuc["islah_tarihi"] = it
+    for k in sonuc.get("kalemler") or []:
+        if "(Islah Tarihinden)" in str(k.get("ad")) and not str(k.get("faiz_baslangic") or "").strip() and sonuc.get("islah_tarihi"):
+            k["faiz_baslangic"] = sonuc["islah_tarihi"]
+            k["faiz_donem_notu"] = f"Islah tarihinden ({sonuc['islah_tarihi']}) itibaren"
+    kalemler = sonuc.get("kalemler") or []
+    yeni = []
+    uyarilar = []
+    for k in kalemler:
+        ad = str(k.get("ad") or "")
+        if re.search(r"\((?:Dava|Islah|Temerrüt) Tarihinden\)", ad, re.I):
+            yeni.append(k); continue
+        temel = re.sub(r"\s*\(.*?\)\s*", " ", ad).strip()
+        anahtar_kelime = " ".join(temel.split()[:2])
+        bolundu = False
+        if anahtar_kelime and len(anahtar_kelime) >= 4:
+            for m in re.finditer(re.escape(anahtar_kelime), metin, re.I):
+                cumle = metin[m.start(): m.start() + 600].replace("\n", " ")
+                # yalnızca bu kalemin kendi hüküm cümlesi: sonraki "3-" gibi bent numarasında veya başka kalem adında kes
+                kes = re.search(r"[,;.]\s*\d{1,2}\s*[-)]\s*|[;]\s", cumle[len(anahtar_kelime):])
+                if kes:
+                    cumle = cumle[: len(anahtar_kelime) + kes.start() + 1]
+                for baska in _KALEM_ADLARI:
+                    if baska.lower() in anahtar_kelime.lower():
+                        continue
+                    mb = re.search(re.escape(baska), cumle[len(anahtar_kelime):], re.I)
+                    if mb:
+                        cumle = cumle[: len(anahtar_kelime) + mb.start()]
+                if re.search(_ISLAH_RX + r"\s+tarih", cumle, re.I) and re.search(_DAVA_RX, cumle, re.I):
+                    deneme, uy = ilam_dava_islah_bol([dict(k, aciklama=cumle, faiz_donem_notu="", _metin_tamamlama=True)], sonuc.get("dava_tarihi", ""), sonuc.get("islah_tarihi", ""))
+                    if len(deneme) == 2:
+                        yeni.extend(deneme); uyarilar.extend(uy); bolundu = True
+                        break
+        if not bolundu:
+            yeni.append(k)
+    sonuc["kalemler"], uy2 = ilam_dava_islah_bol(yeni, sonuc.get("dava_tarihi", ""), sonuc.get("islah_tarihi", ""))
+    ok = sonuc.setdefault("okunamayan_alanlar", [])
+    for u in uyarilar + uy2:
+        if u not in ok:
+            ok.append(u)
+    if sonuc.get("islah_tarihi"):
+        ok[:] = [x for x in ok if "Islah tarihi kararda geçmiyor" not in x]
+    for k in sonuc["kalemler"]:
+        if "(Islah Tarihinden)" in str(k.get("ad")) and not k.get("faiz_baslangic"):
+            u = "Islah tarihi kararda geçmiyor — lütfen elle girin"
+            if u not in ok:
+                ok.append(u)
     return sonuc

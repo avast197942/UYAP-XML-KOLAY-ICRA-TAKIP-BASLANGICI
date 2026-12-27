@@ -35,7 +35,7 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.14.0"
+APP_VERSION = "1.15.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2369,8 +2369,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.14.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.14.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.15.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka &amp; Genel Haciz · 2026 UYAP Şeması · <span id="altSurum">v1.15.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2562,6 +2562,7 @@ button.ana:hover{background:var(--ana2)}
           <div class="alan"><label>Karar No</label><input id="ilam_karar" placeholder="2026/9"></div>
           <div class="alan"><label>Karar Tarihi</label><input id="ilam_karar_tarihi" placeholder="GG/AA/YYYY"></div>
           <div class="alan"><label>Dava Tarihi</label><input id="ilam_dava_tarihi" placeholder="GG/AA/YYYY"></div>
+          <div class="alan"><label>Islah Tarihi (varsa)</label><input id="ilam_islah_tarihi" placeholder="GG/AA/YYYY" oninput="ilamIslahTarihiDegisti()"></div>
           <div class="alan"><label>Kesinleşme Tarihi (varsa)</label><input id="ilam_kesinlesme_tarihi" placeholder="GG/AA/YYYY" oninput="$('#ilam_kesinlesme_tarihi_uyari').value=this.value;ilamHesaplaCanli()"></div>
           <div class="alan"><label>Takip Tarihi</label><input id="ilam_takip_tarihi" placeholder="GG/AA/YYYY" oninput="ilamHesaplaCanli()"></div>
           <div class="alan genis"><label>Dava Türü</label><input id="ilam_dava_turu" placeholder="Örn: İşçilik Alacağı / Menfi Tespitten Dönüşen İstirdat" oninput="ilamHesaplaCanli()"></div>
@@ -3752,7 +3753,8 @@ function borcluCiz(t, i){
   const d=document.createElement("div"); d.className="borcluKart"; d.dataset.i=i;
   const kefil = t && t.rol==="kefil";
   const ciranta = t && t.rol==="ciranta";
-  d.innerHTML = '<div class="bas"><span>'+(kefil?"Kefil":"Borçlu")+" "+(i+1)+(kefil?' <span class="durum supheli">kefil olarak okundu</span>':"")+(ciranta?' <span class="durum elle">'+esc(t.cirantaEtiket||"Ciranta")+'</span>':"")+'</span><button type="button" onclick="borcluSil('+i+')">Sil</button></div><div class="izgara">'+tarafHtml("borclu"+i)+"</div>";
+  const ilamBorcluAd = (typeof aktifUstSekmeBul === "function" && aktifUstSekmeBul() === "ilam" && typeof ilamDurum !== "undefined") ? (ilamDurum.taraf === "davali" ? "Borçlu (Davacı) " : "Borçlu (Davalı) ") : null;
+  d.innerHTML = '<div class="bas"><span>'+(ilamBorcluAd && !kefil && !ciranta ? ilamBorcluAd+(i+1) : (kefil?"Kefil":"Borçlu")+" "+(i+1))+(kefil?' <span class="durum supheli">kefil olarak okundu</span>':"")+(ciranta?' <span class="durum elle">'+esc(t.cirantaEtiket||"Ciranta")+'</span>':"")+'</span><button type="button" onclick="borcluSil('+i+')">Sil</button></div><div class="izgara">'+tarafHtml("borclu"+i)+"</div>";
   $("#borclular").appendChild(d);
   TARAF_ALAN.forEach(x=>alanAyarla("borclu"+i+"."+x[0], t?t[x[0]]:null, (kefil?"Kefil ":"Borçlu ")+(i+1)+" "+x[1]));
 }
@@ -4644,8 +4646,17 @@ function ilamTarafSec(taraf){
   const bo = taraf === "davaci" ? ilamDurum.davali : ilamDurum.davaci;
   if(al && al.ad) ilamTarafFormDoldur("alacakli", al);
   if(bo && bo.ad){
-    if(!borcluVeri.length) borcluEkle();
-    borcluVeri[0] = Object.assign(borcluVeri[0]||{}, {tip:bo.tip||"kisi", ad:bo.ad||"", kimlik:bo.kimlik||"", adres:bo.adres||"", il:bo.il||"", ilce:bo.ilce||""});
+    // v1.15.0: borcluVeri alanları {deger, durum} nesnesidir; düz metin yazılırsa alanAyarla boş gösterir (Borçlu 1 boş kalıyordu).
+    if(borcluVeri.length) borcluVeri = borcluDegerleriTopla();
+    const alan = (v) => { v = (v===null||v===undefined) ? "" : String(v).trim(); return {deger: v, durum: v ? "okundu" : "okunamadi", neden: v ? "" : "Kararda okunamadı; elle girin"}; };
+    const kim = String(bo.kimlik||"").replace(/\D/g, "");
+    const mer = String(bo.mersis||"").replace(/\D/g, "") || (kim.length === 16 ? kim : "");
+    const tip = (bo.tip === "kurum" || bo.tip === "sirket" || mer.length === 16) ? "kurum" : "kisi";
+    let adres = String(bo.adres||"").trim();
+    if(bo.uets && !adres.includes(String(bo.uets))) adres = (adres ? adres + " " : "") + "UETS: " + bo.uets;
+    const onceki = borcluVeri[0] || {};
+    borcluVeri[0] = Object.assign({}, onceki, {rol: onceki.rol || "borclu", tip: {deger: tip, durum: "okundu"}, ad: alan(bo.ad), kimlik: alan(kim), adres: alan(adres), il: alan(bo.il), ilce: alan(bo.ilce),
+      mersis: tip === "kurum" ? alan(mer) : {deger:"", durum:"gerekmez"}, vergi_dairesi: tip === "kurum" ? alan(bo.vergi_dairesi) : {deger:"", durum:"gerekmez"}});
     borclulariCiz();
   }
   if(ilamDurum.tumKalemler.length){
@@ -4677,7 +4688,7 @@ function ilamBorcluVekilleriCiz(){
     '<div style="display:grid;grid-template-columns:1.4fr 0.8fr 1.6fr auto;gap:6px;margin-bottom:6px;align-items:center">'
     + '<input placeholder="Av. Ad Soyad" value="'+esc(v.ad_soyad||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].ad_soyad=this.value">'
     + '<input placeholder="Baro/Sicil No" value="'+esc(v.baro_sicil||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].baro_sicil=this.value">'
-    + '<input placeholder="Adres (varsa)" value="'+esc(v.adres||"")+'" oninput="ilamDurum.borclu_vekilleri['+i+'].adres=this.value">'
+    + '<input placeholder="Adres / UETS (varsa)" value="'+esc(v.adres || (v.uets ? "UETS: "+v.uets : ""))+'" oninput="ilamDurum.borclu_vekilleri['+i+'].adres=this.value">'
     + '<button type="button" onclick="ilamBorcluVekilSil('+i+')" style="padding:4px 8px">✕</button>'
     + '</div>'
   ).join("");
@@ -4782,7 +4793,7 @@ function ilamKalemCiz(){
       + '<td><input value="'+esc(k.faiz_baslangic||"")+'" placeholder="GG/AA/YYYY" oninput="ilamDurum.kalemler['+i+'].faiz_baslangic=this.value;ilamHesaplaCanli()"></td>'
       + '<td style="text-align:right;font-weight:600" id="ilamFaiz_'+i+'">'+(hk.islemis_faiz!=null ? trSayi(hk.islemis_faiz)+" TL" : "—")+'</td>'
       + '<td style="text-align:right;font-weight:700" id="ilamTop_'+i+'">'+(hk.toplam!=null ? trSayi(hk.toplam)+" TL" : "—")+'</td>'
-      + '<td style="text-align:center"><button type="button" onclick="ilamKalemSil('+i+')" style="padding:3px 8px">✕</button></td>'
+      + '<td style="text-align:center;white-space:nowrap"><button type="button" title="Bu kalemi dava/temerrüt tarihinden ve ıslah tarihinden işleyen iki ayrı satıra böl" onclick="ilamDavaIslahBol('+i+')" style="padding:3px 6px;font-size:11px">✂️ Dava/Islah Böl</button> <button type="button" onclick="ilamKalemSil('+i+')" style="padding:3px 8px">✕</button></td>'
       + '</tr>';
   }).join("");
 }
@@ -4841,6 +4852,64 @@ async function _ilamHesaplaIstek(){
   }catch(e){}
 }
 
+// ===== v1.15.0: Dava/Islah ayrımı yardımcıları =====
+function ilamIslahTarihiDegisti(){
+  const it = ($("#ilam_islah_tarihi")||{}).value || "";
+  if(!/^\d{2}\/\d{2}\/\d{4}$/.test(it.trim())) return;
+  let degisti = false;
+  (ilamDurum.kalemler||[]).forEach(k => { if(/\(Islah Tarihinden\)/i.test(k.ad||"") && !String(k.faiz_baslangic||"").trim()){ k.faiz_baslangic = it.trim(); degisti = true; } });
+  if(degisti) ilamKalemCiz();
+  ilamHesaplaCanli();
+}
+function ilamDavaIslahBol(i){
+  const k = ilamDurum.kalemler[i]; if(!k) return;
+  const toplam = Number(k.tutar)||0;
+  const davaT = (($("#ilam_dava_tarihi")||{}).value||"").trim();
+  const islT = (($("#ilam_islah_tarihi")||{}).value||"").trim();
+  const a = prompt("Dava / temerrüt tarihinden faiz işleyecek kısım (TL):\n(Kalem toplamı: " + trSayi(toplam) + " TL)", "");
+  if(a === null) return;
+  const aT = sayiOku(a)||0;
+  if(aT <= 0 || aT >= toplam){ alert("Kısım tutarı 0 ile kalem toplamı arasında olmalı."); return; }
+  const d1 = prompt("Dava / temerrüt tarihi (GG/AA/YYYY):", k.faiz_baslangic || davaT);
+  if(d1 === null) return;
+  const d2 = prompt("Islah tarihi (GG/AA/YYYY) — kararda yoksa boş bırakın:", islT);
+  if(d2 === null) return;
+  const temel = String(k.ad||"Alacak").replace(/\s*\((?:Dava|Islah|Temerrüt) Tarihinden\)\s*/ig, "").trim();
+  const r1 = Object.assign({}, k, {ad: temel + " (Dava Tarihinden)", tutar: Math.round(aT*100)/100, faiz_baslangic: d1.trim(), faiz_donem_notu: "Dava tarihinden itibaren"});
+  const r2 = Object.assign({}, k, {ad: temel + " (Islah Tarihinden)", tutar: Math.round((toplam-aT)*100)/100, faiz_baslangic: d2.trim(), faiz_donem_notu: "Islah tarihinden itibaren"});
+  ilamDurum.kalemler.splice(i, 1, r1, r2);
+  ilamDurum.sonHesap = null;
+  ilamKalemCiz(); ilamHesaplaCanli();
+}
+function ilamOnizlemeSatirlari(){
+  const h = ilamDurum.sonHesap;
+  const kalemler = (ilamDurum.kalemler||[]);
+  const takipT = ($("#ilam_takip_tarihi")||{}).value || ($("#takip")||{}).value || "";
+  const ftAd = {mevduat:"En yüksek mevduat faizi", yasal:"Yasal faiz", ticari_avans:"Ticari avans faizi", yok:"Faiz yok"};
+  const rows = [], sari = [];
+  let ana = 0, faiz = 0;
+  kalemler.forEach((k, i) => {
+    if(k.secili === false) return;
+    const hk = (h && h.kalemler && h.kalemler[i]) || null;
+    const anapara = hk ? Number(hk.esas_tutar)||0 : (Number(k.tutar)||0);
+    const isl = hk ? Number(hk.islemis_faiz)||0 : 0;
+    const ft = k.faiz_turu || "yasal";
+    const bas = String(k.faiz_baslangic||"").trim();
+    let donem = "";
+    if(/Islah/i.test(k.ad||"") || /ıslah|islah/i.test(k.faiz_donem_notu||"")) donem = "Islah tarihinden · ";
+    else if(/Dava Tarihinden|Temerrüt Tarihinden/i.test(k.ad||"")) donem = "Dava/temerrüt tarihinden · ";
+    let faizBilgi = donem + (ftAd[ft]||ft) + (hk && hk.son_oran ? " %" + trSayi(hk.son_oran) : "") + " · " + (bas || "—") + " → " + (takipT || "—");
+    let islTxt = trSayi(isl) + " TL";
+    if(ft !== "yok" && !bas){ islTxt = "0,00 TL ⚠️ Faiz başlangıç tarihi eksik"; sari.push((k.ad||"Kalem") + ": Faiz başlangıç tarihi eksik — işlemiş faiz 0,00 TL hesaplandı."); }
+    if(!hk){ islTxt = "Hesaplanıyor…"; }
+    ana += anapara; faiz += isl;
+    rows.push([k.ad||k.aciklama||"Kalem", trSayi(anapara)+" TL", faizBilgi, islTxt, trSayi(anapara + isl)+" TL"]);
+  });
+  const gt = h ? Number(h.secili_toplam)||0 : ana + faiz;
+  const toplam = "Genel Toplam: Anapara " + trSayi(h ? h.secili_anapara : ana) + " TL + İşlemiş Faiz " + trSayi(h ? h.secili_faiz : faiz) + " TL = <b>" + trSayi(gt) + " TL</b>";
+  return {rows, toplam, sari};
+}
+
 async function ilamDosyaYukle(fileOrFiles){
   const liste = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles ? [fileOrFiles] : []);
   if(!liste.length) return;
@@ -4858,6 +4927,8 @@ async function ilamDosyaYukle(fileOrFiles){
     $("#ilam_karar").value = j.karar_no || "";
     $("#ilam_karar_tarihi").value = j.karar_tarihi || "";
     $("#ilam_dava_tarihi").value = j.dava_tarihi || "";
+    if($("#ilam_islah_tarihi")) $("#ilam_islah_tarihi").value = j.islah_tarihi || "";
+    ilamDurum.okunamayan = Array.isArray(j.okunamayan_alanlar) ? j.okunamayan_alanlar : [];
     $("#ilam_kesinlesme_tarihi").value = j.kesinlesme_tarihi || "";
     $("#ilam_kesinlesme_tarihi_uyari").value = j.kesinlesme_tarihi || "";
     $("#ilam_dava_turu").value = j.dava_turu || "";
@@ -4886,7 +4957,9 @@ async function ilamDosyaYukle(fileOrFiles){
     const davaliVar = ilamDurum.tumKalemler.some(k => k.taraf === "davali");
     const basTaraf = (!davaciVar && davaliVar) ? "davali" : "davaci";
     ilamTarafSec(basTaraf);
-    $("#ilamOkumaDurum").innerHTML = "<b>Karar okundu</b> (" + esc(j.okuma_kaynak || "") + "). " + esc(j.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.");
+    $("#ilamOkumaDurum").innerHTML = "<b>Karar okundu</b> (" + esc(j.okuma_kaynak || "") + "). " + esc(j.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.")
+      + ((j.okunamayan_alanlar||[]).length ? '<div style="margin-top:6px;padding:6px;background:#fff4d1;border:1px solid #e0b040;border-radius:6px;color:#7a5200">⚠️ ' + j.okunamayan_alanlar.map(esc).join("<br>⚠️ ") + '</div>' : "")
+      + (!(j.davali && j.davali.ad) && !(j.davaci && j.davaci.ad) ? '<div style="margin-top:6px;color:#b42318">⚠️ Taraf bilgileri karardan okunamadı; Borçlu (Davalı) alanını elle girin.</div>' : "");
   }catch(e){
     $("#ilamOkumaDurum").innerHTML = '<span style="color:#b42318">Hata: ' + esc(e.message) + '</span>';
   }finally{
@@ -4922,7 +4995,7 @@ async function ilamXmlOlustur(){
     },
     alacakli: tarafTopla("alacakli"),
     borclular: borcluVeri.map((_, i) => tarafTopla("borclu"+i)),
-    borclu_vekilleri: ilamDurum.borclu_vekilleri,
+    borclu_vekilleri: (ilamDurum.borclu_vekilleri||[]).map(v => Object.assign({}, v, {adres: v.adres || (v.uets ? "UETS: " + v.uets : "")})),
     kalemler: ilamDurum.kalemler,
   };
   try{
@@ -5315,8 +5388,10 @@ async function genelDosyaYukle(fileOrFiles){
 // --- GLOBAL TAKİP TALEBİ ÖNİZLEME & KONTROL MODALI (TÜM SEKMELER) ---
 function onizlemeKapat(){ $("#onizlemeModal").style.display = "none"; }
 
-function onizlemeAc(){
-  const tur = durum.aktifSekme || (girdiBul("senet.tur") ? girdiBul("senet.tur").value : "bono");
+async function onizlemeAc(){
+  if((durum.aktifSekme || aktifUstSekmeBul()) === "ilam"){ try{ await _ilamHesaplaIstek(); }catch(e){} }
+  const tur = durum.aktifSekme || aktifUstSekmeBul() || (girdiBul("senet.tur") ? girdiBul("senet.tur").value : "bono");
+  const _tur_eski = durum.aktifSekme || (girdiBul("senet.tur") ? girdiBul("senet.tur").value : "bono");
   const alacakli = tarafTopla("alacakli");
   const borclular = borcluVeri.map((_,i) => tarafTopla("borclu"+i));
   const vSec = vekilSecim();
@@ -5354,8 +5429,11 @@ function onizlemeAc(){
     takipBaslik = "İlamlı İcra Takibi — Örnek 4-5 (mahiyetKodu=4045)";
     dayanakOzet = ($("#ilam_mahkeme").value||"—") + " · " + ($("#ilam_esas").value||"—") + " E. / " + ($("#ilam_karar").value||"—") + " K. (" + ($("#ilam_karar_tarihi").value||"—") + ")";
     bvList = ilamDurum.borclu_vekilleri || [];
-    kalemRows = (ilamDurum.kalemler||[]).filter(k=>k.secili!==false).map(k => [k.ad||k.aciklama||"Kalem", trSayi(k.tutar||0)+" TL", (k.faiz_turu||"yasal")+" / "+(k.faiz_baslangic||"—"), "Hesap Motoru", "Dahil"]);
-    toplamHtml = $("#ilamOzetKutu") ? $("#ilamOzetKutu").textContent : "İlam kalem toplamı";
+    const io = ilamOnizlemeSatirlari();
+    kalemRows = io.rows;
+    toplamHtml = io.toplam;
+    io.sari.forEach(m => sari.push(m));
+    (ilamDurum.okunamayan||[]).forEach(m => { if(!sari.includes(m)) sari.push(m); });
     if(ilamDurum.sonKesinlesme && ilamDurum.sonKesinlesme.uyari_goster){
       kirmizi.push("BU İLAM KESİNLEŞMELİ — Kesinleşmeden icraya konulamaz! (" + (ilamDurum.sonKesinlesme.neden||"") + ")");
     }
@@ -5370,8 +5448,8 @@ function onizlemeAc(){
   let html = '<div class="onizlemeBolum"><h4>1. Takip Türü ve Dayanak Belge</h4><div><b>'+esc(takipBaslik)+'</b></div><div class="kucuk" style="margin-top:4px">'+esc(dayanakOzet)+'</div></div>';
   html += '<div class="onizlemeBolum"><h4>2. Alacaklı &amp; Vekil</h4><div><b>Alacaklı:</b> '+esc(alacakli.ad||"—")+' ('+esc(alacakli.kimlik||"TC/VKN yok")+')</div><div><b>Vekil:</b> '+esc(vekilAd)+'</div></div>';
   html += '<div class="onizlemeBolum"><h4>3. Borçlu(lar) &amp; Borçlu Vekili</h4>'
-    + borclular.map((b,i) => '<div><b>Borçlu '+(i+1)+':</b> '+esc(b.ad||"—")+' ('+esc(b.kimlik||"TC/VKN yok")+') — '+esc(b.adres||"Adres yok")+'</div>').join("")
-    + (bvList.length ? '<div style="margin-top:6px;color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m.11):</b> '+bvList.map(v=>esc(v.ad_soyad||v.ad||"")).join(", ")+'</div>' : '')
+    + borclular.map((b,i) => '<div><b>'+(tur==="ilam" ? (ilamDurum.taraf==="davali" ? "Borçlu (Davacı)" : "Borçlu (Davalı)") : "Borçlu "+(i+1))+(tur==="ilam" && borclular.length>1 ? " "+(i+1) : "")+':</b> '+esc(b.ad||"—")+' ('+esc(b.kimlik||"TC/VKN yok")+(b.mersis && b.mersis!==b.kimlik ? " · MERSİS: "+esc(b.mersis) : "")+') — '+esc(b.adres||"Adres yok")+'</div>').join("")
+    + (bvList.length ? '<div style="margin-top:6px;color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> '+bvList.map(v=>esc(v.ad_soyad||v.ad||"") + ((v.adres || v.uets) ? " — " + esc(v.adres || ("UETS: "+v.uets)) : "")).join(", ")+'</div>' : (tur==="ilam" ? '<div class="kucuk" style="margin-top:6px">Borçlu vekili tespit edilmedi (tebligat borçlu asile çıkar).</div>' : ''))
     + '</div>';
   html += '<div class="onizlemeBolum"><h4>4. Alacak Kalemleri ve Toplam</h4>'
     + (kalemRows.length ? '<table class="onizlemeTablo"><thead><tr><th>Kalem</th><th>Anapara</th><th>Faiz</th><th>İşlemiş Faiz</th><th>Toplam</th></tr></thead><tbody>'
@@ -5558,12 +5636,15 @@ window.TT_ORTAM = "masaustu";
   function bentler(v) {
     var al = v.alacaklilar.map(function (b, i) { return tarafSatir(b, v.alacaklilar.length > 1 ? i : null, "Alacaklı"); }).join("");
     al += v.vekiller.map(function (w) { return "<div><b>Vekili:</b> Av. " + esc(w.ad || "—") + (w.tc ? " · T.C.: " + esc(w.tc) : "") + (w.buro ? " · " + esc(w.buro) : "") + "<br><span class=\"ttAdres\">Adres: " + esc(w.adres || "—") + "</span></div>"; }).join("");
-    var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, "Borçlu"); }).join("");
-    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili:</b> Av. " + esc(w.ad || "—") + "</div>"; }).join("");
+    var boEtiket = (v.kodlar && v.kodlar.mahiyetKodu === "4045") ? "Borçlu (Davalı)" : "Borçlu";
+    var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, boEtiket); }).join("");
+    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> Av. " + esc(w.ad || "—") + (w.adres ? "<br><span class=\'ttAdres\'>Adres: " + esc(w.adres) + "</span>" : "") + "</div>"; }).join("");
     bo += v.digerTaraflar.map(function (b) { return tarafSatir(b, null, b.rol || "Diğer Taraf"); }).join("");
     var kal = v.kalemler.length ? "<table class=\"ttKalem\"><thead><tr><th>Alacak Kalemi</th><th>Kod</th><th>Tutar</th><th>Faiz / Başlangıç</th></tr></thead><tbody>"
       + v.kalemler.map(function (k) { return "<tr><td>" + esc(k.ad) + (k.aciklama && k.aciklama !== k.ad ? " <small>(" + esc(k.aciklama) + ")</small>" : "") + "</td><td>" + esc(k.kod) + "</td><td class=\"ttSag\">" + tl(k.tutar) + " " + esc((k.para || "TL").split(" ")[0]) + "</td><td>" + esc([k.faizTip, k.faizOran ? "%" + k.faizOran : "", k.faizBaslangic].filter(Boolean).join(" · ") || "—") + "</td></tr>"; }).join("")
-      + "</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr></tfoot></table>"
+      + "</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı (Anapara + İşlemiş Faiz)</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr>"
+      + (function () { var fz = v.kalemler.filter(function (k) { return k.kod === "7182"; }).reduce(function (s, k) { return s + k.tutar; }, 0); return "<tr><td colspan=\"2\">Anapara: " + tl(v.toplam - fz) + " TL · İşlemiş Faiz: " + tl(fz) + " TL</td><td class=\"ttSag\"><b>Genel Toplam: " + tl(v.toplam) + " TL</b></td><td></td></tr>"; })()
+      + "</tfoot></table>"
       : "<div>Para alacağı kalemi bulunmamaktadır" + (v.ornek === "14" ? " (yalnızca tahliye talebi)." : ".") + "</div>";
     var ibanlar = v.alacaklilar.map(function (b) { return b.iban; }).filter(Boolean);
     var kod = "takipTuru=" + v.kodlar.takipTuru + ", takipYolu=" + v.kodlar.takipYolu + ", takipSekli=" + v.kodlar.takipSekli + (v.kodlar.mahiyetKodu ? ", mahiyetKodu=" + v.kodlar.mahiyetKodu : "");

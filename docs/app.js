@@ -1474,7 +1474,7 @@
     borclularTopla: function () { return state.borclular.map(function (b) { return { tip: b.tip || "kisi", ad: (b.ad || "").trim(), kimlik: (b.kimlik || "").trim(), adres: (b.adres || "").trim(), il: (b.il || "").trim(), ilce: (b.ilce || "").trim() }; }); },
     dosyalarGeminiParcalari: dosyalarGeminiParcalari,
     getSonVekaletnameMuvekkil: function () { return sonVekaletnameMuvekkil; },
-    setIlkBorclu: function (bo) { if (!state.borclular.length) state.borclular.push(yeniBorclu("borclu")); Object.assign(state.borclular[0], { tip: bo.tip || "kisi", ad: bo.ad || "", kimlik: bo.kimlik || "", adres: bo.adres || "", il: bo.il || "", ilce: bo.ilce || "" }); renderBorclular(); }
+    setIlkBorclu: function (bo) { if (!state.borclular.length) state.borclular.push(yeniBorclu("borclu")); Object.assign(state.borclular[0], { tip: bo.tip || "kisi", ad: bo.ad || "", kimlik: bo.kimlik || "", adres: bo.adres || "", il: bo.il || "", ilce: bo.ilce || "", mersis: bo.mersis || "" }); renderBorclular(); }
   };
   document.addEventListener("DOMContentLoaded", initApp);
 })(typeof window !== "undefined" ? window : globalThis);
