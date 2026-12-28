@@ -446,7 +446,7 @@
       const asilTutar = round2(Math.max(0, tutar - odemeTutari));
       const tanzim = tarihNormalize(g.tanzim);
       const vade = tarihNormalize(g.vade);
-      const ibraz = tarihNormalize(g.ibraz_tarihi || g.vade);
+      const ibraz = tarihNormalize(g.ibraz_tarihi || g.vade || g.tanzim); // v25: ibraz yoksa keşide tarihi
 
       if (tur === "cek") {
         if (!ibraz) throw new Error(etk + "İbraz (karşılıksız) tarihi zorunludur (GG/AA/YYYY).");
@@ -915,7 +915,7 @@
       const asil = round2(Math.max(0, tutar - odeme));
       tAsil += asil;
       if (state.tur === "cek") {
-        const ibraz = mfEvrakBas(ev, state.tur, tarihNormalize(ev.ibraz_tarihi));
+        const ibraz = mfEvrakBas(ev, state.tur, tarihNormalize(ev.ibraz_tarihi || ev.tanzim)); // v25
         tFaiz += ibraz ? mobilDonemselFaiz(asil, state.tur, state.para, ibraz, takip, faizOrani, ev).faiz : 0;
         tTaz += round2(asil * VARSAYILAN_CEK_TAZMINATI_ORANI);
         tKom += round2(asil * VARSAYILAN_KOMISYON_ORANI);
@@ -1629,7 +1629,7 @@
   // ==================== Mobil v17: ✍️ Manuel İşlemiş Faiz sekmesi (Bono / Çek) ====================
   function mfMobTur() { return state.tur || "bono"; }
   function mfMobVarsayilanBas(ev, tur) {
-    if (tur === "cek") return tarihNormalize(ev.ibraz_tarihi || ev.vade) || "";
+    if (tur === "cek") return tarihNormalize(ev.ibraz_tarihi || ev.vade || ev.tanzim) || ""; // v25
     if (tur === "bono") { const v = tarihNormalize(ev.vade); return v ? addDays(v, 1) : ""; }
     return tarihNormalize($("#takipTarihi").value) || bugunStr();
   }

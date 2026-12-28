@@ -36,9 +36,10 @@ import uyap_ek_takipler as EK  # noqa: E402
 import uyap_rehin_motor as RM  # noqa: E402  v1.20.0 İpotek & Rehin
 import uyap_v122 as V122  # noqa: E402  v1.22.0 TBK m.100, döviz, toplu takip, profiller
 import uyap_coklu_evrak as CE  # noqa: E402  v1.24.0 tek sayfada birden fazla bono/çek
+import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek borçlu
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.24.0"
+APP_VERSION = "1.25.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2053,7 +2054,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -2209,7 +2210,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "onizleme": h["onizleme"], "toplam_sayfa": h["toplam_sayfa"]})
             if u.path == "/api/oku":
                 veri, ad = _istekten_belge_al(self, "belge.pdf")
-                return self._gonder(200, BelgeOkuyucu.oku(veri, ad))
+                return self._gonder(200, V125.ocr_etiketle(BelgeOkuyucu.oku(veri, ad), "/api/oku"))
             if u.path == "/api/vekaletname-oku":
                 veri, ad = _istekten_belge_al(self, "vekaletname.pdf")
                 return self._gonder(200, vekaletname_oku(veri, ad))
@@ -2242,7 +2243,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, xml_uret(form))
             if u.path == "/api/ilam-oku":
                 veri, ad = _istekten_belge_al(self, "ilam.pdf")
-                return self._gonder(200, {"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
+                return self._gonder(200, V125.ocr_etiketle({"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/ilam-oku"))
             if u.path == "/api/ilam-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 mt = IM.TcmbMevduatFaizi.getir()
@@ -2261,7 +2262,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, ilam_xml_uret_web(form))
             if u.path == "/api/kira-oku":
                 veri, ad = _istekten_belge_al(self, "kira.pdf")
-                return self._gonder(200, {"ok": True, **EK.kira_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
+                return self._gonder(200, V125.ocr_etiketle({"ok": True, **EK.kira_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/kira-oku"))
             if u.path == "/api/kira-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
@@ -2271,7 +2272,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, kira_xml_uret_web(form))
             if u.path == "/api/nafaka-oku":
                 veri, ad = _istekten_belge_al(self, "nafaka.pdf")
-                return self._gonder(200, {"ok": True, **EK.nafaka_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
+                return self._gonder(200, V125.ocr_etiketle({"ok": True, **EK.nafaka_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/nafaka-oku"))
             if u.path == "/api/nafaka-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
@@ -2284,7 +2285,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, EK.cocuk_teslimi_adm_ozet(form))
             if u.path == "/api/rehin-oku":
                 veri, ad = _istekten_belge_al(self, "belge.pdf")
-                return self._gonder(200, {"ok": True, **RM.rehin_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
+                return self._gonder(200, V125.ocr_etiketle({"ok": True, **RM.rehin_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/rehin-oku"))
             if u.path == "/api/rehin-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
@@ -2294,7 +2295,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, rehin_xml_uret_web(form))
             if u.path == "/api/genel-oku":
                 veri, ad = _istekten_belge_al(self, "belge.pdf")
-                return self._gonder(200, {"ok": True, **EK.genel_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))})
+                return self._gonder(200, V125.ocr_etiketle({"ok": True, **EK.genel_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/genel-oku"))
             if u.path == "/api/genel-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 takip = tarih_normalize(form.get("takip_tarihi")) or datetime.now().strftime("%d/%m/%Y")
@@ -2411,12 +2412,27 @@ def _v122_sar(fn, tur):
     return sarili
 
 
-xml_uret = _v122_sar(xml_uret, "senet")
-ilam_xml_uret_web = _v122_sar(ilam_xml_uret_web, "ilam")
-kira_xml_uret_web = _v122_sar(kira_xml_uret_web, "kira")
-nafaka_xml_uret_web = _v122_sar(nafaka_xml_uret_web, "nafaka")
-rehin_xml_uret_web = _v122_sar(rehin_xml_uret_web, "rehin")
-genel_xml_uret_web = _v122_sar(genel_xml_uret_web, "genel")
+def _v125_sar(fn, tur):
+    def sarili(form, *a, **k):
+        res = fn(form, *a, **k)
+        try:
+            t = tur
+            if tur == "senet":
+                t = str(((form or {}).get("senet") or {}).get("tur") or "bono")
+            return V125.v125_uygula(res, form or {}, t)
+        except Exception as e:
+            log.warning("v1.25 son islem hatasi: %s", e)
+            return res
+    sarili.__name__ = getattr(fn, "__name__", "sarili")
+    return sarili
+
+
+xml_uret = _v125_sar(_v122_sar(xml_uret, "senet"), "senet")
+ilam_xml_uret_web = _v125_sar(_v122_sar(ilam_xml_uret_web, "ilam"), "ilam")
+kira_xml_uret_web = _v125_sar(_v122_sar(kira_xml_uret_web, "kira"), "kira")
+nafaka_xml_uret_web = _v125_sar(_v122_sar(nafaka_xml_uret_web, "nafaka"), "nafaka")
+rehin_xml_uret_web = _v125_sar(_v122_sar(rehin_xml_uret_web, "rehin"), "rehin")
+genel_xml_uret_web = _v125_sar(_v122_sar(genel_xml_uret_web, "genel"), "genel")
 
 
 def _v122_faiz_turu(s):
@@ -2795,8 +2811,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.24.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.24.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.25.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.25.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3645,6 +3661,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/uets.js"></script>
 <script src="/manuel_faiz.js"></script>
 <script src="/v122.js"></script>
+<script src="/v125.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -7182,6 +7199,7 @@ setTimeout(kimlikKontrolCiz, 1500);
 </script>
 <footer class="uyapAltbilgi" id="uyapAltbilgi" style="text-align:center;margin:22px 8px 14px;padding:12px 8px;border-top:1px solid #c9dcf0;color:#5b7a99;font-size:13px;line-height:1.7">
   <div>© Her hakkı saklıdır · Av. MEHMET ÜNVER</div>
+  <div class="sorumlulukReddi" id="sorumlulukReddi" role="note" style="margin:10px auto 4px;max-width:980px;padding:12px 16px;border:3px solid #b42318;border-radius:10px;background:#fff1f0;color:#8a1109;font-weight:800;font-size:16px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(180,35,24,.18)">UYARI — SORUMLULUK REDDİ: Bu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir; hiçbir hukuki veya mali sorumluluk kabul edilmez. Tüm işlem ve veriler ilgili avukat tarafından oluşturulmuştur; gerekli kontrolleri sağlamadan UYAP'a yükleme yapmak tamamen kullanıcının kendi sorumluluğundadır.</div>
   <div><a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI" target="_blank" rel="noopener" style="color:#3d6f9f;text-decoration:none">github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI</a></div>
 </footer>
 </body>
