@@ -9,7 +9,8 @@
     TL:  { kod: "PRBRMTL",  adi: "TL - Türk Lirası" },
     EUR: { kod: "PRBRMEUR", adi: "EUR - Euro" },
     USD: { kod: "PRBRMUSD", adi: "USD - ABD Doları" },
-    GBP: { kod: "PRBRMGBP", adi: "GBP - İngiliz Sterlini" }
+    GBP: { kod: "PRBRMGBP", adi: "GBP - İngiliz Sterlini" },
+    CHF: { kod: "PRBRMCHF", adi: "CHF - İsviçre Frankı" }
   };
 
   const ALACAK_KODLARI = {
@@ -1553,6 +1554,7 @@
 
   root.UYAP_BRIDGE_SEKME_KUTU = sekmeKutulariBaglaMobil;
   root.UYAP_APP_XML = function () { return xmlUret(formuTopla()); };
+  root.UYAP_APP_XMLFORM = function (f) { return xmlUret(f); };
   root.UYAP_BRIDGE = {
     getTur: function () { return state.tur; },
     formuTopla: formuTopla,

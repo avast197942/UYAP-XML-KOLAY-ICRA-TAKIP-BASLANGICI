@@ -58,6 +58,7 @@ PARA_BIRIMLERI = {
     "EUR": {"kod": "PRBRMEUR", "adi": "EUR - Euro"},
     "USD": {"kod": "PRBRMUSD", "adi": "USD - ABD Doları"},
     "GBP": {"kod": "PRBRMGBP", "adi": "GBP - İngiliz Sterlini"},
+    "CHF": {"kod": "PRBRMCHF", "adi": "CHF - İsviçre Frankı"},
 }
 
 ALACAK_KODLARI = {

@@ -34,9 +34,10 @@ import uyap_xml_uretici as U  # noqa: E402
 import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 import uyap_rehin_motor as RM  # noqa: E402  v1.20.0 İpotek & Rehin
+import uyap_v122 as V122  # noqa: E402  v1.22.0 TBK m.100, döviz, toplu takip, profiller
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.21.0"
+APP_VERSION = "1.22.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1306,6 +1307,8 @@ def xml_uret(form):
             "uyarilar": uyarilar, "faiz": faiz, "harca_esas": doviz.harca_esas_deger_tl if doviz else None}
 
 
+
+
 # =====================================================================
 #  HTTP SUNUCU
 # =====================================================================
@@ -1901,6 +1904,23 @@ class Istek(BaseHTTPRequestHandler):
                 if _gemini_anahtari():
                     sayfa = sayfa.replace("data-kurulum-rehber open>", "data-kurulum-rehber>")
                 return self._gonder(200, sayfa, "text/html; charset=utf-8")
+            if u.path == "/api/profiller":
+                return self._gonder(200, {"ok": True, "profiller": V122.profilleri_oku()})
+            if u.path == "/api/toplu-sablon":
+                bicim = (q.get("bicim") or ["xlsx"])[0]
+                try:
+                    veri = V122.sablon_xlsx() if bicim == "xlsx" else V122.sablon_csv()
+                    tip = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if bicim == "xlsx" else "text/csv; charset=utf-8"
+                    ad = "toplu_takip_sablon." + ("xlsx" if bicim == "xlsx" else "csv")
+                except Exception:
+                    veri, tip, ad = V122.sablon_csv(), "text/csv; charset=utf-8", "toplu_takip_sablon.csv"
+                self.send_response(200)
+                self.send_header("Content-Type", tip)
+                self.send_header("Content-Disposition", 'attachment; filename="' + ad + '"')
+                self.send_header("Content-Length", str(len(veri)))
+                self.end_headers()
+                self.wfile.write(veri)
+                return
             if u.path == "/api/durum":
                 from concurrent.futures import ThreadPoolExecutor
                 vekiller = [{"secim": k, "ad": f"Av. {v['ad'].capitalize()} {v['soyad']}"} for k, v in U.VEKILLER.items()]
@@ -1927,7 +1947,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -2101,6 +2121,16 @@ class Istek(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(pdf)
                 return
+            if u.path == "/api/profiller":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                if veri.get("islem") == "sil":
+                    lst = V122.profil_sil(str(veri.get("ad") or ""), str(veri.get("kimlik") or ""))
+                else:
+                    lst = V122.profil_kaydet(veri.get("profil") or {})
+                return self._gonder(200, {"ok": True, "profiller": lst})
+            if u.path == "/api/toplu-xml":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, toplu_xml_uret_web(veri))
             if u.path == "/api/xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, xml_uret(form))
@@ -2223,6 +2253,138 @@ def _gemini_ortam_esitle():
             os.environ["GEMINI_API_KEY"] = k
     except Exception:
         pass
+
+
+# ==================== v1.22.0: TBK m.100 mahsup, döviz notu, 2026 DTD normalizasyonu, toplu takip ====================
+def _v122_son_isle(res, form, tur):
+    if not isinstance(res, dict) or not res.get("xml"):
+        return res
+    xml = res["xml"]
+    takip = tarih_normalize(str(form.get("takip_tarihi") or "")) or datetime.now().strftime("%d/%m/%Y")
+    odemeler = form.get("tbk_odemeler") or []
+    if odemeler:
+        try:
+            xml, rapor = V122.tbk100_uygula(xml, odemeler, takip)
+            if rapor:
+                res["tbk100"] = rapor
+        except Exception as e:
+            log.warning("TBK m.100 mahsup uygulanamadı: %s", e)
+    para = str(form.get("v122_doviz") or "").upper()
+    if para in V122.DOVIZLER and tur not in ("bono", "cek", "adi"):
+        kur = V122.sayi(form.get("v122_kur"))
+        if kur <= 0:
+            k = V122.tcmb_kur(para, takip)
+            kur = float(k.get("kur") or 0)
+        if kur > 0:
+            xml = V122.doviz_notu_ekle(xml, para, kur)
+            res["v122_doviz"] = {"para": para, "kur": kur}
+    xml = V122.dtd_normalize(xml)
+    res["xml"] = xml
+    res["dtd_2026"] = True
+    for anahtar in ("yol", "yedek"):
+        try:
+            if res.get(anahtar) and Path(res[anahtar]).exists():
+                Path(res[anahtar]).write_text(xml, encoding="utf-8")
+        except Exception:
+            pass
+    return res
+
+
+def _v122_sar(fn, tur):
+    def sarili(form, *a, **k):
+        res = fn(form, *a, **k)
+        try:
+            t = tur
+            if tur == "senet":
+                t = str(((form or {}).get("senet") or {}).get("tur") or "bono")
+            return _v122_son_isle(res, form or {}, t)
+        except Exception as e:
+            log.warning("v1.22 son işlem hatası: %s", e)
+            return res
+    sarili.__name__ = getattr(fn, "__name__", "sarili")
+    return sarili
+
+
+xml_uret = _v122_sar(xml_uret, "senet")
+ilam_xml_uret_web = _v122_sar(ilam_xml_uret_web, "ilam")
+kira_xml_uret_web = _v122_sar(kira_xml_uret_web, "kira")
+nafaka_xml_uret_web = _v122_sar(nafaka_xml_uret_web, "nafaka")
+rehin_xml_uret_web = _v122_sar(rehin_xml_uret_web, "rehin")
+genel_xml_uret_web = _v122_sar(genel_xml_uret_web, "genel")
+
+
+def _v122_faiz_turu(s):
+    s = str(s or "").lower()
+    if "ticari" in s or "avans" in s or "reeskont" in s:
+        return "ticari"
+    if "mevduat" in s:
+        return "mevduat"
+    if "yok" in s:
+        return "yok"
+    return "yasal"
+
+
+def toplu_xml_uret_web(veri):
+    satirlar = veri.get("satirlar") or []
+    if not satirlar:
+        return {"ok": False, "hata": "Toplu takip için satır yok"}
+    takip = tarih_normalize(str(veri.get("takip_tarihi") or "")) or datetime.now().strftime("%d/%m/%Y")
+    alacakli = veri.get("alacakli") or {}
+    vs = str(veri.get("vekil_secim") or "")
+    ortak = {"takip_tarihi": takip, "alacakli": alacakli, "borclu_vekilleri": []}
+    if vs in U.VEKILLER:
+        ortak["vekil_secim"] = vs
+    else:
+        ortak["vekil_secim"] = "4"
+        vd = veri.get("vekil_diger") or {}
+        if not vd.get("adsoyad"):
+            try:
+                vk = vekilleri_yukle()
+                ilk = next(iter(vk.values())) if vk else {}
+                vd = {"adsoyad": ((ilk.get("ad") or "") + " " + (ilk.get("soyad") or "")).strip() or ilk.get("adsoyad") or "", "tc": ilk.get("tc") or "", "buro": ilk.get("buro") or "", "adres": ilk.get("adres") or "", "il": ilk.get("il") or "", "ilce": ilk.get("ilce") or ""}
+            except Exception:
+                vd = {}
+        ortak["vekil_diger"] = vd
+    xmller, hatalar = [], []
+    for i, s in enumerate(satirlar):
+        tur_m = str(s.get("tur") or "").lower()
+        kim = re.sub(r"\D", "", str(s.get("kimlik") or ""))
+        bo = {"tip": "kurum" if len(kim) == 10 or s.get("mersis") else "kisi", "ad": s.get("ad") or "", "kimlik": kim,
+              "vergi_dairesi": s.get("vd") or "", "mersis": s.get("mersis") or "", "adres": s.get("adres") or "", "il": s.get("il") or "",
+              "ilce": s.get("ilce") or "", "uets": s.get("uets") or "", "rol": "borclu"}
+        ft = _v122_faiz_turu(s.get("faiz_turu"))
+        para = str(s.get("para") or "TL").upper()
+        try:
+            if "kira" in tur_m:
+                f = dict(ortak, borclular=[bo], kira={"mod": "ornek7", "kira_turu": "konut_catili", "tasinmaz_adresi": s.get("adres") or "", "sozlesme_sekli": "yazili"},
+                         kalemler=[{"donem": s.get("aciklama") or "Kira", "aciklama": s.get("aciklama") or "Kira", "tutar": s.get("tutar"), "faiz_turu": ft, "faiz_baslangic": s.get("faiz_bas") or "", "secili": True}])
+                r = kira_xml_uret_web(f)
+            elif "bono" in tur_m or "senet" in tur_m or "cek" in tur_m or "çek" in tur_m:
+                st = "cek" if ("cek" in tur_m or "çek" in tur_m) else "bono"
+                kur_s = ""
+                if para in V122.DOVIZLER:
+                    kur_s = str((V122.tcmb_kur(para, takip) or {}).get("kur") or "")
+                f = dict(ortak, borclular=[bo], senet={"tur": st, "tutar": s.get("tutar"), "para": para if para in U.PARA_BIRIMLERI else "TL", "kur": kur_s, "vade": s.get("faiz_bas") or takip, "tanzim": s.get("faiz_bas") or takip})
+                r = xml_uret(f)
+            else:
+                f = dict(ortak, borclular=[bo], genel={"belge_turu": s.get("aciklama") or "Belge", "dayanak": s.get("aciklama") or ""},
+                         kalemler=[{"aciklama": s.get("aciklama") or "Asıl Alacak", "tutar": s.get("tutar"), "faiz_turu": ft, "faiz_baslangic": s.get("faiz_bas") or "", "secili": True}])
+                if para in V122.DOVIZLER:
+                    f["v122_doviz"] = para
+                r = genel_xml_uret_web(f)
+            if not r.get("ok") or not r.get("xml"):
+                raise ValueError(r.get("hata") or "XML üretilemedi")
+            xmller.append(r["xml"])
+        except Exception as e:
+            hatalar.append(f"{i + 1}. satır: {e}")
+    if not xmller:
+        return {"ok": False, "hata": "; ".join(hatalar) or "XML üretilemedi"}
+    xml = V122.toplu_birlestir(xmller)
+    CIKTI.mkdir(exist_ok=True)
+    ad = f"UYAP_TOPLU_TAKIP_{len(xmller)}_dosya_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xml"
+    (CIKTI / ad).write_text(xml, encoding="utf-8")
+    return {"ok": True, "xml": xml, "dosya_adi": ad, "dosya_sayisi": len(xmller), "hatalar": hatalar}
+
 
 
 def main():
@@ -2527,8 +2689,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.21.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.21.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.22.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.22.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3156,7 +3318,7 @@ button.ana:hover{background:var(--ana2)}
         <div class="izgara">
           <div class="alan" id="a_senet_tur"><label>Evrak Türü <span></span></label><select data-alan="senet.tur"><option value="">— seçin —</option><option value="bono">Bono</option><option value="cek">Çek</option><option value="adi">Adi Senet</option></select><div class="neden"></div></div>
           <div class="alan" id="a_senet_tutar"><label id="lblTutar">Tutar <span></span></label><input data-alan="senet.tutar" inputmode="decimal"><div class="neden"></div></div>
-          <div class="alan" id="a_senet_para"><label>Para Birimi <span></span></label><select data-alan="senet.para"><option value="">— seçin —</option><option>TL</option><option>EUR</option><option>USD</option><option>GBP</option></select><div class="neden"></div></div>
+          <div class="alan" id="a_senet_para"><label>Para Birimi <span></span></label><select data-alan="senet.para"><option value="">— seçin —</option><option>TL</option><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option></select><div class="neden"></div></div>
           <div class="alan" id="a_senet_vade"><label id="lblVade">Vade (GG/AA/YYYY) <span></span></label><input data-alan="senet.vade" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
           <div class="alan" id="a_senet_tanzim"><label id="lblTanzim">Tanzim (GG/AA/YYYY) <span></span></label><input data-alan="senet.tanzim" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
           <div class="alan" id="a_senet_tanzim_yeri"><label id="lblTanzimYeri">Tanzim Yeri <span></span></label><input data-alan="senet.tanzim_yeri"><div class="neden"></div></div>
@@ -3376,6 +3538,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/donemsel_faiz.js"></script>
 <script src="/uets.js"></script>
 <script src="/manuel_faiz.js"></script>
+<script src="/v122.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};

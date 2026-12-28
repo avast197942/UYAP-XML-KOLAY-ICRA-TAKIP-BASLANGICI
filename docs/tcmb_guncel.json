@@ -540,6 +540,8 @@
   "kaynak": "https://www.tcmb.gov.tr/kurlar/today.xml",
   "USD": 51.6265,
   "EUR": 55.255,
+  "GBP": 66.1696,
+  "CHF": 59.9712,
   "canli": true
  },
  "mevduat_faizi_mt04": {
@@ -904,5 +906,5 @@
    }
   ]
  },
- "guncelleme_tarihi": "2026-12-27T21:28:02+03:00"
+ "guncelleme_tarihi": "2026-12-28T02:22:44+03:00"
 }

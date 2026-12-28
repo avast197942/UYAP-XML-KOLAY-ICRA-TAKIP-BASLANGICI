@@ -1,4 +1,4 @@
-# Masaüstü sürümü: v1.21.0 (Mobil PWA v21)
+# Masaüstü sürümü: v1.22.0 (Mobil PWA v22)
 name: Build & Publish Windows EXE
 
 on:
@@ -43,7 +43,7 @@ jobs:
 
       - name: Build single-file Windows EXE
         run: |
-          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici --hidden-import uyap_ilam_motor --hidden-import uyap_ek_takipler --hidden-import uyap_donemsel_faiz --hidden-import uyap_rehin_motor --add-data "docs/donemsel_faiz.js;docs" --add-data "docs/manuel_faiz.js;docs" --add-data "docs/uets.js;docs" uyap_web.py
+          python -m PyInstaller --onefile --clean --name UYAP-XML-Kolay-Icra-Takip --hidden-import lxml --hidden-import lxml.etree --hidden-import fitz --hidden-import pymupdf --hidden-import requests --hidden-import uyap_xml_uretici --hidden-import uyap_ilam_motor --hidden-import uyap_ek_takipler --hidden-import uyap_donemsel_faiz --hidden-import uyap_rehin_motor --hidden-import uyap_v122 --hidden-import openpyxl --add-data "docs/donemsel_faiz.js;docs" --add-data "docs/manuel_faiz.js;docs" --add-data "docs/uets.js;docs" --add-data "docs/v122.js;docs" uyap_web.py
 
       - name: Smoke-test EXE on Windows (port 8766, no browser)
         shell: pwsh

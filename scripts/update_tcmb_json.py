@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """TCMB güncel verilerini docs/tcmb_guncel.json dosyasına yazar (mobil PWA için).
-Çek banka sorumluluk tutarı, reeskont/avans faiz tablosu ve günlük EUR/USD efektif satış kuru.
+Çek banka sorumluluk tutarı, reeskont/avans faiz tablosu ve günlük EUR/USD/GBP/CHF efektif satış kuru.
 TCMB'ye ulaşılamayan bölüm için önceki JSON değeri korunur. Kişisel veri içermez."""
 import json, sys, xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -42,7 +42,7 @@ def kurlar():
             sonuc = {"bulten_tarihi": root.get("Tarih") or "", "kaynak": url}
             for c in root.findall("Currency"):
                 kod = c.get("Kod")
-                if kod in ("EUR", "USD"):
+                if kod in ("EUR", "USD", "GBP", "CHF"):
                     for alan in ("BanknoteSelling", "ForexSelling"):
                         el = c.find(alan)
                         if el is not None and (el.text or "").strip():
