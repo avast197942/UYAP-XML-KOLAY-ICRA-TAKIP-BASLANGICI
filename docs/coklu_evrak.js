@@ -1,9 +1,121 @@
 /* v1.23.0 / Mobil PWA v23 — tek sayfada birden fazla bono/çek */
 (function (root) {
   "use strict";
-  var KURAL = " ÖNEMLİ — TEK SAYFADA BİRDEN FAZLA BONO/ÇEK OLABİLİR! Her sayfayı yukarıdan aşağıya (üst, orta, alt) ve soldan sağa tara. Sayfadaki her ayrı bono veya çeki say. Bulduğun HER bono/çeki \"senetler\" dizisinde AYRI bir öğe olarak döndür; ilkini okuduktan sonra ASLA durma! Sıralı bonolar/çekler çoğu zaman aynı borçlu, aynı alacaklı, aynı tutar ve aynı tanzim tarihine sahiptir; yalnızca vade (ödeme günü) veya çek no / senet no farklıdır. Vadesi, keşide/tanzim tarihi, çek no veya senet no farklı olan her evrakı AYRI listele! Aynı bono/çekin ön ve arka yüzü ayrı evrak değildir. Her öğeye bulunduğu sayfanın numarasını \"sayfa\" olarak yaz (ilk görüntü/sayfa = 1). Yanıta şunu da ekle: \"sayfa_evrak_sayisi\":1,\"senetler\":[{\"sayfa\":1,\"tur\":\"bono|cek\",\"tutar\":\"\",\"para\":\"\",\"tanzim\":\"GG/AA/YYYY\",\"vade\":\"GG/AA/YYYY\",\"ibraz_tarihi\":\"\",\"cek_no\":\"\",\"senet_no\":\"\",\"banka_adi\":\"\",\"banka_sube_adi\":\"\",\"tanzim_yeri\":\"\"}]. Üst düzey tutar/tanzim/vade alanlarına senetler dizisinin ilk öğesini yaz.";
+  var TTK676_KURALI = " TUTAR KURALI — TTK m. 676 / m. 778 / m. 784 (ÇOK ÖNEMLİ!): senetler dizisindeki HER bono/çek için İKİ ayrı alan döndür: \"tutar_rakam\" = tutar kutusunda RAKAMLA yazan tutar (ör. \"#1.750,00 TL#\" -> \"1750.00\"); \"tutar_yazi\" = \"Yukarıda yazılı yalnız ...\" satırında YAZIYLA yazan tutar, belgede gördüğün gibi AYNEN (ör. \"#Birmilyonyediyüzellibintürklirası#\"). Rakamla yazılı tutar ile yazıyla yazılı tutar arasında fark/çelişki varsa HER ZAMAN YAZIYLA YAZILI TUTAR esas alınır! Bu durumda \"tutar\" alanına yazıyla yazılı tutarın rakam karşılığını yaz ve \"tutar_not\" alanına Türkçe çelişki notu yaz (ör. \"TTK m. 676: Rakamla 1.750,00 TL yazsa da yazıyla 'Birmilyonyediyüzellibintürklirası' yazdığı için 1.750.000,00 TL esas alındı.\"). Yazıyla yazılan tutarı harf harf dikkatle oku: \"birmilyonyediyüzellibin\" = 1.750.000. Çelişki yoksa tutar = tutarın rakam karşılığı. Üst düzey tutar için de \"tutar_rakam\" ve \"tutar_yazi\" alanlarını ekle.";
+  var KURAL = " ÖNEMLİ — TEK SAYFADA BİRDEN FAZLA BONO/ÇEK OLABİLİR! Her sayfayı yukarıdan aşağıya (üst, orta, alt) ve soldan sağa tara. Sayfadaki her ayrı bono veya çeki say. Bulduğun HER bono/çeki \"senetler\" dizisinde AYRI bir öğe olarak döndür; ilkini okuduktan sonra ASLA durma! Sıralı bonolar/çekler çoğu zaman aynı borçlu, aynı alacaklı, aynı tutar ve aynı tanzim tarihine sahiptir; yalnızca vade (ödeme günü) veya çek no / senet no farklıdır. Vadesi, keşide/tanzim tarihi, çek no veya senet no farklı olan her evrakı AYRI listele! Aynı bono/çekin ön ve arka yüzü ayrı evrak değildir. Her öğeye bulunduğu sayfanın numarasını \"sayfa\" olarak yaz (ilk görüntü/sayfa = 1). Yanıta şunu da ekle: \"sayfa_evrak_sayisi\":1,\"senetler\":[{\"sayfa\":1,\"tur\":\"bono|cek\",\"tutar\":\"\",\"para\":\"\",\"tanzim\":\"GG/AA/YYYY\",\"vade\":\"GG/AA/YYYY\",\"ibraz_tarihi\":\"\",\"cek_no\":\"\",\"senet_no\":\"\",\"banka_adi\":\"\",\"banka_sube_adi\":\"\",\"tanzim_yeri\":\"\"}]. Üst düzey tutar/tanzim/vade alanlarına senetler dizisinin ilk öğesini yaz." + TTK676_KURALI;
 
-  var BANT_ISTEMI = "Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki görseller AYNI sayfanın parçalarıdır (üst yarı / alt yarı; yatay sayfada ayrıca sol yarı / sağ yarı). Görsellerin sırası ve hangi parçaya ait olduğu aşağıda yazılıdır. ÖNEMLİ — TEK SAYFADA BİRDEN FAZLA BONO/ÇEK OLABİLİR! Her parçayı üst, orta, alt ve soldan sağa tara. Üstteki ve alttaki her ayrı bono/çeki eksiksiz oku ve senetler dizisinde ayrı ayrı döndür! İlkini okuduktan sonra ASLA durma. Sıralı bonolar/çekler çoğu zaman aynı borçlu, alacaklı, tutar ve tanzim tarihine sahiptir; yalnızca ödeme günü (vade) veya çek no / senet no farklıdır; bunları ayrı listele. Aynı bono iki parçada birden görünüyorsa onu yalnızca BİR kez yaz. Yarım kesilmiş ve hiçbir tutar/tarih okunamayan parçayı evrak olarak yazma. ASLA tahmin yapma. Yalnızca şu JSON ile yanıt ver: {\"senetler\":[{\"sayfa\":1,\"tur\":\"bono|cek\",\"tutar\":\"\",\"para\":\"\",\"tanzim\":\"GG/AA/YYYY\",\"vade\":\"GG/AA/YYYY\",\"ibraz_tarihi\":\"\",\"cek_no\":\"\",\"senet_no\":\"\",\"banka_adi\":\"\",\"banka_sube_adi\":\"\"}]}";
+  var BANT_ISTEMI = "Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki görseller AYNI sayfanın parçalarıdır (üst yarı / alt yarı; yatay sayfada ayrıca sol yarı / sağ yarı). Görsellerin sırası ve hangi parçaya ait olduğu aşağıda yazılıdır. ÖNEMLİ — TEK SAYFADA BİRDEN FAZLA BONO/ÇEK OLABİLİR! Her parçayı üst, orta, alt ve soldan sağa tara. Üstteki ve alttaki her ayrı bono/çeki eksiksiz oku ve senetler dizisinde ayrı ayrı döndür! İlkini okuduktan sonra ASLA durma. Sıralı bonolar/çekler çoğu zaman aynı borçlu, alacaklı, tutar ve tanzim tarihine sahiptir; yalnızca ödeme günü (vade) veya çek no / senet no farklıdır; bunları ayrı listele. Aynı bono iki parçada birden görünüyorsa onu yalnızca BİR kez yaz. Yarım kesilmiş ve hiçbir tutar/tarih okunamayan parçayı evrak olarak yazma. ASLA tahmin yapma. Yalnızca şu JSON ile yanıt ver: {\"senetler\":[{\"sayfa\":1,\"tur\":\"bono|cek\",\"tutar\":\"\",\"para\":\"\",\"tanzim\":\"GG/AA/YYYY\",\"vade\":\"GG/AA/YYYY\",\"ibraz_tarihi\":\"\",\"cek_no\":\"\",\"senet_no\":\"\",\"banka_adi\":\"\",\"banka_sube_adi\":\"\"}]}" + TTK676_KURALI;
+
+
+  /* ---------------- Mobil PWA v24: TTK m. 676 — rakam ile yazı çelişirse YAZI esas alınır ---------------- */
+
+  var YAZI_BIRIM = { sifir: 0, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
+  var YAZI_ONLUK = { on: 10, yirmi: 20, otuz: 30, kirk: 40, elli: 50, altmis: 60, yetmis: 70, seksen: 80, doksan: 90 };
+  var YAZI_CARPAN = { yuz: 100, bin: 1000, milyon: 1e6, milyar: 1e9, trilyon: 1e12 };
+  var YAZI_ATLA = { turk: 1, lirasi: 1, lira: 1, tl: 1, try: 1, yalniz: 1, ve: 1, bedel: 1, bedeli: 1, tutar: 1, tutari: 1, karsiligi: 1, tam: 1, olarak: 1, eur: 1, euro: 1, usd: 1, dolar: 1, gbp: 1, sterlin: 1, kr: 1, adedi: 1 };
+  var YAZI_KELIMELER = Object.keys(YAZI_BIRIM).concat(Object.keys(YAZI_ONLUK), Object.keys(YAZI_CARPAN), Object.keys(YAZI_ATLA), ["kurus"]).sort(function (a, b) { return b.length - a.length; });
+
+  function yaziSadelestir(s) {
+    s = String(s || "").replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase();
+    var m = { "ı": "i", "ş": "s", "ğ": "g", "ü": "u", "ö": "o", "ç": "c", "â": "a", "î": "i", "û": "u" };
+    return s.replace(/[ışğüöçâîû]/g, function (c) { return m[c] || c; });
+  }
+  function yaziParcala(metin) {
+    var kelimeler = [], parcalar = metin.split(/[^a-z]+/);
+    for (var p = 0; p < parcalar.length; p++) {
+      var parca = parcalar[p], i = 0;
+      while (i < parca.length) {
+        var bulundu = false;
+        for (var k = 0; k < YAZI_KELIMELER.length; k++) {
+          var w = YAZI_KELIMELER[k];
+          if (parca.substr(i, w.length) === w) { kelimeler.push(w); i += w.length; bulundu = true; break; }
+        }
+        if (!bulundu) return null;
+      }
+    }
+    return kelimeler;
+  }
+  function yaziTamsayi(kelimeler) {
+    var sonuc = 0, mevcut = 0, gorulen = false;
+    kelimeler.forEach(function (k) {
+      if (YAZI_ATLA[k]) return;
+      gorulen = true;
+      if (k in YAZI_BIRIM) mevcut += YAZI_BIRIM[k];
+      else if (k in YAZI_ONLUK) mevcut += YAZI_ONLUK[k];
+      else if (k === "yuz") mevcut = (mevcut || 1) * 100;
+      else if (k === "bin") { sonuc += (mevcut || 1) * 1000; mevcut = 0; }
+      else {
+        var c = YAZI_CARPAN[k];
+        if (sonuc < c) sonuc = ((sonuc + mevcut) || 1) * c;
+        else sonuc = sonuc + (mevcut || 1) * c;
+        mevcut = 0;
+      }
+    });
+    return gorulen ? sonuc + mevcut : null;
+  }
+  function turkceYaziTutaraCevir(metin) {
+    if (metin && typeof metin === "object") metin = metin.deger;
+    if (metin === null || metin === undefined) return null;
+    var ham = String(metin).trim();
+    if (!ham) return null;
+    if (/^[\d.,\s#*]+(tl|try|₺)?$/i.test(ham)) { var t0 = tutar(ham); return t0 ? parseFloat(t0) : null; }
+    var s = yaziSadelestir(ham).replace(/[#*()\[\]{}"':;_\-\/]+/g, " ");
+    var kurus = 0, ana = s, m = /kurus/.exec(s);
+    if (m) ana = s.slice(0, m.index);
+    var kel = yaziParcala(ana);
+    if (kel === null) return null;
+    if (m) {
+      var sonLira = -1;
+      kel.forEach(function (k, idx) { if (k === "lira" || k === "lirasi" || k === "tl") sonLira = idx; });
+      var kurusKel = [];
+      if (sonLira >= 0) { kurusKel = kel.slice(sonLira + 1); kel = kel.slice(0, sonLira + 1); }
+      else if (!kel.some(function (k) { return !YAZI_ATLA[k]; })) { kurusKel = kel; kel = []; }
+      if (kurusKel.length) {
+        var kv = yaziTamsayi(kurusKel);
+        if (kv !== null && kv >= 0 && kv < 100) kurus = kv;
+      } else {
+        var rk = /^\s*(\d{1,2})(?!\d)/.exec(s.slice(m.index + m[0].length));
+        if (rk) kurus = parseInt(rk[1], 10);
+      }
+    }
+    var tam = yaziTamsayi(kel);
+    if (tam === null) { tam = 0; if (!kurus) return null; }
+    if (tam <= 0 && !kurus) return null;
+    return Math.round((tam + kurus / 100) * 100) / 100;
+  }
+  function trPara(x) {
+    var p = (Math.round(Number(x) * 100) / 100).toFixed(2).split(".");
+    return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + p[1];
+  }
+  function sayiya(v) { var t = tutar(v); return t ? parseFloat(t) : null; }
+  function ttk676Uygula(sn) {
+    if (!sn || typeof sn !== "object") return sn;
+    var yaziHam = sn.tutar_yazi;
+    if (!duz(yaziHam) && sn.senet && typeof sn.senet === "object") {
+      yaziHam = sn.senet.tutar_yazi;
+      if (!sn.tutar_rakam) sn.tutar_rakam = sn.senet.tutar_rakam;
+    }
+    var yaziMetin = duz(yaziHam);
+    if (!yaziMetin && /[A-Za-zÇĞİÖŞÜçğıöşü]/.test(duz(sn.tutar))) { yaziHam = duz(sn.tutar); yaziMetin = yaziHam; }
+    if (!yaziMetin) return sn;
+    var yazi = turkceYaziTutaraCevir(yaziHam);
+    if (yazi === null || !(yazi > 0)) return sn;
+    var rakam = sayiya(sn.tutar_rakam);
+    var mevcut = sayiya(sn.tutar);
+    var kars = mevcut !== null ? mevcut : rakam;
+    if (kars !== null && Math.abs(yazi - kars) <= 0.01) return sn;
+    var rakamG = rakam !== null ? rakam : mevcut;
+    var temiz = yaziMetin.replace(/^[#*\s]+|[#*\s]+$/g, "");
+    var notu = rakamG !== null
+      ? ("TTK m. 676: Rakamla " + trPara(rakamG) + " TL yazsa da yazıyla '" + temiz + "' yazdığı için " + trPara(yazi) + " TL esas alındı.")
+      : ("TTK m. 676: Tutar yazıyla '" + temiz + "' olarak yazdığı için " + trPara(yazi) + " TL esas alındı.");
+    if (sn.tutar && typeof sn.tutar === "object") { sn.tutar = Object.assign({}, sn.tutar, { deger: yazi.toFixed(2), durum: "supheli", neden: notu }); }
+    else sn.tutar = yazi.toFixed(2);
+    sn.tutar_durum = "tereddutlu";
+    sn.tutar_not = notu;
+    return sn;
+  }
+  function ttk676Liste(liste) { (liste || []).forEach(function (x) { try { ttk676Uygula(x); } catch (e) { } }); return liste; }
 
   function duz(v) {
     if (v && typeof v === "object") v = v.deger;
@@ -219,7 +331,9 @@
         }
       }
     }
+    ttk676Liste(liste);
     liste = sirala(tekillestir(liste));
+    ttk676Liste(liste);
     var sayfaSayisi = Math.max(1, (files || []).length);
     var tur = duz(liste[0] && liste[0].tur) || duz(parsed && parsed.tur);
     return { liste: liste, rozet: rozet(liste.length, sayfaSayisi, tur), bant: bantYapildi };
@@ -240,5 +354,5 @@
     el.style.display = metin ? "block" : "none";
   }
 
-  root.UYAP_COKLU_EVRAK = { KURAL: KURAL, tamamla: tamamla, tekillestir: tekillestir, sirala: sirala, ilkListe: ilkListe, kontrolSayfalari: kontrolSayfalari, rozet: rozet, rozetGoster: rozetGoster, duz: duz };
+  root.UYAP_COKLU_EVRAK = { TTK676_KURALI: TTK676_KURALI, turkceYaziTutaraCevir: turkceYaziTutaraCevir, ttk676Uygula: ttk676Uygula, ttk676Liste: ttk676Liste, KURAL: KURAL, tamamla: tamamla, tekillestir: tekillestir, sirala: sirala, ilkListe: ilkListe, kontrolSayfalari: kontrolSayfalari, rozet: rozet, rozetGoster: rozetGoster, duz: duz };
 })(typeof window !== "undefined" ? window : globalThis);

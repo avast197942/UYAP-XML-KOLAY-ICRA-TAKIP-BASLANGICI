@@ -731,6 +731,22 @@
       liste.map(function (x) { return '<option value="' + escHtml(x.iban) + '">' + escHtml(x.ad + " — " + x.iban) + "</option>"; }).join("");
   }
 
+  function evFaizGoster() {
+    const fo = $("#faizOrani");
+    let v = fo ? String(fo.value || "").trim() : "";
+    if (!v) { try { const fv = varsayilanFaiz(state.tur, state.para, ($("#takipTarihi") || {}).value || ""); v = fv && isFinite(fv.oran) ? trSayi(fv.oran) : ""; } catch (e) { } }
+    if (!v && state.para === "TL") v = "39,75";
+    const n = parseSayi(v);
+    return isFinite(n) ? trSayi(n) : v;
+  }
+  function evKomisyonGoster(ev) {
+    if (ev.komisyon_aktif === false || state.tur === "adi") return "0,00";
+    const t = parseSayi(ev.tutar);
+    if (!isFinite(t) || t <= 0) return "";
+    let matrah = t;
+    if (state.tur === "cek") { const o = parseSayi(ev.odeme_tutari); if (isFinite(o) && o > 0) matrah = Math.max(0, t - o); }
+    return trSayi(round2(matrah * 0.003));
+  }
   function renderEvraklar() {
     const wrap = $("#evrakListesi");
     wrap.innerHTML = "";
@@ -759,7 +775,12 @@
           '<div class="alan"><label>Tanzim Yeri</label><input type="text" class="ev-yer" value="' + escHtml(ev.tanzim_yeri) + '" placeholder="Örn: ALANYA"></div>';
       card.innerHTML = '<div class="alt-baslik"><span>' + baslik + "</span>" + (state.evraklar.length > 1 ? '<button type="button" class="btn-mini kirmizi ev-sil">Sil</button>' : "") + "</div>" +
         '<div class="izgara2"><div class="alan"><label>Tutar (' + state.para + ') *</label><input type="text" inputmode="decimal" class="ev-tutar" value="' + escHtml(ev.tutar) + '" placeholder="Örn: 150000,00"></div>' +
-        '<div class="alan"><label>' + (isCek ? "Düzenleme (Keşide) Tarihi" : "Tanzim Tarihi") + '</label><input type="text" inputmode="numeric" class="ev-tanzim" value="' + escHtml(ev.tanzim) + '" placeholder="GG/AA/YYYY"></div>' + fieldsHtml + "</div>" + cekBankaHtml;
+        '<div class="alan"><label>' + (isCek ? "Düzenleme (Keşide) Tarihi" : "Tanzim Tarihi") + '</label><input type="text" inputmode="numeric" class="ev-tanzim" value="' + escHtml(ev.tanzim) + '" placeholder="GG/AA/YYYY"></div>' + fieldsHtml + "</div>" +
+        '<div class="izgara2 ev-ek-bilgi" style="margin-top:6px"><div class="alan"><label>Faiz Oranı (%)</label><input type="text" class="ev-faiz" readonly value="' + escHtml(evFaizGoster()) + '"></div>' +
+        (isCek ? '' : '<div class="alan"><label>Kısmi Ödeme</label><input type="text" class="ev-kismi" readonly value="' + escHtml(ev.kismi_odeme || "0") + '"></div>') +
+        '<div class="alan"><label>Komisyon (%0,3)</label><input type="text" class="ev-komisyon" readonly value="' + escHtml(evKomisyonGoster(ev)) + '"></div></div>' +
+        (ev.tutar_not ? '<div class="uyari-kutu sari ev-tutar-not" style="margin-top:6px">⚠️ ' + escHtml(ev.tutar_not) + ' <button type="button" class="btn-mini ev-tutar-onay">✓ Doğrudur</button></div>' : '') +
+        cekBankaHtml;
       const bind = function (sel, key) {
         const el = $(sel, card);
         if (!el) return;
@@ -777,6 +798,8 @@
           guncelleCanliOzet();
         });
       };
+      const onayBtn = $(".ev-tutar-onay", card);
+      if (onayBtn) onayBtn.addEventListener("click", function () { ev.tutar_not = ""; renderEvraklar(); });
       bind(".ev-tutar", "tutar"); bind(".ev-tanzim", "tanzim"); bind(".ev-vade", "vade");
       bind(".ev-ibraz", "ibraz_tarihi"); bind(".ev-cekno", "cek_no"); bind(".ev-banka", "banka_adi");
       bind(".ev-sube", "banka_sube_adi"); bind(".ev-yer", "tanzim_yeri");
@@ -1228,6 +1251,14 @@
       if (root.UYAP_COKLU_EVRAK) {
         try { cokluSonuc = await root.UYAP_COKLU_EVRAK.tamamla(liste, parsed, key, modelleri); } catch (eCoklu) { cokluSonuc = null; }
       }
+      // v24: TTK m. 676 — yazıyla tutar rakamdan farklıysa YAZI esas alınır (deterministik güvenlik ağı)
+      try {
+        if (root.UYAP_COKLU_EVRAK && root.UYAP_COKLU_EVRAK.ttk676Uygula) {
+          root.UYAP_COKLU_EVRAK.ttk676Uygula(parsed);
+          if (cokluSonuc && cokluSonuc.liste) root.UYAP_COKLU_EVRAK.ttk676Liste(cokluSonuc.liste);
+        }
+      } catch (eTtk) { }
+      const tutarBicim = function (v) { const n = parseSayi(v); return (isFinite(n) && n > 0 && /^\d+(\.\d+)?$/.test(String(v).trim())) ? trSayi(n) : v; };
       if (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste.length) {
         const ilkC = cokluSonuc.liste[0];
         ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(ilkC[k]); if (v) parsed[k] = v; });
@@ -1239,12 +1270,16 @@
       }
       const ev0 = state.evraklar[0];
       ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { if (parsed[k]) ev0[k] = typeof parsed[k] === "object" ? (parsed[k].deger || "") : parsed[k]; });
+      ev0.tutar = tutarBicim(ev0.tutar);
+      ev0.tutar_not = (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste[0] && cokluSonuc.liste[0].tutar_not) || parsed.tutar_not || "";
       if (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste.length > 1) {
         const yeniListe = [ev0];
         for (let ci = 1; ci < cokluSonuc.liste.length; ci++) {
           const c = cokluSonuc.liste[ci] || {};
           const ev = yeniEvrak();
           ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(c[k]); if (v) ev[k] = v; });
+          ev.tutar = tutarBicim(ev.tutar);
+          ev.tutar_not = c.tutar_not || "";
           if (!ev.vade && ev.ibraz_tarihi && state.tur !== "cek") ev.vade = ev.ibraz_tarihi;
           yeniListe.push(ev);
         }

@@ -35,10 +35,10 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 import uyap_rehin_motor as RM  # noqa: E402  v1.20.0 İpotek & Rehin
 import uyap_v122 as V122  # noqa: E402  v1.22.0 TBK m.100, döviz, toplu takip, profiller
-import uyap_coklu_evrak as CE  # noqa: E402  v1.23.0 tek sayfada birden fazla bono/çek
+import uyap_coklu_evrak as CE  # noqa: E402  v1.24.0 tek sayfada birden fazla bono/çek
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.23.0"
+APP_VERSION = "1.24.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -644,11 +644,13 @@ JSON ŞEMASI (başka metin yazma, sadece JSON). Her alan {"deger": ..., "durum":
 {
   "sayfa_evrak_sayisi": 1,
   "senetler": [
-    {"sayfa": 1, "senet_no": {"deger": null, "durum": "...", "neden": "..."}, "tur": {"deger": "bono", "durum": "...", "neden": "..."}, "tutar": {"deger": null, "durum": "...", "neden": "..."}, "para": {"deger": "TL", "durum": "...", "neden": "..."}, "vade": {"deger": "GG/AA/YYYY", "durum": "...", "neden": "..."}, "tanzim": {"deger": "GG/AA/YYYY", "durum": "...", "neden": "..."}, "cek_no": {"deger": null, "durum": "...", "neden": "..."}, "ibraz_tarihi": {"deger": null, "durum": "...", "neden": "..."}}
+    {"sayfa": 1, "senet_no": {"deger": null, "durum": "...", "neden": "..."}, "tur": {"deger": "bono", "durum": "...", "neden": "..."}, "tutar": {"deger": null, "durum": "...", "neden": "..."}, "tutar_rakam": {"deger": "rakamla yazan tutar" | null, "durum": "...", "neden": "..."}, "tutar_yazi": {"deger": "yazıyla yazan tutar, aynen" | null, "durum": "...", "neden": "..."}, "para": {"deger": "TL", "durum": "...", "neden": "..."}, "vade": {"deger": "GG/AA/YYYY", "durum": "...", "neden": "..."}, "tanzim": {"deger": "GG/AA/YYYY", "durum": "...", "neden": "..."}, "cek_no": {"deger": null, "durum": "...", "neden": "..."}, "ibraz_tarihi": {"deger": null, "durum": "...", "neden": "..."}}
   ],
   "senet": {
     "tur":        {"deger": "bono" | "cek" | "adi" | null, "durum": "...", "neden": "..."},
     "tutar":      {"deger": "rakam olarak, ör. 25000.00" | null, "durum": "...", "neden": "..."},
+    "tutar_rakam":{"deger": "rakamla yazan tutar" | null, "durum": "...", "neden": "..."},
+    "tutar_yazi": {"deger": "\"Yukarıda yazılı yalnız ...\" satırındaki yazıyla tutar, aynen" | null, "durum": "...", "neden": "..."},
     "para":       {"deger": "TL" | "EUR" | "USD" | "GBP" | null, "durum": "...", "neden": "..."},
     "vade":       {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
     "tanzim":     {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
@@ -693,6 +695,16 @@ def _v123_senet_dogrula(it):
     sf = CE.sayfa_no(it)
     if sf:
         d["sayfa"] = sf
+    # v1.24.0: TTK m. 676 — yazıyla tutar rakamdan farklıysa YAZI esas alınır (deterministik)
+    for _k in ("tutar_yazi", "tutar_rakam"):
+        if _k in it:
+            d[_k] = it[_k]
+        elif isinstance(it.get("senet"), dict) and _k in it["senet"]:
+            d[_k] = it["senet"][_k]
+    try:
+        CE.ttk676_uygula(d)
+    except Exception as _e:
+        log.warning("TTK m. 676 kontrolü başarısız: %s", _e)
     return d
 
 
@@ -906,6 +918,16 @@ class BelgeOkuyucu:
                     if (_dv is None or str(_dv).strip() == "") and _ev not in (None, ""):
                         _ilk[_k] = _eski[_k]
                 sonuc["senet"] = _ilk
+            # v1.24.0: ilk okumadaki yazıyla tutar bilgisi çoklu listede yoksa oradan tamamla
+            try:
+                _hs = ham.get("senet") if isinstance(ham, dict) and isinstance(ham.get("senet"), dict) else {}
+                if not CE._duz(_ilk.get("tutar_yazi")) and CE._duz(_hs.get("tutar_yazi")) and len(_liste) == 1:
+                    _ilk["tutar_yazi"] = _hs.get("tutar_yazi")
+                    if _hs.get("tutar_rakam"):
+                        _ilk["tutar_rakam"] = _hs.get("tutar_rakam")
+                    CE.ttk676_uygula(_ilk)
+            except Exception as _e:
+                log.warning("TTK m. 676 ilk senet kontrolü başarısız: %s", _e)
             sonuc["evrak_sayisi"] = len(_liste)
             _t0 = (sonuc.get("senet") or {}).get("tur")
             _t0 = _t0.get("deger") if isinstance(_t0, dict) else _t0
@@ -2773,8 +2795,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.23.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.23.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.24.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.24.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -4311,8 +4333,41 @@ function borcluEkle(){ borcluVeri = borcluDegerleriTopla(); const bos={deger:nul
 function borcluSil(i){ borcluVeri = borcluDegerleriTopla(); if(borcluVeri.length<=1){alert("En az bir borçlu olmalı");return;} borcluVeri.splice(i,1); borclulariCiz(); ozetGuncelle(); }
 
 
-// ---------- v1.23.0: tek sayfada birden fazla bono/çek ----------
+// ---------- v1.24.0: tek sayfada birden fazla bono/çek ----------
 function cokluEvrakDeger(a){ if(a && typeof a === "object") return (a.deger===null||a.deger===undefined) ? "" : a.deger; return (a===null||a===undefined) ? "" : a; }
+// v1.24.0: ek bonolarda Faiz Oranı asla boş kalmaz — Bono 1'deki aktif TCMB oranı kullanılır
+function ekBonoFaizVarsayilan(){
+  const f = $("#faiz") ? String($("#faiz").value||"").trim() : "";
+  if(f) return f;
+  const paraEl = girdiBul("senet.para");
+  const para = paraEl ? (paraEl.value||"TL") : "TL";
+  return para==="TL" ? "39,75" : "";
+}
+function ekBonoFaizDoldur(){
+  const f = ekBonoFaizVarsayilan();
+  if(!f) return;
+  let degisti = false;
+  ekBonolar.forEach((b,i)=>{
+    if(!String(b.faiz||"").trim()){
+      b.faiz = f; degisti = true;
+      const el = document.querySelector('[data-ekalan="faiz"][data-i="'+i+'"]');
+      if(el && !String(el.value||"").trim()) el.value = f;
+    }
+  });
+  return degisti;
+}
+// v1.24.0: Bono 1 tutarındaki TTK m. 676 uyarısında "Tereddütlü" rozeti ve ✓ Doğrudur düğmesi korunur
+function ttk676RozetKoruma(){
+  const el = girdiBul("senet.tutar"); if(!el) return;
+  const kap = el.closest(".alan"); if(!kap) return;
+  const nd = kap.querySelector(".neden");
+  const metin = nd ? String(nd.textContent||"") : "";
+  if(/TTK m\. 676/.test(metin) && String(el.value||"").trim() && !kap.querySelector(".onayla")){
+    kap.dataset.durum = "supheli";
+    durumGoster(kap, "supheli", metin);
+  }
+}
+function ekTutarOnayla(i){ if(ekBonolar[i]){ ekBonolar[i].not = ""; ekBonolariCiz(); } }
 function cokluEvrakUygula(j){
   const liste = Array.isArray(j && j.senetler) ? j.senetler : [];
   const rozet = (j && j.coklu_evrak_rozet) || "";
@@ -4329,9 +4384,15 @@ function cokluEvrakUygula(j){
       if(!vade) vade = cokluEvrakDeger(e.ibraz_tarihi);
       ekBonolar.push({tutar: t==="" ? "" : trSayi(t), tanzim: String(cokluEvrakDeger(e.tanzim)||""), vade: String(vade||""),
         cek_no: String(cokluEvrakDeger(e.cek_no)||""), banka_adi: String(cokluEvrakDeger(e.banka_adi)||""), banka_sube_adi: String(cokluEvrakDeger(e.banka_sube_adi)||""),
-        faiz: $("#faiz") ? $("#faiz").value : "", komisyon: true, tazminat: true, odeme: "0", bankaSecim: "hayir", kaynak: "OCR", not: ""});
+        tanzim_yeri: String(cokluEvrakDeger(e.tanzim_yeri)||""),
+        faiz: ekBonoFaizVarsayilan(), komisyon: true, tazminat: true, odeme: "0", bankaSecim: "hayir", kaynak: "OCR",
+        not: String((e.tutar && typeof e.tutar==="object" && e.tutar.durum==="supheli" && e.tutar.neden) || e.tutar_not || ""), tutarOnay: false});
     }
   }
+  // v1.24.0: ek bonoda tanzim yeri okunamadıysa ve Bono 1 ile aynı sayfadaki sıralı bono ise Bono 1'in tanzim yeri yazılır
+  const yer1 = girdiBul("senet.tanzim_yeri") ? String(girdiBul("senet.tanzim_yeri").value||"").trim() : "";
+  if(yer1) ekBonolar.forEach(b=>{ if(b.kaynak==="OCR" && !String(b.tanzim_yeri||"").trim()) b.tanzim_yeri = yer1; });
+  ekBonoFaizDoldur();
   cokluEvrakRozetGoster(liste.length > 1 ? rozet : "");
 }
 function cokluEvrakRozetGoster(metin){
@@ -4385,9 +4446,11 @@ function sayfaDegis(d){ const n=durum.sayfa+d; if(n>=0&&n<durum.onizleme.length)
 function yakinlas(d){ durum.zoom=Math.min(4, Math.max(0.5, durum.zoom+d)); onizlemeGoster(); }
 
 async function faizGuncelle(){
-  if(durum.faizElle) return;
+  if(durum.faizElle){ try{ ekBonoFaizDoldur(); }catch(e){} return; }
   const tur=girdiBul("senet.tur").value||"bono", para=girdiBul("senet.para").value||"TL";
   try{ const r=await fetch("/api/faiz?tur="+tur+"&para="+para); const j=await r.json(); $("#faiz").value=trSayi(j.oran); $("#faizKaynak").textContent = j.kaynak || "TCMB'den otomatik"; $("#faizKaynak").title=j.kaynak||""; }catch(e){}
+  try{ ekBonoFaizDoldur(); }catch(e){}
+  try{ ttk676RozetKoruma(); }catch(e){}
   harcaHesapla();
 }
 function evrakTuruSec(tur){
@@ -4856,6 +4919,7 @@ function ekBonolariCiz(){
     + '<div class="alan"><label>'+(cekMi?'Çek Tutarı':'Tutar')+'</label><input data-ekalan="tutar" data-i="'+i+'" inputmode="decimal" value="'+esc(b.tutar||"")+'"></div>'
     + '<div class="alan"><label>'+(cekMi?'Düzenleme Tarihi':'Tanzim')+' (GG/AA/YYYY)</label><input data-ekalan="tanzim" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.tanzim||"")+'"></div>'
     + '<div class="alan"><label>'+(cekMi?'İbraz Tarihi':'Vade')+' (GG/AA/YYYY)</label><input data-ekalan="vade" data-i="'+i+'" placeholder="GG/AA/YYYY" value="'+esc(b.vade||"")+'"></div>'
+    + (cekMi ? "" : ('<div class="alan"><label>Tanzim Yeri</label><input data-ekalan="tanzim_yeri" data-i="'+i+'" placeholder="Örn. ALANYA" value="'+esc(b.tanzim_yeri||"")+'"></div>'))
     + (cekMi ? ('<div class="alan"><label>Çek No</label><input data-ekalan="cek_no" data-i="'+i+'" value="'+esc(b.cek_no||"")+'"></div>'
       + '<div class="alan"><label>Banka Adı</label><input data-ekalan="banka_adi" data-i="'+i+'" value="'+esc(b.banka_adi||"")+'"></div>'
       + '<div class="alan"><label>Şube Adı</label><input data-ekalan="banka_sube_adi" data-i="'+i+'" value="'+esc(b.banka_sube_adi||"")+'"></div>') : "")
@@ -4871,7 +4935,7 @@ function ekBonolariCiz(){
 
     + (cekMi ? ('<div class="alan"><label>%10 Çek Tazminatı</label><label style="justify-content:flex-start"><input type="checkbox" data-ekalan="tazminat" data-i="'+i+'" '+(b.tazminat!==false?"checked":"")+' style="width:auto"> %10 tazminat eklensin</label><div class="ipucu" id="ekTaz'+i+'"></div></div>') : "")
     + '<div class="alan"><label>Binde 3 Komisyon</label><label style="justify-content:flex-start"><input type="checkbox" data-ekalan="komisyon" data-i="'+i+'" '+(b.komisyon?"checked":"")+' style="width:auto"> %0,3 komisyon eklensin</label><div class="ipucu" id="ekKom'+i+'"></div></div>'
-    + (b.not ? '<div class="alan genis"><div class="neden" style="display:block;color:var(--sari)">⚠️ '+esc(b.not)+'</div></div>' : "")
+    + (b.not ? '<div class="alan genis ekTutarNot" data-durum="supheli"><label>Tutar <span><span class="durum supheli">Tereddütlü — kontrol edin</span> <button type="button" class="onayla" onclick="ekTutarOnayla('+i+')" title="Değer doğruysa onaylayın; yanlışsa alanı doğrudan düzeltin">✓ Doğrudur</button></span></label><div class="neden" style="display:block;color:var(--sari)">⚠️ '+esc(b.not)+'</div></div>' : "")
     + '</div></div>').join("");
   const bas=$("#bono1Bas"); if(bas){ bas.style.display = ekBonolar.length ? "" : "none"; bas.textContent = cekMi ? "Çek 1" : "Bono 1"; }
   toplamOzetGuncelle();
@@ -4879,7 +4943,7 @@ function ekBonolariCiz(){
 function bonoEkle(veri){
   const turEl=girdiBul("senet.tur");
   const tur = turEl ? turEl.value : "bono";
-  ekBonolar.push(Object.assign({tutar:"", tanzim:"", vade:"", cek_no:"", banka_adi:"", banka_sube_adi:"", faiz:$("#faiz").value, komisyon: tur!=="adi", tazminat: tur==="cek", odeme:"0", bankaSecim:"hayir", kaynak:"", not:""}, veri||{}));
+  ekBonolar.push(Object.assign({tutar:"", tanzim:"", vade:"", cek_no:"", banka_adi:"", banka_sube_adi:"", faiz:ekBonoFaizVarsayilan(), komisyon: tur!=="adi", tazminat: tur==="cek", odeme:"0", bankaSecim:"hayir", kaynak:"", not:""}, veri||{}));
   ekBonolariCiz();
 }
 function bonoSil(i){ ekBonolar.splice(i,1); ekBonolariCiz(); ozetGuncelle(); }

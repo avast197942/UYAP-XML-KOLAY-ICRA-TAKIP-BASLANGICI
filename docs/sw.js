@@ -1,5 +1,5 @@
-const CACHE = 'uyap-xml-pwa-v23';
-const ASSETS = ['./', './index.html', './uets.js?v=23', './donemsel_faiz.js?v=23', './manuel_faiz.js?v=23', './takip_talebi.js?v=23', './coklu_evrak.js?v=23', './app.js?v=23', './ilam.js?v=23', './ek_takipler.js?v=23', './rehin.js?v=23', './v122.js?v=23', './manifest.json', './icon-192.png', './icon-512.png', './tcmb_guncel.json'];
+const CACHE = 'uyap-xml-pwa-v24';
+const ASSETS = ['./', './index.html', './uets.js?v=24', './donemsel_faiz.js?v=24', './manuel_faiz.js?v=24', './takip_talebi.js?v=24', './coklu_evrak.js?v=24', './app.js?v=24', './ilam.js?v=24', './ek_takipler.js?v=24', './rehin.js?v=24', './v122.js?v=24', './manifest.json', './icon-192.png', './icon-512.png', './tcmb_guncel.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(ASSETS.map(a => c.add(a).catch(() => {})))).then(() => self.skipWaiting()));
