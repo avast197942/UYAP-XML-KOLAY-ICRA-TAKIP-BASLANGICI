@@ -1,5 +1,16 @@
 # Değişiklik Günlüğü (CHANGELOG)
 
+## v1.28.0 / Mobil PWA v28 — Güncelleme Notu (28.12.2026)
+
+### Düzeltilen hatalar
+- **Alacaklı Vekili hatası:** Kayıtlı vekil bulunmadığında Bono ve diğer takiplerde XML oluşturmayı engelleyen "Diğer vekil için ad soyad girin" hatası ve benzer vekil hataları kaldırıldı. Bu bölüm artık "Alacaklı Vekili (Kendi Bilgileriniz)" olarak adlandırılıyor. Ayarlar'da kayıtlı Alacaklı Vekili otomatik seçilir; vekil bilgisi yoksa veya "Vekilsiz / Asil Takip" seçilirse XML, alacaklı vekili eklenmeden oluşturulur.
+- **Önizleme:** Masaüstü önizlemesinde elle girilen Alacaklı Vekili adının yanlış görünmesi düzeltildi. Mobilde Alacaklı Vekili yokken bazı takip türlerine boş/varsayılan vekil yazılması giderildi.
+
+### Yeni özellikler
+- **Karşı Taraf (Borçlu) Vekili Var mı?:** Masaüstü ve mobilde Bono, Çek, Adi Senet, İlam, Kira & Tahliye, Nafaka, Genel Haciz ve İpotek & Rehin takiplerinin tamamına **Yok / Var** seçimi eklendi. Varsayılan seçim **Yok**'tur; bu durumda borçlu vekili XML'e, önizlemeye, Word ve PDF'e yazılmaz ve XML oluşturma engellenmez.
+- **Var** seçildiğinde Ad Soyad, Baro/Sicil, PTT UETS, Adres ve Tebligat Muhatabı (Avukata / Doğrudan Borçluya — Tebligat K. m. 11) alanları açılır. Borçlu vekili mevcut Sinerji uyumlu biçimde XML'e yazılır.
+- **Otomatik algılama:** İlam veya diğer belgeler okunurken karşı taraf vekili tespit edilirse seçim otomatik olarak **Var** olur ve bulunan bilgiler doldurulur. Seçim taslaklarla birlikte kaydedilir.
+
 ## v1.27.0 / Mobil PWA v27 — Güncelleme Notu (28.12.2026)
 
 ### Düzeltilen hatalar

@@ -662,6 +662,7 @@
       var y = xml;
       try {
         y = MASAUSTU ? M.dtdNormalize(xml) : mobilIsle(xml);
+        if (!MASAUSTU && root.UYAP_V125 && root.UYAP_V125.mobilXmlIsle) y = root.UYAP_V125.mobilXmlIsle(y);
         if (MASAUSTU) SON.rapor = root.__v122SonRapor || null;
       } catch (e) { console.warn("v122 tt", e); }
       SON.xml = y;

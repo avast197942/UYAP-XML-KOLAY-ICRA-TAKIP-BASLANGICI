@@ -109,6 +109,306 @@
     setTimeout(function () { panelleriYerlestir(); uyarilariYenile(); }, 300);
   }
 
+
+  // ---------------- v1.28.0 / Mobil v28: Karşı Taraf (Borçlu) Vekili ----------------
+  var KV_TURLER = ["bono", "cek", "adi", "ilam", "kira", "nafaka", "genel", "rehin"];
+  var kv = {};
+  function kvBos() { return { ad_soyad: "", baro_sicil: "", uets: "", adres: "", tc: "" }; }
+  function kvDurum(tur) {
+    if (!kv[tur]) kv[tur] = { var: false, muhatap: "vekil", liste: [kvBos()] };
+    return kv[tur];
+  }
+  function kvMetin(v) {
+    if (v && typeof v === "object") v = v.deger != null ? v.deger : (v.ad_soyad || v.ad || "");
+    return String(v == null ? "" : v).trim();
+  }
+  function kvNorm(liste) {
+    if (!liste) return [];
+    if (!Array.isArray(liste)) liste = [liste];
+    return liste.map(function (v) {
+      if (typeof v === "string") v = { ad_soyad: v };
+      v = v || {};
+      var o = { ad_soyad: kvMetin(v.ad_soyad || v.ad || v.adi || ""), baro_sicil: kvMetin(v.baro_sicil || v.baro_no || ""),
+        uets: kvMetin(v.uets || v.uets_adresi || ""), adres: kvMetin(v.adres || ""), tc: kvMetin(v.tc || v.tc_kimlik || v.kimlik || "") };
+      if (root.UYAP_UETS) { var p = root.UYAP_UETS.ayir(o.adres, o.uets); o.adres = p.adres; o.uets = p.uets || o.uets; }
+      return o;
+    }).filter(function (v) { return !!v.ad_soyad; });
+  }
+  function kvDolu(tur) { var d = kvDurum(tur); return d.var ? kvNorm(d.liste) : []; }
+  function kvEtkin(tur) { var d = kvDurum(tur); return d.var && d.muhatap !== "borclu" ? kvNorm(d.liste) : []; }
+  function kvTemizAd(s) { s = String(s || "").trim(); return s.replace(/^(av\.?|avukat)\s+/i, "").trim() || s; }
+
+  var kvStil = document.createElement("style");
+  kvStil.textContent =
+    '.kvEski,#ilamTebligatSecim,#kiraTebligatSecim,#nafakaTebligatSecim,#genelTebligatSecim,#rehinTebligatSecim,' +
+    '#m_ilamTebligatSecim,#m_ilam_bv_wrap,#mKiraBVWrap,#mNafakaBVWrap,#mGenelBVWrap,#mRehinBVWrap{display:none!important}' +
+    '#karsiVekilPanel{border:2px solid #1e3a8a;background:#f5f8ff;border-radius:10px;padding:12px;margin:12px 0;box-sizing:border-box}' +
+    '#karsiVekilPanel .kvBaslik{font-weight:800;color:#1e3a8a;font-size:16px;margin-bottom:9px}' +
+    '#karsiVekilPanel .kvSecim{display:grid;grid-template-columns:1fr 1fr;gap:8px}' +
+    '#karsiVekilPanel .kvSecim button{padding:11px 8px;font-size:16px;font-weight:800;border-radius:8px;border:2px solid #1e3a8a;background:#fff;color:#1e3a8a;cursor:pointer}' +
+    '#karsiVekilPanel .kvSecim button[aria-pressed="true"]{background:#1e3a8a;color:#fff}' +
+    '#karsiVekilPanel .kvAlanlar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin-top:8px}' +
+    '#karsiVekilPanel label.kvAlan{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:600}' +
+    '#karsiVekilPanel input[type=text]{width:100%;box-sizing:border-box;padding:8px;border:1px solid #b8c4d8;border-radius:6px;background:#fff;color:#111}' +
+    '#karsiVekilPanel .kvTebligat{display:flex;gap:8px;align-items:flex-start;margin-top:6px;font-size:14px;cursor:pointer}';
+  (document.head || document.documentElement).appendChild(kvStil);
+
+  function kvCiz() {
+    var tur = aktifMod();
+    if (KV_TURLER.indexOf(tur) < 0) tur = "bono";
+    var d = kvDurum(tur);
+    var p = document.getElementById("karsiVekilPanel");
+    if (!p) {
+      p = document.createElement("div"); p.id = "karsiVekilPanel";
+      var hedef = null, sonra = true;
+      if (MASAUSTU) {
+        var av = $("#vekiller"); hedef = av && av.closest(".kart");
+      } else {
+        var sekme = $(".sekme-btn[data-tur]"); hedef = sekme && sekme.closest(".kart");
+      }
+      if (!hedef) return;
+      if (hedef.nextSibling) hedef.parentElement.insertBefore(p, hedef.nextSibling); else hedef.parentElement.appendChild(p);
+    }
+    ["ilam", "kira", "nafaka", "genel", "rehin"].forEach(function (t) {
+      var el = document.getElementById(t + "BorcluVekilleri");
+      if (el && el.parentElement) el.parentElement.classList.add("kvEski");
+    });
+    var h = '<div class="kvBaslik">Karşı Taraf (Borçlu) Vekili Var mı?</div>' +
+      '<div class="kvSecim" role="group" aria-label="Karşı Taraf (Borçlu) Vekili Var mı?">' +
+      '<button type="button" data-kv-sec="yok" aria-pressed="' + (!d.var) + '">Yok</button>' +
+      '<button type="button" data-kv-sec="var" aria-pressed="' + (!!d.var) + '">Var</button></div>';
+    if (!d.var) {
+      h += '<div style="margin-top:7px;font-size:13px;color:#475569">Karşı taraf vekili yok. Tebligat doğrudan borçluya yapılır.</div>';
+    } else {
+      h += '<div class="kvDetay">';
+      d.liste.forEach(function (v, i) {
+        h += '<div style="border-top:1px solid #d6e0f0;margin-top:10px;padding-top:6px"><div style="display:flex;justify-content:space-between;align-items:center"><b>Borçlu Vekili ' + (i + 1) + '</b>' +
+          (d.liste.length > 1 ? '<button type="button" data-kv-sil="' + i + '">Sil</button>' : '') + '</div><div class="kvAlanlar">';
+        [["ad_soyad", "Ad Soyad", "Av. Ad Soyad"], ["baro_sicil", "Baro / Sicil", "Baro / Sicil No"], ["uets", "PTT UETS Adresi", "00000-00000-00000"], ["adres", "Adres", "Borçlu vekilinin adresi"], ["tc", "T.C. / VKN (isteğe bağlı)", ""]].forEach(function (a) {
+          h += '<label class="kvAlan">' + a[1] + '<input type="text" data-kv-i="' + i + '" data-kv-k="' + a[0] + '" value="' + esc(v[a[0]] || "") + '" placeholder="' + a[2] + '"></label>';
+        });
+        h += '</div></div>';
+      });
+      h += '<button type="button" data-kv-ekle="1" style="margin-top:9px;cursor:pointer">+ Borçlu Vekili Ekle</button>' +
+        '<div style="margin-top:10px;font-weight:700;color:#1e3a8a">Tebligat Muhatabı (Tebligat K. m. 11)</div>' +
+        '<label class="kvTebligat"><input type="radio" name="kvTebligat" value="vekil" data-kv-tebligat="1"' + (d.muhatap !== "borclu" ? " checked" : "") + '> Avukata (Borçlu Vekiline) — Tebligat K. m. 11</label>' +
+        '<label class="kvTebligat"><input type="radio" name="kvTebligat" value="borclu" data-kv-tebligat="1"' + (d.muhatap === "borclu" ? " checked" : "") + '> Doğrudan Borçluya</label>' +
+        '<div style="margin-top:6px;font-size:12.5px;color:#475569">' + (d.muhatap === "borclu" ? "Borçlu vekili XML'e yazılmaz; tebligat doğrudan borçluya yapılır. Avukatlı işlerde Tebligat K. m. 11'i kontrol edin." : "Adı soyadı girilen borçlu vekilleri XML'e, önizlemeye, Word ve PDF'e yazılır.") + '</div></div>';
+    }
+    p.setAttribute("data-tur", tur);
+    p.innerHTML = h;
+  }
+  function kvSec(tur, deger) {
+    var d = kvDurum(tur);
+    d.var = deger === "var" || deger === true;
+    if (!d.var) { d.liste = [kvBos()]; d.muhatap = "vekil"; }
+    else if (!d.liste.length) d.liste = [kvBos()];
+    kvCiz();
+  }
+  function kvOcr(tur, liste) {
+    if (KV_TURLER.indexOf(tur) < 0) return;
+    var l = kvNorm(liste);
+    if (!l.length) return;
+    kv[tur] = { var: true, muhatap: "vekil", liste: l };
+    kvCiz();
+  }
+  function kvGenelOcr(veri, kaynak) {
+    if (!veri || typeof veri !== "object") return;
+    var tur = aktifMod();
+    var m = String(kaynak || "").match(/\/api\/(ilam|kira|nafaka|genel|rehin)-oku/);
+    if (m) tur = m[1];
+    var bulunan = [];
+    function tara(o, derinlik) {
+      if (!o || typeof o !== "object" || derinlik > 3) return;
+      if (Array.isArray(o)) { o.forEach(function (x) { tara(x, derinlik + 1); }); return; }
+      Object.keys(o).forEach(function (k) {
+        if (/^(borclu_vekili|borclu_vekilleri|borcluVekili|borcluVekilleri|karsi_vekil|karsi_vekili)$/.test(k)) bulunan = bulunan.concat(kvNorm(o[k]));
+        else if (o[k] && typeof o[k] === "object") tara(o[k], derinlik + 1);
+      });
+    }
+    tara(veri, 0);
+    var gor = {};
+    bulunan = bulunan.filter(function (v) { var k = v.ad_soyad.toLocaleUpperCase("tr-TR"); if (gor[k]) return false; gor[k] = 1; return true; });
+    if (bulunan.length) {
+      var mevcut = kvDurum(tur);
+      // Aynı OCR sonucunu mevcut kancalar zaten uyguladıysa kullanıcının aradaki düzenlemesini ezme.
+      if (mevcut.var && kvNorm(mevcut.liste).map(function (v) { return v.ad_soyad; }).join("|") === bulunan.map(function (v) { return v.ad_soyad; }).join("|")) return;
+      kvOcr(tur, bulunan);
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest ? e.target.closest("#karsiVekilPanel [data-kv-sec], #karsiVekilPanel [data-kv-sil], #karsiVekilPanel [data-kv-ekle]") : null;
+    if (t) {
+      var p = document.getElementById("karsiVekilPanel"), tur = p.getAttribute("data-tur"), d = kvDurum(tur);
+      if (t.hasAttribute("data-kv-sec")) kvSec(tur, t.getAttribute("data-kv-sec"));
+      else if (t.hasAttribute("data-kv-sil")) { d.liste.splice(+t.getAttribute("data-kv-sil"), 1); if (!d.liste.length) d.liste = [kvBos()]; kvCiz(); }
+      else { d.liste.push(kvBos()); kvCiz(); }
+      if (typeof otoKaydet === "function") otoKaydet();
+      return;
+    }
+    if (e.target && e.target.closest && e.target.closest("[data-evrak], .sekme-btn[data-tur]")) setTimeout(kvYerles, 30);
+  });
+  document.addEventListener("input", function (e) {
+    var t = e.target;
+    if (!t || !t.closest || !t.closest("#karsiVekilPanel") || !t.hasAttribute("data-kv-k")) return;
+    var d = kvDurum(document.getElementById("karsiVekilPanel").getAttribute("data-tur"));
+    var v = d.liste[+t.getAttribute("data-kv-i")];
+    if (v) v[t.getAttribute("data-kv-k")] = t.value;
+  });
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t || !t.hasAttribute || !t.hasAttribute("data-kv-tebligat")) return;
+    kvDurum(document.getElementById("karsiVekilPanel").getAttribute("data-tur")).muhatap = t.value === "borclu" ? "borclu" : "vekil";
+    kvCiz();
+  });
+
+  function kvMobilVekilsiz() {
+    try { return localStorage.getItem("uyap_pwa_vekilsiz") === "1"; } catch (e) { return false; }
+  }
+  function kvMobilAlacakli() {
+    if (MASAUSTU) return;
+    var oz = document.getElementById("vekilOzet"); if (!oz) return;
+    var v = {};
+    try { v = JSON.parse(localStorage.getItem("uyap_pwa_vekil_v1") || "null") || {}; } catch (e) {}
+    var ad = String(v.adsoyad || ((v.ad || "") + " " + (v.soyad || ""))).trim();
+    var yok = kvMobilVekilsiz() || !ad;
+    var k = document.getElementById("mobilAlacakliVekil");
+    if (!k) {
+      k = document.createElement("div"); k.id = "mobilAlacakliVekil";
+      k.style.cssText = "margin:-4px 0 10px;padding:9px;border:1px solid #d6e0f0;border-radius:8px;background:#fff";
+      oz.parentElement.insertBefore(k, oz.nextSibling);
+      k.addEventListener("change", function (e) {
+        var t = e.target; if (!t || t.name !== "mobilAlacakliVekilSecim") return;
+        try { localStorage.setItem("uyap_pwa_vekilsiz", t.value === "yok" ? "1" : "0"); } catch (err) {}
+        kvMobilAlacakli();
+      });
+    }
+    var h = '<div style="font-weight:700;color:#1e3a8a;margin-bottom:5px">Alacaklı Vekili (Kendi Bilgileriniz)</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px 16px">' +
+      '<label><input type="radio" name="mobilAlacakliVekilSecim" value="vekil"' + (!yok ? " checked" : "") + (ad ? "" : " disabled") + '> ' + (ad ? "Av. " + esc(kvTemizAd(ad)) : "Alacaklı Vekili") + '</label>' +
+      '<label><input type="radio" name="mobilAlacakliVekilSecim" value="yok"' + (yok ? " checked" : "") + '> Vekilsiz / Asil Takip</label></div>' +
+      (!ad ? '<div style="font-size:12.5px;color:#475569;margin-top:4px">Kayıtlı Alacaklı Vekili yok; XML vekilsiz oluşturulur. Avukat olarak takip için Ayarlar / Vekil bölümüne kendi bilgilerinizi kaydedin.</div>' : '');
+    if (k.__h !== h) { k.innerHTML = h; k.__h = h; }
+  }
+  function kvYerles() {
+    var p = document.getElementById("karsiVekilPanel"), tur = aktifMod();
+    if (KV_TURLER.indexOf(tur) < 0) tur = "bono";
+    if (!p || !p.isConnected || p.getAttribute("data-tur") !== tur) kvCiz();
+    else ["ilam", "kira", "nafaka", "genel", "rehin"].forEach(function (t) {
+      var el = document.getElementById(t + "BorcluVekilleri");
+      if (el && el.parentElement && !el.parentElement.classList.contains("kvEski")) el.parentElement.classList.add("kvEski");
+    });
+    kvMobilAlacakli();
+  }
+
+  function kvMobilXml(doc, tur) {
+    var degisti = false;
+    var liste = kvEtkin(tur);
+    $$("dosya", doc).forEach(function (dosya) {
+      var mevcut = Array.prototype.filter.call(dosya.children, function (c) {
+        if (c.tagName !== "VekilKisi") return false;
+        var v = c.getElementsByTagName("vekil")[0];
+        return v && v.getAttribute("borcluVekiliMi") === "E";
+      });
+      var borclular = Array.prototype.filter.call(dosya.children, function (c) {
+        if (c.tagName !== "taraf") return false;
+        var r = c.getElementsByTagName("rolTur")[0];
+        return r && (r.getAttribute("rolID") === "22");
+      });
+      if (!liste.length) {
+        if (mevcut.length) {
+          var ids = mevcut.map(function (c) { return c.getAttribute("id"); });
+          mevcut.forEach(function (c) { c.remove(); });
+          Array.prototype.slice.call(dosya.getElementsByTagName("ref")).forEach(function (r) {
+            if (r.getAttribute("to") === "VekilKisi" && ids.indexOf(r.getAttribute("id")) >= 0) r.remove();
+          });
+          degisti = true;
+        }
+        return;
+      }
+      var ids2 = [];
+      if (mevcut.length) ids2 = mevcut.map(function (c) { return c.getAttribute("id"); });
+      else {
+        var ilkTaraf = Array.prototype.filter.call(dosya.children, function (c) { return c.tagName === "taraf"; })[0] || null;
+        liste.forEach(function (v, idx) {
+          var i = idx + 1, vid = "VekilKisi_B" + i;
+          var tam = kvTemizAd(v.ad_soyad), p = tam.split(/\s+/);
+          var ad = p.length > 1 ? p.slice(0, -1).join(" ") : tam, soy = p.length > 1 ? p[p.length - 1] : "";
+          var kimlik = String(v.tc || "").replace(/\D/g, "");
+          var U = root.UYAP_UETS;
+          var ay = U ? U.ayir(v.adres, v.uets) : { adres: v.adres || "", uets: v.uets || "" };
+          var adres = U ? U.birlestir(v.adres, v.uets) : (v.adres || "");
+          function ekle(parent, tag, attrs) {
+            var el = doc.createElement(tag);
+            Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+            parent.appendChild(el); return el;
+          }
+          var vk = doc.createElement("VekilKisi"); vk.setAttribute("id", vid);
+          var va = { kurumAvukatiMi: "H", avukatlikBuroAdi: tam, borcluVekiliMi: "E", vekilTipi: "S", sigortaliMi: "H" };
+          if (kimlik) va.vergiNo = kimlik;
+          if (v.baro_sicil) va.baroNo = v.baro_sicil;
+          ekle(vk, "vekil", va);
+          var ka = { id: "kisi_vkB" + i }; if (kimlik.length === 11) ka.tcKimlikNo = kimlik;
+          ka.adi = ad; if (soy) ka.soyadi = soy;
+          ekle(vk, "kisiTumBilgileri", ka);
+          var sadece = !!(ay.uets && !String(ay.adres || "").trim());
+          ekle(vk, "adres", { id: "adres_vkB" + i, adres: String(adres || "").slice(0, 250),
+            adresTuru: sadece ? "ADRTR00013" : "ADRTR00002",
+            adresTuruAciklama: sadece ? "Elektronik Tebligat Adresi" : "Yurt İçi İşyeri Adresi",
+            ilKodu: "", il: "", ilce: "", ilceKodu: "" });
+          dosya.insertBefore(vk, ilkTaraf);
+          ids2.push(vid);
+        });
+        var hak = dosya.getAttribute("alacaklininTalepEttigiHak") || "";
+        if (hak.indexOf("borçlu vekili") < 0) {
+          dosya.setAttribute("alacaklininTalepEttigiHak", (hak.trim() + " (Tebligat K. m. 11 gereğince borçlu vekili Av. " +
+            liste.map(function (v) { return kvTemizAd(v.ad_soyad); }).join(", ") + " adına tebligat çıkarılması talep olunur.)").trim());
+        }
+        degisti = true;
+      }
+      var notu = liste.map(function (v) {
+        var a = ["Vekili: Av. " + kvTemizAd(v.ad_soyad)];
+        if (v.uets) a.push("PTT UETS: " + v.uets);
+        if (v.adres) a.push(v.adres);
+        return a.join(" - ") + " (Tebligat K. m.11)";
+      }).join(" / ");
+      borclular.forEach(function (t) {
+        ids2.forEach(function (id) {
+          var varMi = Array.prototype.some.call(t.children, function (r) { return r.tagName === "ref" && r.getAttribute("id") === id && r.getAttribute("to") === "VekilKisi"; });
+          if (!varMi) { var r = doc.createElement("ref"); r.setAttribute("id", id); r.setAttribute("to", "VekilKisi"); t.appendChild(r); degisti = true; }
+        });
+        var kk = t.getElementsByTagName("kisiKurumBilgileri")[0]; if (!kk) return;
+        var adr = kk.getElementsByTagName("adres")[0];
+        if (!adr) {
+          adr = doc.createElement("adres");
+          var kurum = kk.getElementsByTagName("kurum").length > 0;
+          adr.setAttribute("id", "adres_bv_" + (t.getAttribute("id") || "borclu"));
+          adr.setAttribute("adresTuru", kurum ? "ADRTR00002" : "ADRTR00001");
+          adr.setAttribute("adresTuruAciklama", kurum ? "Yurt İçi İşyeri Adresi" : "Yurt İçi İkametgah Adresi");
+          adr.setAttribute("adres", "");
+          kk.appendChild(adr); degisti = true;
+        }
+        var ad0 = adr.getAttribute("adres") || "";
+        if (ad0.indexOf("Vekili: Av.") < 0) { adr.setAttribute("adres", ((ad0 ? ad0 + " - " : "") + notu).slice(0, 500)); degisti = true; }
+      });
+    });
+    return degisti;
+  }
+  function kvOnizleme(tur) {
+    var l = kvEtkin(tur);
+    if (!l.length) return '<div style="margin-top:6px"><b>Tebligat Muhatabı:</b> Doğrudan Borçlu</div>';
+    return '<div style="margin-top:6px;color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m. 11):</b> ' +
+      l.map(function (v) { return "Av. " + esc(kvTemizAd(v.ad_soyad)) + (v.baro_sicil ? " — Baro/Sicil: " + esc(v.baro_sicil) : "") +
+        (v.uets ? " — PTT UETS: " + esc(v.uets) : "") + (v.adres ? " — " + esc(v.adres) : ""); }).join("; ") +
+      '<br><b>Tebligat Muhatabı:</b> Borçlu Vekili (Tebligat K. m. 11)</div>';
+  }
+  root.UYAP_KV = {
+    etkin: kvEtkin, dolu: kvDolu, sec: kvSec, ocr: kvOcr, ciz: kvCiz, onizleme: kvOnizleme,
+    mobilVekilsiz: kvMobilVekilsiz,
+    sifirla: function (tur) { kv[tur] = { var: false, muhatap: "vekil", liste: [kvBos()] }; kvCiz(); }
+  };
+
   // ---------------- 1) uyuşmazlık penceresi ----------------
   var sonOcr = null, sonUyariAnahtar = "", bekleyenGecis = null;
   function uyusmazlikModal(s) {
@@ -232,6 +532,12 @@
           var f = JSON.parse(init.body);
           f.v125_ek_borclular = ekBorclularGecerli();
           f.v125_banka = bankaDurumu(url);
+          var kvEp = url.split("?")[0].match(/\/api\/(?:(ilam|kira|nafaka|genel|rehin)-)?xml$/) ;
+          var kvTur = kvEp && kvEp[1] ? kvEp[1] : String((f.senet && f.senet.tur) || aktifMod());
+          var kvD = kvDurum(kvTur);
+          f.karsi_vekil = kvD.var ? "var" : "yok";
+          f.borclu_vekilleri = kvD.var ? kvDolu(kvTur) : [];
+          f.tebligat_muhatabi = kvD.var ? kvD.muhatap : "borclu";
           init = Object.assign({}, init, { body: JSON.stringify(f) });
         }
       } catch (e) {}
@@ -242,7 +548,7 @@
         try {
           resp.clone().json().then(function (j) {
             var veri = /\/api\//.test(kaynak) ? j : geminiMetniCoz(j);
-            if (veri) setTimeout(function () { ocrSonucuIsle(veri, kaynak); }, 700);
+            if (veri) setTimeout(function () { try { kvGenelOcr(veri, kaynak); } catch (e) { console.warn("karşı vekil OCR", e); } ocrSonucuIsle(veri, kaynak); }, 700);
           }).catch(function () {});
         } catch (e) {}
         return resp;
@@ -425,6 +731,7 @@
     return null;
   }
   function panelleriYerlestir() {
+    kvYerles();
     var mod = aktifMod();
     var kap = hedefKap(mod);
     if (!kap) return;
@@ -527,12 +834,12 @@
   function taslakAl() {
     var alanlar = [];
     $$("input, select, textarea").forEach(function (el, i) {
-      if (el.type === "password" || el.type === "file" || el.closest(".v125EkBorcluPanel, .v125BankaPanel") || el.id === "v125TaslakDosya") return;
+      if (el.type === "password" || el.type === "file" || el.closest(".v125EkBorcluPanel, .v125BankaPanel, #karsiVekilPanel, #mobilAlacakliVekil") || el.id === "v125TaslakDosya") return;
       if (/gemini|qwen|apikey|api_key/i.test(el.id || "")) return;
       alanlar.push({ k: kontrolAnahtari(el, i), v: el.value, c: !!el.checked, t: el.type });
     });
     return { bicim: "uyap-taslak", surum: "1.25.0", platform: MASAUSTU ? "masaustu" : "mobil", zaman: new Date().toISOString(), mod: aktifMod(),
-      alanlar: alanlar, ek_borclular: ekBorclular, banka: banka };
+      alanlar: alanlar, ek_borclular: ekBorclular, banka: banka, karsi_vekiller: kv };
   }
   function taslakUygula(t) {
     if (!t || t.bicim !== "uyap-taslak") throw new Error("Geçersiz taslak dosyası");
@@ -546,6 +853,14 @@
         else if (el.value !== a.v) { el.value = a.v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
       });
       ekBorclular = Array.isArray(t.ek_borclular) ? t.ek_borclular : [];
+      kv = {};
+      if (t.karsi_vekiller && typeof t.karsi_vekiller === "object") {
+        KV_TURLER.forEach(function (tur) {
+          var d = t.karsi_vekiller[tur];
+          if (d && d.var) kv[tur] = { var: true, muhatap: d.muhatap === "borclu" ? "borclu" : "vekil", liste: Array.isArray(d.liste) && d.liste.length ? d.liste : [kvBos()] };
+        });
+      }
+      kvCiz();
       if (t.banka && t.banka.genel) banka = t.banka;
       panelleriYerlestir(); ekBorcluPanelleriCiz(); bankaPanelleriCiz();
       bilgiSeridi("Taslak yüklendi. Lütfen alanları kontrol edin.");
@@ -606,6 +921,7 @@
     var sayac = enBuyukId(doc);
     var yeni = function (o) { return o + "_" + (++sayac); };
     var degisti = false;
+    if (kvMobilXml(doc, mod)) degisti = true;
     var ek = ekBorclularGecerli();
     $$("dosya", doc).forEach(function (dosya) {
       var bankaMod = (mod === "genel" || mod === "rehin") ? mod : "";
@@ -684,6 +1000,7 @@
       if (kucuk(hak).indexOf("tekerrür") < 0) dosya.setAttribute("alacaklininTalepEttigiHak", (hak.trim() + " Tahsilde tekerrür olmamak kaydıyla.").trim());
       degisti = true;
     });
+    if (ek.length && kvMobilXml(doc, mod)) degisti = true;
     if (!degisti) return xml;
     var decl = (xml.match(/^\s*(<\?xml[^>]*\?>)/) || [])[1] || '<?xml version="1.0" encoding="UTF-8"?>';
     var s = new XMLSerializer().serializeToString(doc.documentElement).replace(/\s+xmlns=""/g, "");
@@ -712,6 +1029,7 @@
   function baslat() {
     taslakCubugu();
     panelleriYerlestir();
+    kvYerles();
     taslakGeriYuklemeSor();
     document.addEventListener("input", function () { otoKaydet(); setTimeout(uyarilariYenile, 50); }, true);
     document.addEventListener("change", function () { otoKaydet(); setTimeout(function () { panelleriYerlestir(); uyarilariYenile(); }, 100); }, true);

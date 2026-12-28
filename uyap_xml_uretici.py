@@ -1042,14 +1042,17 @@ class UyapXmlOlusturucu:
         dosya.set("aciklama48e9", aciklama48)
         
         # Vekil
-        self._vekil_element(dosya, vekil)
+        vekil_var = bool(vekil and ((getattr(vekil, "ad", "") or "") + (getattr(vekil, "soyad", "") or "")).strip())
+        if vekil_var:
+            self._vekil_element(dosya, vekil)
         
         # Alacaklı
         alacakli_id = self._taraf_element(dosya, alacakli, "ALACAKLI", "21")
         alacakli_elem = dosya.find(f".//taraf[@id='{alacakli_id}']")
-        ref = ET.SubElement(alacakli_elem, "ref")
-        ref.set("id", "VekilKisi_1")
-        ref.set("to", "VekilKisi")
+        if vekil_var:
+            ref = ET.SubElement(alacakli_elem, "ref")
+            ref.set("id", "VekilKisi_1")
+            ref.set("to", "VekilKisi")
         
         # Borçlular
         taraf_idleri = [alacakli_id]

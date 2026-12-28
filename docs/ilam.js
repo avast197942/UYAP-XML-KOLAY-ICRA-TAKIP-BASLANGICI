@@ -511,6 +511,10 @@
       global.UYAP_BRIDGE.setIlkBorclu(Object.assign({}, bo, { tip: (bo.tip === "kurum" || mer.length === 16) ? "kurum" : "kisi", kimlik: kim, mersis: mer, adres: adr, uets: boP.uets || "" }));
     }
     st.borclu_vekilleri = (taraf === "davaci" ? st.davali_vekilleri : st.davaci_vekilleri).map(function (v) { return Object.assign({}, v); });
+    if (global.UYAP_KV) {
+      if (st.borclu_vekilleri.some(function (v) { return v && String(v.ad_soyad || v.ad || "").trim(); })) global.UYAP_KV.ocr("ilam", st.borclu_vekilleri);
+      else global.UYAP_KV.sifirla("ilam");
+    }
     if (st.tumKalemler.length) {
       st.kalemler = st.tumKalemler.filter(function (k) { return k.taraf === taraf; }).map(function (k) { return Object.assign({}, k); });
     }
@@ -804,7 +808,7 @@
     const h = st.sonHesap;
     if (!h || !h.kalemler.length || h.secili_toplam <= 0) throw new Error("En az bir geçerli alacak kalemi ekleyin.");
     const B = global.UYAP_BRIDGE;
-    const vk = B.loadVekil();
+    const vk = (global.UYAP_KV && global.UYAP_KV.mobilVekilsiz()) ? {} : B.loadVekil();
     const al = B.alacakliTopla();
     const borclular = B.borclularTopla();
     if (!al.ad) throw new Error("Alacaklı adı/unvanı zorunludur.");
@@ -817,7 +821,7 @@
     const davaT = ($("#m_ilam_dava_tarih") || {}).value || "";
     const kesT = ($("#m_ilam_kes_tarih") || {}).value || "";
     const davaTuru = ($("#m_ilam_dava_turu") || {}).value || "";
-    const bvList = (global.UYAP_TEBLIGAT && global.UYAP_TEBLIGAT.muhatabi("ilam") === "borclu") ? [] : st.borclu_vekilleri.filter(function (v) { return (v.ad_soyad || "").trim(); }).map(function (v) { return Object.assign({}, v); });
+    const bvList = global.UYAP_KV ? global.UYAP_KV.etkin("ilam") : (global.UYAP_TEBLIGAT && global.UYAP_TEBLIGAT.muhatabi("ilam") === "borclu") ? [] : st.borclu_vekilleri.filter(function (v) { return (v.ad_soyad || "").trim(); }).map(function (v) { return Object.assign({}, v); });
 
     const talep = mahkeme + " " + kararT + " tarihli " + esas[0] + "/" + esas[1] + " E., " + karar[0] + "/" + karar[1] + " K. sayılı ilamı gereğince toplam " + trSayi(h.secili_toplam) + " TL tahsili talebidir." +
       (bvList.length ? " (Tebligat K. m.11 gereğince borçlu vekili Av. " + bvList.map(function (x) { return x.ad_soyad; }).join(", ") + " adına tebligat çıkarılması talep olunur.)" : "") +

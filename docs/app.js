@@ -350,9 +350,8 @@
     const uyarilar = [];
     const v = form.vekil || {};
     const vAdSoyad = String(v.adsoyad || ((v.ad || "") + " " + (v.soyad || ""))).trim();
-    if (!vAdSoyad) throw new Error("Vekil ad soyad zorunludur. Üstteki Ayarlar düğmesinden vekil bilgilerinizi girin.");
-    const vTc = String(v.tc || "").replace(/\D/g, "");
-    if (!vTc || !tcGecerli(vTc)) throw new Error("Vekil TC Kimlik Numarası geçersiz (11 haneli geçerli TC girin).");
+    const vTc = vAdSoyad ? String(v.tc || "").replace(/\D/g, "") : "";
+    if (vAdSoyad && (!vTc || !tcGecerli(vTc))) throw new Error("Alacaklı Vekili (Kendi Bilgileriniz) TC Kimlik Numarası geçersiz (11 haneli geçerli TC girin) veya Vekilsiz / Asil Takip seçin.");
     const vp = vAdSoyad.split(/\s+/);
     const vIl = trUpper(v.il || "ANTALYA");
     const vIlce = trUpper(v.ilce || "");
@@ -546,11 +545,13 @@
     dosyaAttrs.aciklama48e9 = aciklama48;
     lines.push("    <dosya " + attrsStr(dosyaAttrs) + ">");
 
+    if (vAdSoyad) {
     lines.push('      <VekilKisi id="VekilKisi_1">');
     lines.push("        <vekil " + attrsStr({ kurumAvukatiMi: "H", avukatlikBuroAdi: vekil.buro, borcluVekiliMi: "H", vekilTipi: "S", sigortaliMi: "H", vergiNo: vekil.tc }) + "/>");
     lines.push("        <kisiTumBilgileri " + attrsStr({ id: "kisiTumBilgileri_1", tcKimlikNo: vekil.tc, adi: vekil.ad, soyadi: vekil.soyad, cinsiyeti: "E" }) + "/>");
     lines.push("        <adres " + attrsStr({ id: "adres_1", adres: vekil.adres, adresTuruAciklama: "Yurt İçi İkametgah Adresi", adresTuru: "ADRTR00001", ilKodu: vekil.il_kodu, il: vekil.il, ilce: vekil.ilce, ilceKodu: vekil.ilce_kodu }) + "/>");
     lines.push("      </VekilKisi>");
+    }
 
     function emitTaraf(t, rol, rolId, vekilRef) {
       const tid = yeniId("taraf");
@@ -580,7 +581,7 @@
       return tid;
     }
 
-    const alacakliId = emitTaraf(alacakli, "ALACAKLI", "21", true);
+    const alacakliId = emitTaraf(alacakli, "ALACAKLI", "21", !!vAdSoyad);
     const tarafIdleri = [alacakliId];
     const borcluRolMap = {};
     borclular.forEach(function (b) {
@@ -705,7 +706,11 @@
   };
 
   function loadVekil() { try { return JSON.parse(localStorage.getItem(LS_VEKIL) || "null") || {}; } catch (e) { return {}; } }
-  function saveVekil(v) { localStorage.setItem(LS_VEKIL, JSON.stringify(v)); }
+  function saveVekil(v) { localStorage.setItem(LS_VEKIL, JSON.stringify(v)); try { localStorage.setItem("uyap_pwa_vekilsiz", "0"); } catch (e) {} }
+  function etkinAlacakliVekili() {
+    try { if (localStorage.getItem("uyap_pwa_vekilsiz") === "1") return {}; } catch (e) {}
+    return loadVekil();
+  }
   function loadIbanlar() { try { return JSON.parse(localStorage.getItem(LS_IBANLAR) || "[]"); } catch (e) { return []; } }
   function saveIbanlar(arr) { localStorage.setItem(LS_IBANLAR, JSON.stringify(arr)); }
 
@@ -720,7 +725,7 @@
     const v = loadVekil();
     const el = $("#vekilOzet");
     if (v.adsoyad && tcGecerli(v.tc)) el.innerHTML = '<span class="rozet ok">Vekil: Av. ' + escHtml(v.adsoyad) + "</span>";
-    else el.innerHTML = '<span class="rozet uyari">Vekil bilgisi yok — Ayarlar düğmesinden 1 kez kaydedin</span>';
+    else el.innerHTML = '<span class="rozet uyari">Alacaklı Vekili kayıtlı değil — Vekilsiz / Asil Takip kullanılabilir</span>';
   }
 
   function renderIbanSecici() {
@@ -942,7 +947,7 @@
   function formuTopla() {
     const faizOrani = parseSayi($("#faizOrani").value);
     return {
-      vekil: loadVekil(), tur: state.tur, para: state.para,
+      vekil: etkinAlacakliVekili(), tur: state.tur, para: state.para,
       takip_tarihi: $("#takipTarihi").value, kur: $("#dovizKuru").value,
       alacakli: {
         tip: $("#al_tip").value, ad: $("#al_ad").value, kimlik: $("#al_kimlik").value,
@@ -1324,6 +1329,9 @@
     }
     // v19: borçlu vekilini borçlunun adres satırına yaz (UYAP takip talebinde borçlu adı/VKN altında görünsün) + '?' karakter temizliği
     try {
+      if (res && res.xml && root.UYAP_V125 && root.UYAP_V125.mobilXmlIsle) {
+        res.xml = root.UYAP_V125.mobilXmlIsle(res.xml);
+      }
       if (res && res.xml && root.UYAP_BVADRES) {
         const tur0 = state.tur;
         let bvl = [];

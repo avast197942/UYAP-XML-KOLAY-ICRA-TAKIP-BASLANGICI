@@ -39,7 +39,7 @@ import uyap_coklu_evrak as CE  # noqa: E402  v1.24.0 tek sayfada birden fazla bo
 import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek borçlu
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.27.0"
+APP_VERSION = "1.28.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -1169,16 +1169,39 @@ def takip_talebi_pdf_uret(govde_html: str, css: str = "") -> bytes:
     return buf.getvalue()
 
 
+def _alacakli_vekil_coz(form, varsayilan="4"):
+    """Alacaklı vekili: kayıtlı vekil, elle girilen kendi vekili veya Vekilsiz / Asil Takip."""
+    vs = str(form.get("vekil_secim") or varsayilan)
+    vd = form.get("vekil_diger") or {}
+    if not isinstance(vd, dict):
+        vd = {}
+    ad = _metin(vd.get("adsoyad"))
+    if vs == "yok":
+        return "yok"
+    if vs in U.VEKILLER:
+        return vs
+    if ad:
+        return "4"
+    # Seçim belirtilmemiş veya artık bulunmayan kayıtlı vekil seçilmişse kayıtlı vekili kullan.
+    if vs != "4" and U.VEKILLER:
+        return next(iter(U.VEKILLER))
+    return "yok"
+
+
+def _vekil_yok():
+    return U.Vekil(ad="", soyad="", tc="", buro="", adres="", il="", ilce="", il_kodu="", ilce_kodu="")
+
+
 def xml_uret(form):
     uyarilar = []
-    vs = str(form.get("vekil_secim") or "2")
+    vs = _alacakli_vekil_coz(form, "2")
     if vs in U.VEKILLER:
         vekil = U.Vekil(**U.VEKILLER[vs])
     elif vs == "4":
         v = form.get("vekil_diger") or {}
         adsoyad = _metin(v.get("adsoyad"))
         if not adsoyad:
-            raise ValueError("Diğer vekil için ad soyad girin")
+            raise ValueError("Alacaklı Vekili adı soyadı boş — Ayarlar'dan kendi vekil bilginizi ekleyin veya Vekilsiz devam edin")
         p = adsoyad.split()
         vekil = U.Vekil(ad=_buyuk(p[0]), soyad=_buyuk(" ".join(p[1:])), tc=re.sub(r"\D", "", _metin(v.get("tc"))),
                         buro=_buyuk(v.get("buro") or adsoyad), adres=_metin(v.get("adres")),
@@ -1187,7 +1210,9 @@ def xml_uret(form):
             kod = il_kodu_bul(vekil.il)
             vekil.il_kodu, vekil.ilce_kodu = (str(kod) if kod else ""), ""
     else:
-        raise ValueError("Vekil seçimi geçersiz")
+        vekil = _vekil_yok()
+        if str(form.get("vekil_secim") or "") != "yok":
+            uyarilar.append("Alacaklı Vekili adı soyadı boş — Ayarlar'dan kendi vekil bilginizi ekleyin veya Vekilsiz devam edin. Bu XML Vekilsiz / Asil Takip olarak oluşturuldu.")
 
     s = form.get("senet") or {}
     tur = s.get("tur")
@@ -1350,7 +1375,7 @@ def xml_uret(form):
     if vs == "4":
         vtc = re.sub(r"\s", "", _metin((form.get("vekil_diger") or {}).get("tc")))
         if vtc and not tc_gecerli(vtc):
-            kimlik_hatalari.append(f"Vekil (Diğer): Geçersiz TC Kimlik No ({vtc}); 11 rakam ve geçerli kontrol hanesi olmalı")
+            kimlik_hatalari.append(f"Alacaklı Vekili: Geçersiz TC Kimlik No ({vtc}); 11 rakam ve geçerli kontrol hanesi olmalı")
     if kimlik_hatalari:
         raise ValueError("Kimlik/vergi numarası geçersiz, UYAP 'Girilen TC Kimlik No Değeri Geçersizdir' hatası verir: " + "; ".join(kimlik_hatalari) + ". Lütfen düzeltin.")
         if not t.il_kodu:
@@ -1641,6 +1666,9 @@ def _gemini_istemli(gorseller, metin, istem):
 
 def _tebligat_bv(form):
     """v1.19.0: 'Doğrudan Borçluya (Asile) Çıksın' seçildiyse borçlu vekili XML'e yazılmaz."""
+    if "karsi_vekil" in (form or {}):
+        # v1.28.0: karşı vekil, tüm takip türlerinde son işlemde tek yerden yazılır.
+        return []
     if str((form or {}).get("tebligat_muhatabi") or "").strip().lower() in ("borclu", "asil", "dogrudan"):
         return []
     return (form or {}).get("borclu_vekilleri") or []
@@ -1672,15 +1700,15 @@ def ilam_xml_uret_web(form):
         raise ValueError("Geçerli tutara sahip en az bir alacak kalemi olmalıdır.")
 
     # Vekil
-    v_secim = str(form.get("vekil_secim") or "4")
+    v_secim = _alacakli_vekil_coz(form, "4")
     if v_secim in U.VEKILLER:
         vd = U.VEKILLER[v_secim]
         vekil = U.Vekil(**vd)
-    else:
+    elif v_secim == "4":
         vd = form.get("vekil_diger") or {}
         adsoyad = _metin(vd.get("adsoyad"))
         if not adsoyad:
-            raise ValueError("Vekil ad soyad girin veya kayıtlı vekil seçin.")
+            raise ValueError("Alacaklı Vekili adı soyadı boş — Ayarlar'dan kendi vekil bilginizi ekleyin veya Vekilsiz devam edin")
         p = adsoyad.split()
         tc = re.sub(r"\D", "", _metin(vd.get("tc")))
         if tc and not tc_gecerli(tc):
@@ -1698,7 +1726,8 @@ def ilam_xml_uret_web(form):
             il_kodu=str(il_kodu_bul(il) or ""),
             ilce_kodu="3" if (il == "ANTALYA" and ilce == "ALANYA") else "",
         )
-
+    else:
+        vekil = _vekil_yok()
     alacakli = _taraf_yap(form.get("alacakli") or {}, "Alacaklı")
     borclular_raw = form.get("borclular") or []
     if not borclular_raw:
@@ -1723,14 +1752,14 @@ def ilam_xml_uret_web(form):
 
 
 def _vekil_sec_ve_taraflar(form):
-    v_secim = str(form.get("vekil_secim") or "4")
+    v_secim = _alacakli_vekil_coz(form, "4")
     if v_secim in U.VEKILLER:
         vekil = U.Vekil(**U.VEKILLER[v_secim])
-    else:
+    elif v_secim == "4":
         vd = form.get("vekil_diger") or {}
         adsoyad = _metin(vd.get("adsoyad"))
         if not adsoyad:
-            raise ValueError("Vekil ad soyad girin veya kayıtlı vekil seçin.")
+            raise ValueError("Alacaklı Vekili adı soyadı boş — Ayarlar'dan kendi vekil bilginizi ekleyin veya Vekilsiz devam edin")
         p = adsoyad.split()
         tc = re.sub(r"\D", "", _metin(vd.get("tc")))
         if tc and not tc_gecerli(tc):
@@ -1748,6 +1777,8 @@ def _vekil_sec_ve_taraflar(form):
             il_kodu=str(il_kodu_bul(il) or ""),
             ilce_kodu="3" if (il == "ANTALYA" and ilce == "ALANYA") else "",
         )
+    else:
+        vekil = _vekil_yok()
     alacakli = _taraf_yap(form.get("alacakli") or {}, "Alacaklı")
     borclular_raw = form.get("borclular") or []
     if not borclular_raw:
@@ -2419,10 +2450,12 @@ def _v125_sar(fn, tur):
             t = tur
             if tur == "senet":
                 t = str(((form or {}).get("senet") or {}).get("tur") or "bono")
-            return V125.v125_uygula(res, form or {}, t)
+            res = V125.v125_uygula(res, form or {}, t)
         except Exception as e:
             log.warning("v1.25 son islem hatasi: %s", e)
-            return res
+        if isinstance(form, dict) and "karsi_vekil" in form:
+            res = V125.karsi_vekil_uygula(res, form)
+        return res
     sarili.__name__ = getattr(fn, "__name__", "sarili")
     return sarili
 
@@ -2454,7 +2487,9 @@ def toplu_xml_uret_web(veri):
     alacakli = veri.get("alacakli") or {}
     vs = str(veri.get("vekil_secim") or "")
     ortak = {"takip_tarihi": takip, "alacakli": alacakli, "borclu_vekilleri": []}
-    if vs in U.VEKILLER:
+    if vs == "yok":
+        ortak["vekil_secim"] = "yok"
+    elif vs in U.VEKILLER:
         ortak["vekil_secim"] = vs
     else:
         ortak["vekil_secim"] = "4"
@@ -2811,8 +2846,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.27.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.27.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.28.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.28.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2929,9 +2964,10 @@ button.ana:hover{background:var(--ana2)}
 
 
       <div class="kart">
-        <h3>1. Vekil</h3>
-        <div class="vekiller" id="vekiller"></div>
-        <div class="izgara" id="digerVekil">
+        <h3>1. Alacaklı Vekili (Kendi Bilgileriniz)</h3>
+        <div class="vekiller" id="vekiller"><label class="secili"><input type="radio" name="vekil" value="4" checked onchange="alacakliVekilBaslangicSec()">Alacaklı Vekili (Kendi Bilgileriniz)</label><label><input type="radio" name="vekil" value="yok" onchange="alacakliVekilBaslangicSec()">Vekilsiz / Asil Takip</label></div>
+        <div class="kucuk" id="alacakliVekilBilgi" style="margin-top:6px">Kayıtlı Alacaklı Vekili otomatik seçilir. Vekil bilgisi girilmezse XML, Vekilsiz / Asil Takip olarak oluşturulur.</div>
+        <div class="izgara" id="digerVekil" style="display:grid">
           <div class="alan"><label>Ad Soyad</label><input id="dv_adsoyad"></div>
           <div class="alan"><label>TC Kimlik No</label><input id="dv_tc"></div>
           <div class="alan"><label>Büro Adı</label><input id="dv_buro"></div>
@@ -3716,14 +3752,15 @@ async function baslangic(){
     if(j.cek_banka_limiti && j.cek_banka_limiti.tutar){ cekBankaLimitiAyarla(j.cek_banka_limiti); }
     guncellemeBannerGoster(j.guncelleme); if(j.guncelleme && !j.guncelleme.denetlendi){ setTimeout(async()=>{ try{ const r2=await fetch("/api/durum"); const j2=await r2.json(); guncellemeBannerGoster(j2.guncelleme);}catch(e){} }, 6000); }
     const v=$("#vekiller"); v.innerHTML="";
-    const liste = (j.vekiller || []).concat([{secim:"4",ad:"Diğer / Vekil Gir"}]);
+    const liste = (j.vekiller || []).concat([{secim:"4",ad:"Alacaklı Vekili (Kendi Bilgileriniz)"},{secim:"yok",ad:"Vekilsiz / Asil Takip"}]);
     const varsayilan = liste[0].secim;
     liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===varsayilan){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
     $("#digerVekil").style.display = (varsayilan==="4")?"grid":"none";
     v.querySelectorAll("input").forEach(i=>i.onchange=()=>{ v.querySelectorAll("label").forEach(l=>l.classList.toggle("secili", l.querySelector("input").checked)); $("#digerVekil").style.display = (vekilSecim()==="4")?"grid":"none"; });
   }catch(e){ $("#faizRozet").textContent="Sunucuya ulaşılamadı"; }
 }
-function vekilSecim(){ const s=document.querySelector("input[name=vekil]:checked"); return s?s.value:"4"; }
+function alacakliVekilBaslangicSec(){ document.querySelectorAll('#vekiller label').forEach(l=>l.classList.toggle("secili",l.querySelector("input").checked)); document.getElementById("digerVekil").style.display=vekilSecim()==="4"?"grid":"none"; }
+function vekilSecim(){ const s=document.querySelector("input[name=vekil]:checked"); return s?s.value:"yok"; }
 async function vekilKaydet(){
   const r = await fetch("/api/vekil-kaydet",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({adsoyad:$("#dv_adsoyad").value,tc:$("#dv_tc").value,buro:$("#dv_buro").value,adres:$("#dv_adres").value,il:$("#dv_il").value,ilce:$("#dv_ilce").value})});
   const j = await r.json();
@@ -4199,7 +4236,7 @@ async function ayarlarKaydet(){
       const v = $("#vekiller");
       if(v){
         v.innerHTML = "";
-        const liste = j.vekiller.concat([{secim:"4",ad:"Diğer / Vekil Gir"}]);
+        const liste = j.vekiller.concat([{secim:"4",ad:"Alacaklı Vekili (Kendi Bilgileriniz)"},{secim:"yok",ad:"Vekilsiz / Asil Takip"}]);
         const varsayilan = liste[0].secim;
         liste.forEach(x=>{ const l=document.createElement("label"); l.innerHTML='<input type="radio" name="vekil" value="'+x.secim+'">'+esc(x.ad); if(x.secim===varsayilan){l.classList.add("secili"); l.querySelector("input").checked=true;} v.appendChild(l); });
         $("#digerVekil").style.display = (varsayilan==="4")?"grid":"none";
@@ -5273,7 +5310,7 @@ function kimlikKontrol(){
   }
   if(typeof vekilSecim==="function" && vekilSecim()==="4"){
     const v=$("#dv_tc"); const vt=v?v.value.replace(/\s/g,""):"";
-    if(vt && !tcGecerliJs(vt)){ sorun.push("Vekil (Diğer): Geçersiz TC Kimlik No ("+vt+"); 11 rakam ve geçerli kontrol hanesi olmalı"); if(v){ v.style.borderColor="#c0392b"; } }
+    if(vt && !tcGecerliJs(vt)){ sorun.push("Alacaklı Vekili: Geçersiz TC Kimlik No ("+vt+"); 11 rakam ve geçerli kontrol hanesi olmalı"); if(v){ v.style.borderColor="#c0392b"; } }
   }
   return sorun;
 }
@@ -5364,6 +5401,7 @@ function tebligatBvListesi(tur){
 }
 function tebligatMuhatabi(tur){ return tebligatDurum[tur] === "borclu" ? "borclu" : "vekil"; }
 function tebligatBvGonder(tur){
+  if(window.UYAP_KV) return window.UYAP_KV.etkin(tur);
   const l = tur === "ilam" ? (ilamDurum.borclu_vekilleri || []) : (ekDurum[tur + "BorcluVekilleri"] || []);
   return tebligatMuhatabi(tur) === "borclu" ? [] : l.map(v => bvUetsAyir(Object.assign({}, v)));
 }
@@ -5396,6 +5434,11 @@ function tebligatCiz(tur){
 }
 function tebligatHepsiCiz(){ TEBLIGAT_TURLER.forEach(tebligatCiz); }
 function tebligatOcrIsaretle(tur, varMi){
+  if(window.UYAP_KV){
+    const bulunan = tebligatBvListesi(tur);
+    if(bulunan.length) window.UYAP_KV.ocr(tur, bulunan);
+    else if(tur === "ilam") window.UYAP_KV.sifirla(tur);
+  }
   tebligatOcrVekil[tur] = !!varMi;
   if(varMi) tebligatDurum[tur] = "vekil";
   tebligatCiz(tur);
@@ -5447,6 +5490,7 @@ function ilamTarafSec(taraf){
   }
   const karsiV = taraf === "davaci" ? (ilamDurum.davali_vekilleri || []) : (ilamDurum.davaci_vekilleri || []);
   ilamDurum.borclu_vekilleri = karsiV.map(v => bvUetsAyir(Object.assign({ad_soyad:"", baro_sicil:"", adres:"", uets:""}, v)));
+  if(window.UYAP_KV){ const kvIl = tebligatBvListesi("ilam"); if(kvIl.length) window.UYAP_KV.ocr("ilam", kvIl); else window.UYAP_KV.sifirla("ilam"); }
   ilamBorcluVekilleriCiz();
   ilamKalemCiz();
   ilamYanBilgileriCiz();
@@ -6318,7 +6362,7 @@ async function onizlemeAc(){
   const alacakli = tarafTopla("alacakli");
   const borclular = borcluVeri.map((_,i) => tarafTopla("borclu"+i));
   const vSec = vekilSecim();
-  const vekilAd = vSec === "diger" ? ($("#dv_adsoyad").value || "Girilmedi") : ("Kayıtlı Vekil #" + vSec);
+  const vekilAd = vSec === "yok" ? "Vekilsiz / Asil Takip" : (vSec === "4" ? ($("#dv_adsoyad").value.trim() || "Vekilsiz / Asil Takip") : ((document.querySelector("input[name=vekil]:checked") || {}).parentElement ? document.querySelector("input[name=vekil]:checked").parentElement.textContent.trim() : "Kayıtlı Alacaklı Vekili"));
 
   let takipBaslik = "", dayanakOzet = "", bvList = [], kalemRows = [], toplamHtml = "", kirmizi = [], sari = [];
   let tebligatTurOnz = tur;
@@ -6397,11 +6441,12 @@ async function onizlemeAc(){
 
   let html = '<div class="onizlemeBolum"><h4>1. Takip Türü ve Dayanak Belge</h4><div><b>'+esc(takipBaslik)+'</b></div><div class="kucuk" style="margin-top:4px">'+esc(dayanakOzet)+'</div></div>';
   html += '<div class="onizlemeBolum"><h4>2. Alacaklı &amp; Vekil</h4><div><b>Alacaklı:</b> '+esc(alacakli.ad||"—")+' ('+esc(alacakli.kimlik||"TC/VKN yok")+')'+(tarafUetsGoster(alacakli) ? ' — '+esc(tarafUetsGoster(alacakli)) : '')+'</div><div><b>Vekil:</b> '+esc(vekilAd)+'</div></div>';
+  if(window.UYAP_KV) bvList = window.UYAP_KV.etkin(tur);
   html += '<div class="onizlemeBolum"><h4>3. Borçlu(lar) &amp; Borçlu Vekili</h4>'
     + borclular.map((b,i) => '<div><b>'+(tur==="ilam" ? (ilamDurum.taraf==="davali" ? "Borçlu (Davacı)" : "Borçlu (Davalı)") : "Borçlu "+(i+1))+(tur==="ilam" && borclular.length>1 ? " "+(i+1) : "")+':</b> '+esc(b.ad||"—")+' ('+esc(b.kimlik||"TC/VKN yok")+(b.mersis && b.mersis!==b.kimlik ? " · MERSİS: "+esc(b.mersis) : "")+') — '+esc(tarafUetsGoster(b)||"Adres yok")+'</div>').join("")
     + bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).map(v=>{ bvUetsAyir(v); return "<div style=\"margin-top:2px;color:#1e3a8a\"><b>" + "Vekili: Av. " + esc(String(v.ad_soyad||v.ad).replace(/^Av\\.?\\s*/i,"")) + (v.uets ? " - PTT UETS: " + esc(v.uets) : "") + (v.adres ? " - " + esc(v.adres) : "") + " (Tebligat K. m.11)</b></div>"; }).join("")
     + (bvList.length ? '<div style="margin-top:6px;color:#1e3a8a"><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> '+bvList.map(v=>esc(v.ad_soyad||v.ad||"") + (bvUetsGoster(v) ? " — " + esc(bvUetsGoster(v)) : "")).join(", ")+'</div>' : (tur==="ilam" ? '<div class="kucuk" style="margin-top:6px">Borçlu vekili tespit edilmedi (tebligat borçlu asile çıkar).</div>' : ''))
-    + (["ilam","kira","nafaka","genel","rehin"].indexOf(tebligatTurOnz) >= 0 ? '<div style="margin-top:6px;padding:6px 8px;background:#e8eefc;border-left:4px solid #1e3a8a"><b>Tebligat Muhatabı: ' + (bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).length ? 'Borçlu Vekili ' + bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).map(v=>'Av. '+esc(String(v.ad_soyad||v.ad).replace(/^Av\.?\s*/i,""))).join(", ") + ' (Tebligat K. m. 11)' : 'Doğrudan Borçlu') + '</b></div>' : '')
+    + (["bono","cek","adi","ilam","kira","nafaka","genel","rehin"].indexOf(tebligatTurOnz) >= 0 ? '<div style="margin-top:6px;padding:6px 8px;background:#e8eefc;border-left:4px solid #1e3a8a"><b>Tebligat Muhatabı: ' + (bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).length ? 'Borçlu Vekili ' + bvList.filter(v=>String(v.ad_soyad||v.ad||"").trim()).map(v=>'Av. '+esc(String(v.ad_soyad||v.ad).replace(/^Av\.?\s*/i,""))).join(", ") + ' (Tebligat K. m. 11)' : 'Doğrudan Borçlu') + '</b></div>' : '')
     + '</div>';
   html += '<div class="onizlemeBolum"><h4>4. Alacak Kalemleri ve Toplam</h4>'
     + (kalemRows.length ? '<table class="onizlemeTablo"><thead><tr><th>Kalem</th><th>Anapara</th><th>Faiz</th><th>İşlemiş Faiz</th><th>Toplam</th></tr></thead><tbody>'

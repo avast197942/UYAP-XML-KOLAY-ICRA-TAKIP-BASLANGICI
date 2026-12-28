@@ -440,6 +440,68 @@ def v125_uygula(res: Dict[str, Any], form: Dict[str, Any], tur: str) -> Dict[str
     return res
 
 
+def karsi_vekil_uygula(res: Dict[str, Any], form: Dict[str, Any]) -> Dict[str, Any]:
+    """v1.28.0: Tüm takip türlerinde karşı vekil seçimini XML'e uygular."""
+    if not isinstance(res, dict) or not res.get("xml"):
+        return res
+    import uyap_ilam_motor as IM
+    import uyap_v122 as V122
+    xml = res["xml"]
+    kok = ET.fromstring(xml.encode("utf-8"))
+    liste = []
+    if str(form.get("karsi_vekil") or "yok").lower() in ("var", "true", "1") and str(form.get("tebligat_muhatabi") or "") not in ("borclu", "asil", "dogrudan"):
+        for v in form.get("borclu_vekilleri") or []:
+            if isinstance(v, dict) and str(v.get("ad_soyad") or v.get("ad") or "").strip():
+                liste.append(v)
+    degisti = False
+    for dosya in kok.iter("dosya"):
+        eski = []
+        for vk in list(dosya.findall("VekilKisi")):
+            v = vk.find("vekil")
+            if v is not None and v.get("borcluVekiliMi") == "E":
+                eski.append(vk.get("id"))
+                dosya.remove(vk)
+                degisti = True
+        if eski:
+            for parent in list(dosya.iter()):
+                for ref in list(parent):
+                    if ref.tag == "ref" and ref.get("to") == "VekilKisi" and ref.get("id") in eski:
+                        parent.remove(ref)
+        if not liste:
+            continue
+        ids = []
+        ilk = dosya.find("taraf")
+        for i, v in enumerate(liste, 1):
+            vid = IM._borclu_vekil_element(dosya, v, i)
+            yeni = list(dosya)[-1]
+            if ilk is not None:
+                dosya.remove(yeni)
+                dosya.insert(list(dosya).index(ilk), yeni)
+            ids.append(vid)
+        for t in dosya.findall("taraf"):
+            rol = t.find("rolTur")
+            if rol is not None and rol.get("rolID") == "22":
+                for vid in ids:
+                    ET.SubElement(t, "ref", {"id": vid, "to": "VekilKisi"})
+        IM.borclu_adresine_vekil_ekle(dosya, liste)
+        hak = dosya.get("alacaklininTalepEttigiHak") or ""
+        if "borçlu vekili" not in hak:
+            adlar = ", ".join(re.sub(r"^(av\.?|avukat)\s+", "", str(v.get("ad_soyad") or v.get("ad") or "").strip(), flags=re.I) for v in liste)
+            dosya.set("alacaklininTalepEttigiHak", (hak.rstrip() + f" (Tebligat K. m. 11 gereğince borçlu vekili Av. {adlar} adına tebligat çıkarılması talep olunur.)").strip())
+        degisti = True
+    if degisti:
+        xml = V122.dtd_normalize(_yaz(kok, xml))
+        res["xml"] = xml
+        from pathlib import Path
+        for anahtar in ("yol", "yedek"):
+            try:
+                if res.get(anahtar) and Path(res[anahtar]).exists():
+                    Path(res[anahtar]).write_text(xml, encoding="utf-8")
+            except Exception:
+                pass
+    return res
+
+
 def ocr_etiketle(sonuc: Any, endpoint: str = "") -> Any:
     if isinstance(sonuc, dict):
         try:

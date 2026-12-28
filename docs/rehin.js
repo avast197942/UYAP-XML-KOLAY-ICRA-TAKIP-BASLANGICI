@@ -96,6 +96,7 @@
     return { b: b, mb: mb, takip: takip, satirlar: satirlar, anapara: anapara, faiz: faiz, toplam: toplam, kirmizi: kirmizi, sari: sari, konu: konuMetni(st.mod, b) };
   }
   function bvGonder() {
+    if (global.UYAP_KV) return global.UYAP_KV.etkin("rehin");
     const T = global.UYAP_TEBLIGAT;
     if (T && T.muhatabi("rehin") === "borclu") return [];
     return st.bv || [];
