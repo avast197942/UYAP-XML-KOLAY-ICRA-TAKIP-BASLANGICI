@@ -1201,7 +1201,7 @@
     durumEl.innerHTML = '<div class="uyari-kutu bilgi">Belgeler okunuyor (' + liste.length + ' dosya · doğrudan cihazınızdan Gemini API)...</div>';
     try {
       const parcalar = await dosyalarGeminiParcalari(liste);
-      const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""}}. PTT UETS: tarafların 15 haneli UETS adresi (XXXXX-XXXXX-XXXXX; köşeli parantez içinde veya UETS: / PTT UETS: yanında) yazıyorsa ilgili uets alanına yaz, adres alanına yazma.';
+      const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""}}. PTT UETS: tarafların 15 haneli UETS adresi (XXXXX-XXXXX-XXXXX; köşeli parantez içinde veya UETS: / PTT UETS: yanında) yazıyorsa ilgili uets alanına yaz, adres alanına yazma.' + ((root.UYAP_COKLU_EVRAK && root.UYAP_COKLU_EVRAK.KURAL) || '');
       const modelleri = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modelleri.length; i++) {
@@ -1224,8 +1224,32 @@
         $$(".sekme-btn").forEach(function (b) { b.classList.toggle("aktif", b.dataset.tur === state.tur); });
       }
       if (parsed.para && PARA_BIRIMLERI[parsed.para]) { state.para = parsed.para; $("#paraBirimi").value = state.para; }
+      let cokluSonuc = null;
+      if (root.UYAP_COKLU_EVRAK) {
+        try { cokluSonuc = await root.UYAP_COKLU_EVRAK.tamamla(liste, parsed, key, modelleri); } catch (eCoklu) { cokluSonuc = null; }
+      }
+      if (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste.length) {
+        const ilkC = cokluSonuc.liste[0];
+        ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(ilkC[k]); if (v) parsed[k] = v; });
+        if (!parsed.tur && root.UYAP_COKLU_EVRAK.duz(ilkC.tur)) parsed.tur = root.UYAP_COKLU_EVRAK.duz(ilkC.tur);
+        if ((parsed.tur === "bono" || parsed.tur === "cek") && state.tur !== parsed.tur) {
+          state.tur = parsed.tur;
+          $$(".sekme-btn").forEach(function (b) { b.classList.toggle("aktif", b.dataset.tur === state.tur); });
+        }
+      }
       const ev0 = state.evraklar[0];
-      ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { if (parsed[k]) ev0[k] = parsed[k]; });
+      ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { if (parsed[k]) ev0[k] = typeof parsed[k] === "object" ? (parsed[k].deger || "") : parsed[k]; });
+      if (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste.length > 1) {
+        const yeniListe = [ev0];
+        for (let ci = 1; ci < cokluSonuc.liste.length; ci++) {
+          const c = cokluSonuc.liste[ci] || {};
+          const ev = yeniEvrak();
+          ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(c[k]); if (v) ev[k] = v; });
+          if (!ev.vade && ev.ibraz_tarihi && state.tur !== "cek") ev.vade = ev.ibraz_tarihi;
+          yeniListe.push(ev);
+        }
+        state.evraklar = yeniListe;
+      }
       if (parsed.alacakli && parsed.alacakli.ad) {
         $("#al_tip").value = parsed.alacakli.tip === "kurum" ? "kurum" : "kisi";
         $("#al_tip").dispatchEvent(new Event("change"));
@@ -1240,6 +1264,7 @@
       }
       if (root.UYAP_ILAM) root.UYAP_ILAM.sekmeDegisti(state.tur); if (root.UYAP_EK) root.UYAP_EK.sekmeDegisti(state.tur); if (root.UYAP_REHIN) root.UYAP_REHIN.sekmeDegisti(state.tur); renderEvraklar(); renderBorclular(); guncelleCanliOzet();
       durumEl.innerHTML = '<div class="uyari-kutu ok">Belge okundu. Okunamayan veya tereddütlü alanları mutlaka kontrol edin.</div>';
+      if (root.UYAP_COKLU_EVRAK) root.UYAP_COKLU_EVRAK.rozetGoster(cokluSonuc && cokluSonuc.liste && cokluSonuc.liste.length > 1 ? cokluSonuc.rozet : '');
     } catch (err) {
       durumEl.innerHTML = '<div class="uyari-kutu kirmizi">Belge okunamadı: ' + escHtml(err.message) + "</div>";
     }

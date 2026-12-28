@@ -35,9 +35,10 @@ import uyap_ilam_motor as IM  # noqa: E402
 import uyap_ek_takipler as EK  # noqa: E402
 import uyap_rehin_motor as RM  # noqa: E402  v1.20.0 İpotek & Rehin
 import uyap_v122 as V122  # noqa: E402  v1.22.0 TBK m.100, döviz, toplu takip, profiller
+import uyap_coklu_evrak as CE  # noqa: E402  v1.23.0 tek sayfada birden fazla bono/çek
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.22.0"
+APP_VERSION = "1.23.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -641,6 +642,10 @@ TARAF KURALLARI:
 
 JSON ŞEMASI (başka metin yazma, sadece JSON). Her alan {"deger": ..., "durum": "kesin" | "supheli" | "okunamadi", "neden": "..."} biçiminde olmalı:
 {
+  "sayfa_evrak_sayisi": 1,
+  "senetler": [
+    {"sayfa": 1, "senet_no": {"deger": null, "durum": "...", "neden": "..."}, "tur": {"deger": "bono", "durum": "...", "neden": "..."}, "tutar": {"deger": null, "durum": "...", "neden": "..."}, "para": {"deger": "TL", "durum": "...", "neden": "..."}, "vade": {"deger": "GG/AA/YYYY", "durum": "...", "neden": "..."}, "tanzim": {"deger": "GG/AA/YYYY", "durum": "...", "neden": "..."}, "cek_no": {"deger": null, "durum": "...", "neden": "..."}, "ibraz_tarihi": {"deger": null, "durum": "...", "neden": "..."}}
+  ],
   "senet": {
     "tur":        {"deger": "bono" | "cek" | "adi" | null, "durum": "...", "neden": "..."},
     "tutar":      {"deger": "rakam olarak, ör. 25000.00" | null, "durum": "...", "neden": "..."},
@@ -673,7 +678,63 @@ JSON ŞEMASI (başka metin yazma, sadece JSON). Her alan {"deger": ..., "durum":
   ]
 }
 Vade "görüldüğünde" gibi bir ibare ise vade için durum "supheli" yaz ve nedenini belirt.
-"""
+""" + CE.COKLU_EVRAK_KURALI
+
+
+
+
+def _v123_senet_dogrula(it):
+    it = it if isinstance(it, dict) else {}
+    if isinstance(it.get("senet"), dict) and "vade" not in it and "tutar" not in it:
+        it = it["senet"]
+    d = {k: dogrula_alan(k, _ham_alan(it.get(k))) for k in SENET_ALANLARI}
+    if "senet_no" in it:
+        d["senet_no"] = _ham_alan(it.get("senet_no"))
+    sf = CE.sayfa_no(it)
+    if sf:
+        d["sayfa"] = sf
+    return d
+
+
+def _v123_coklu_guvence(gorseller, ham):
+    """İlk okuma sayfa başına 2'den az evrak bulduysa sayfayı bantlara bölüp TEK ek Gemini çağrısıyla doğrular."""
+    bilgi = {"bant_kontrolu": False}
+    ilk = [_v123_senet_dogrula(x) for x in CE.ham_liste(ham)]
+    if not ilk and isinstance(ham, dict) and isinstance(ham.get("senet"), dict):
+        ilk = [_v123_senet_dogrula(ham["senet"])]
+    ilk = [x for x in ilk if not CE.hayalet(x)] or ilk
+    n = len(gorseller or [])
+    if n == 0:
+        return ilk, bilgi
+    kontrol = CE.kontrol_sayfalari(ilk, n)
+    if not kontrol:
+        return ilk, bilgi
+    gorsel_bant, aciklama = [], []
+    for i in kontrol[:12]:
+        try:
+            bl = CE.bantlar(gorseller[i - 1])
+        except Exception as e:
+            log.warning("Bant bölme başarısız: %s", e)
+            continue
+        for et, b in bl:
+            gorsel_bant.append(b)
+            aciklama.append("Görsel %d: %d. sayfanın %s" % (len(gorsel_bant), i, et))
+    if not gorsel_bant:
+        return ilk, bilgi
+    istem = CE.BANT_ISTEMI + chr(10) + "Görsel sırası:" + chr(10) + chr(10).join(aciklama)
+    ham2, model2 = BelgeOkuyucu.gemini_oku(gorsel_bant, "", istem)
+    bilgi["bant_kontrolu"] = True
+    if not isinstance(ham2, dict):
+        bilgi["bant_hata"] = str(model2)
+        return ilk, bilgi
+    ek = [_v123_senet_dogrula(x) for x in CE.ham_liste(ham2)]
+    if not ek and isinstance(ham2.get("senet"), dict):
+        ek = [_v123_senet_dogrula(ham2["senet"])]
+    if len(kontrol) == 1:
+        for x in ek:
+            x["sayfa"] = kontrol[0]
+    bilgi["bant_bulunan"] = len([x for x in ek if not CE.hayalet(x)])
+    return ilk + ek, bilgi
 
 
 class BelgeOkuyucu:
@@ -829,6 +890,29 @@ class BelgeOkuyucu:
             else:
                 mesaj = (f"Görsel okuma yapılamadı ({model}) ve belgede okunabilir metin yok. "
                          "Tüm alanları soldaki önizlemeye bakarak elle girin.")
+        try:
+            _liste, _bilgi = _v123_coklu_guvence(h["gorseller"], ham if ham is not None else {})
+            _liste = CE.tekillestir(_liste)
+            _liste.sort(key=CE.sira)
+            if _liste:
+                sonuc["senetler"] = _liste
+                _ilk = dict(_liste[0])
+                _eski = sonuc.get("senet") if isinstance(sonuc.get("senet"), dict) else {}
+                for _k in SENET_ALANLARI:
+                    _dv = _ilk.get(_k)
+                    _dv = _dv.get("deger") if isinstance(_dv, dict) else _dv
+                    _ev = _eski.get(_k)
+                    _ev = _ev.get("deger") if isinstance(_ev, dict) else _ev
+                    if (_dv is None or str(_dv).strip() == "") and _ev not in (None, ""):
+                        _ilk[_k] = _eski[_k]
+                sonuc["senet"] = _ilk
+            sonuc["evrak_sayisi"] = len(_liste)
+            _t0 = (sonuc.get("senet") or {}).get("tur")
+            _t0 = _t0.get("deger") if isinstance(_t0, dict) else _t0
+            sonuc["coklu_evrak_rozet"] = CE.rozet(len(_liste), len(h["gorseller"] or []), str(_t0 or ""))
+            sonuc["bant_kontrolu"] = bool(_bilgi.get("bant_kontrolu"))
+        except Exception as _e:
+            log.warning("Çoklu evrak kontrolü başarısız: %s", _e)
         sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "",
                       "mesaj": mesaj, "onizleme": h["onizleme"], "toplam_sayfa": h["toplam_sayfa"],
                       "dosya_adi": dosya_adi})
@@ -2689,8 +2773,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.22.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.22.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.23.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.23.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -4226,6 +4310,39 @@ function borcluEkle(){ borcluVeri = borcluDegerleriTopla(); const bos={deger:nul
   borcluVeri.push({rol:"borclu",tip:{deger:"kisi",durum:"elle"},ad:bos,kimlik:bos,adres:bos,il:bos,ilce:bos,vergi_dairesi:{durum:"gerekmez"},mersis:{durum:"gerekmez"}}); borclulariCiz(); ozetGuncelle(); }
 function borcluSil(i){ borcluVeri = borcluDegerleriTopla(); if(borcluVeri.length<=1){alert("En az bir borçlu olmalı");return;} borcluVeri.splice(i,1); borclulariCiz(); ozetGuncelle(); }
 
+
+// ---------- v1.23.0: tek sayfada birden fazla bono/çek ----------
+function cokluEvrakDeger(a){ if(a && typeof a === "object") return (a.deger===null||a.deger===undefined) ? "" : a.deger; return (a===null||a===undefined) ? "" : a; }
+function cokluEvrakUygula(j){
+  const liste = Array.isArray(j && j.senetler) ? j.senetler : [];
+  const rozet = (j && j.coklu_evrak_rozet) || "";
+  if(liste.length > 1){
+    const ilk = liste[0];
+    [["tutar","Tutar"],["vade","Vade / İbraz tarihi"],["tanzim","Tanzim / Düzenleme tarihi"],["cek_no","Çek No"],["banka_adi","Banka Adı"],["banka_sube_adi","Şube Adı"]].forEach(x=>{
+      const v = cokluEvrakDeger(ilk[x[0]]);
+      if(v !== "" && girdiBul("senet."+x[0])) alanAyarla("senet."+x[0], (ilk[x[0]] && typeof ilk[x[0]]==="object") ? ilk[x[0]] : {deger:v,durum:"supheli",neden:"Çoklu evrak okumasından"}, "Evrak: "+x[1]);
+    });
+    for(let i=1;i<liste.length;i++){
+      const e = liste[i] || {};
+      const t = cokluEvrakDeger(e.tutar);
+      let vade = cokluEvrakDeger(e.vade);
+      if(!vade) vade = cokluEvrakDeger(e.ibraz_tarihi);
+      ekBonolar.push({tutar: t==="" ? "" : trSayi(t), tanzim: String(cokluEvrakDeger(e.tanzim)||""), vade: String(vade||""),
+        cek_no: String(cokluEvrakDeger(e.cek_no)||""), banka_adi: String(cokluEvrakDeger(e.banka_adi)||""), banka_sube_adi: String(cokluEvrakDeger(e.banka_sube_adi)||""),
+        faiz: $("#faiz") ? $("#faiz").value : "", komisyon: true, tazminat: true, odeme: "0", bankaSecim: "hayir", kaynak: "OCR", not: ""});
+    }
+  }
+  cokluEvrakRozetGoster(liste.length > 1 ? rozet : "");
+}
+function cokluEvrakRozetGoster(metin){
+  let el = document.getElementById("cokluEvrakRozet");
+  const kap = document.getElementById("ekBonolar");
+  if(!el && kap){ el = document.createElement("div"); el.id = "cokluEvrakRozet"; el.style.cssText = "display:none;margin:8px 0;padding:10px 12px;border-radius:10px;background:#e8f6ec;border:2px solid #2e8b57;color:#1d5c38;font-weight:700"; kap.parentElement.insertBefore(el, kap); }
+  if(!el) return;
+  el.textContent = metin || "";
+  el.style.display = metin ? "block" : "none";
+}
+
 function formuDoldur(j){
   $("#calisma").style.display="grid"; birak.style.display = "none";
   $("#sonuc").style.display="none";
@@ -4241,7 +4358,9 @@ function formuDoldur(j){
   TARAF_ALAN.forEach(x=>alanAyarla("alacakli."+x[0], (j.alacakli||{})[x[0]], "Alacaklı "+x[1]));
   uetsAlaniDoldur("alacakli", j.alacakli || {});
   borcluVeri = (j.borclular && j.borclular.length) ? j.borclular : []; borclulariCiz();
-  ekBonolar = []; ekBonolariCiz();
+  ekBonolar = [];
+  try{ cokluEvrakUygula(j); }catch(e){ console.warn("çoklu evrak", e); }
+  ekBonolariCiz();
   ciroSifirla();
   mersisUnvanGoster();
   $("#komisyon").value=""; $("#odeme").value="0";
