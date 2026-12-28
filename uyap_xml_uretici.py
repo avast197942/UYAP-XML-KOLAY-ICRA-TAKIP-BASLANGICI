@@ -1013,7 +1013,7 @@ class UyapXmlOlusturucu:
         if senet.tur in ("bono", "cek"):
             takip_yolu, mahiyet, aciklama48 = "3", "1407", "KAMBİYO SENETLERİNE ÖZGÜ HACİZ"
         else:
-            takip_yolu, mahiyet, aciklama48 = "0", "1401", "GENEL HACİZ YOLU"
+            takip_yolu, mahiyet, aciklama48 = "0", "1407", "GENEL HACİZ YOLU"  # v1.27.0: 1401 DTD/KodluBilgiler'de yok; Diğer - Örnek 7 = 1407
         
         talep_metni = self._talep_metni(senet, doviz, senetler)
         

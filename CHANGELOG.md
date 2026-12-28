@@ -1,5 +1,14 @@
 # Değişiklik Günlüğü (CHANGELOG)
 
+## v1.27.0 / Mobil PWA v27 — Güncelleme Notu (28.12.2026)
+
+### Düzeltilen hatalar
+- **Güncelleme döngüsü:** "Şimdi Güncelle" veya "Manuel İndir" sonrası program yeniden açıldığında "Yeni sürüm hazır (v1.26.0) — şu an kullandığınız sürüm v1.25.1" uyarısı tekrar çıkıyordu. Sebep: GitHub Release etiketi, uygulamanın içindeki sürümden bağımsız olarak önceki Release'in numarasını bir artırarak veriliyordu (uygulama v1.25.1 iken Release v1.26.0 oldu). Artık Release etiketi doğrudan `uyap_web.py` içindeki `APP_VERSION` değerinden alınır; etiket ile .exe içindeki sürüm her zaman aynıdır. Bu sürümün Release etiketi **v1.27.0**, uygulama rozeti **v1.27.0**'dır; güncel sürümde sarı güncelleme uyarısı çıkmaz.
+- **Adi Senet mahiyet kodu:** Adi senet XML'inde 11.12.2026 `exchange.dtd` ve `KodluBilgilerData.xml` içinde bulunmayan `mahiyetKodu="1401"` yazılıyordu. Genel Haciz (Örnek 7) için geçerli olan `1407` ("Diğer - Örnek 7") kodu kullanılıyor; masaüstü ve mobil adi senet XML'i artık 0 DTD hatası verir.
+
+### Korunan
+- Sorumluluk reddi metni ve v1.25.0 / Mobil PWA v25 ile gelen tüm özellikler aynen korunmuştur.
+
 ## v1.25.1 / Mobil PWA v26 — Güncelleme Notu (28.12.2026)
 
 ### Değişiklikler

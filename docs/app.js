@@ -531,7 +531,7 @@
     let idSayac = 0;
     const yeniId = function (p) { return p + "_" + (++idSayac); };
     const takipYolu = tur === "adi" ? "0" : "3";
-    const mahiyet = tur === "adi" ? "1401" : "1407";
+    const mahiyet = "1407"; // v27: adi senet de Genel Haciz (Diğer - Örnek 7) mahiyeti 1407
     const aciklama48 = tur === "adi" ? "GENEL HACİZ YOLU" : "KAMBİYO SENETLERİNE ÖZGÜ HACİZ";
 
     const lines = ['<?xml version="1.0" encoding="utf-8"?>', "<exchangeData>", '  <exchangeHeader versiyon="1.1"/>', "  <dosyalar>"];
