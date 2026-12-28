@@ -39,7 +39,7 @@ import uyap_coklu_evrak as CE  # noqa: E402  v1.24.0 tek sayfada birden fazla bo
 import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek borçlu
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.25.0"
+APP_VERSION = "1.25.1"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2811,8 +2811,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.25.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.25.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.25.1</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.25.1</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -7199,7 +7199,7 @@ setTimeout(kimlikKontrolCiz, 1500);
 </script>
 <footer class="uyapAltbilgi" id="uyapAltbilgi" style="text-align:center;margin:22px 8px 14px;padding:12px 8px;border-top:1px solid #c9dcf0;color:#5b7a99;font-size:13px;line-height:1.7">
   <div>© Her hakkı saklıdır · Av. MEHMET ÜNVER</div>
-  <div class="sorumlulukReddi" id="sorumlulukReddi" role="note" style="margin:10px auto 4px;max-width:980px;padding:12px 16px;border:3px solid #b42318;border-radius:10px;background:#fff1f0;color:#8a1109;font-weight:800;font-size:16px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(180,35,24,.18)">UYARI — SORUMLULUK REDDİ: Bu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir; hiçbir hukuki veya mali sorumluluk kabul edilmez. Tüm işlem ve veriler ilgili avukat tarafından oluşturulmuştur; gerekli kontrolleri sağlamadan UYAP'a yükleme yapmak tamamen kullanıcının kendi sorumluluğundadır.</div>
+  <div class="sorumlulukReddi" id="sorumlulukReddi" role="note" style="margin:10px auto 4px;max-width:980px;padding:12px 16px;border:3px solid #b42318;border-radius:10px;background:#fff1f0;color:#8a1109;font-weight:800;font-size:16px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(180,35,24,.18)">UYARI — SORUMLULUK REDDİ: Bu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir; hiçbir hukuki veya mali sorumluluk kabul edilmez. Tüm işlem ve veriler icra takibini başlatan avukat tarafından oluşturulmuştur. Lisans Sahibinin bu konuda hiçbir sorumluluğu bulunmadığı gibi, UYAP üzerinden kullanıcı avukat tarafından başlatılacak takiplerde Lisans Sahibinin herhangi bir sorumluluğu bulunmamaktadır; gerekli kontrolleri sağlamadan UYAP'a yükleme yapmak tamamen kullanıcının kendi sorumluluğundadır.</div>
   <div><a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI" target="_blank" rel="noopener" style="color:#3d6f9f;text-decoration:none">github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI</a></div>
 </footer>
 </body>

@@ -1,5 +1,11 @@
 # Değişiklik Günlüğü (CHANGELOG)
 
+## v1.25.1 / Mobil PWA v26 — Güncelleme Notu (28.12.2026)
+
+### Değişiklikler
+- **Sorumluluk reddi metni güncellendi:** Ana ekranda "© Her hakkı saklıdır · Av. MEHMET ÜNVER" satırının altındaki uyarının metni, yazı boyutu, kalınlığı ve çerçevesi aynı kalacak şekilde şu şekilde düzeltildi: "UYARI — SORUMLULUK REDDİ: Bu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir; hiçbir hukuki veya mali sorumluluk kabul edilmez. Tüm işlem ve veriler icra takibini başlatan avukat tarafından oluşturulmuştur. Lisans Sahibinin bu konuda hiçbir sorumluluğu bulunmadığı gibi, UYAP üzerinden kullanıcı avukat tarafından başlatılacak takiplerde Lisans Sahibinin herhangi bir sorumluluğu bulunmamaktadır; gerekli kontrolleri sağlamadan UYAP'a yükleme yapmak tamamen kullanıcının kendi sorumluluğundadır."
+- Masaüstü ve Mobil PWA'da aynı metin gösterilir; başka işlev değişikliği yoktur.
+
 ## v1.25.0 / Mobil PWA v25 — Güncelleme Notu (28.12.2026)
 
 ### Yeni özellikler
