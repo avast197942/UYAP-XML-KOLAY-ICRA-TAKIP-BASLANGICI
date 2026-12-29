@@ -536,12 +536,12 @@
   ]
  },
  "doviz": {
-  "bulten_tarihi": "28.12.2026",
+  "bulten_tarihi": "29.12.2026",
   "kaynak": "https://www.tcmb.gov.tr/kurlar/today.xml",
-  "USD": 51.7279,
-  "EUR": 55.2549,
-  "GBP": 66.1497,
-  "CHF": 59.9419,
+  "USD": 51.7536,
+  "EUR": 55.2323,
+  "GBP": 66.2802,
+  "CHF": 59.9405,
   "canli": true
  },
  "mevduat_faizi_mt04": {
@@ -906,5 +906,5 @@
    }
   ]
  },
- "guncelleme_tarihi": "2026-12-28T17:40:57+03:00"
+ "guncelleme_tarihi": "2026-12-29T16:48:22+03:00"
 }
