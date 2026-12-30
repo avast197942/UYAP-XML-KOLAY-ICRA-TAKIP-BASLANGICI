@@ -1,3 +1,19 @@
+## v1.33.0 (Masaüstü) / Mobil PWA v33 — 2026-12-30
+
+### Güncelleme Notu
+- **İlamın tamamı okunur:** İtirazın iptali / takibin devamı ilamlarında UDF, PDF ve fotoğraflardan icra dosyasındaki asıl alacak, takip çıkışı, itirazın iptal edildiği tutar, tazminat oranı, açık TL tazminat, icra dairesi ve dosya numarası çıkarılır. Yapay zekâ ve yerel okuma masaüstü ve mobilde güncellendi; mevcut maskeleme korunur.
+- **Ödeme emri olmadan tazminat:** Tazminat sırasıyla ilamdaki açık TL tutarından, itirazın iptal edildiği kısımdan veya ilamdaki asıl alacak / takip çıkışından hesaplanır. Müvekkil lehine icra inkâr tazminatı (9472) veya kötü niyet tazminatı (9227); vekalet ücreti, yargılama giderleri ve diğer lehine kalemlerle birlikte doğrudan eklenir.
+- **Ödeme emri:** Yalnızca ilamda hesaplamaya esas tutar yoksa yüklenmesi istenir. Diğer durumlarda "İsteğe bağlı: ödeme emri ile karşılaştır" alanından yüklenebilir; dosya veya tutar farkında uyarı verilir. Ödeme emrinden hesaplanan tazminat da artık otomatik olarak kalemlere eklenir.
+- **Düzeltmeler:** Tazminat matrahının açık tazminat tutarı olarak alınması, yerel okunan vekalet ücreti ve yargılama giderlerinin yanlış kalem koduyla aktarılması ve masaüstünde panelin ilam sonucuna bağlanmaması giderildi. Masaüstünde PDF ve fotoğraf ödeme emri yükleme düzeltildi; masaüstü kalem listesine tazminat kodları eklendi. Mobilde PDF ödeme emirleri ve Yapay Zekâsız Mod'da itirazın iptali ilamları yerelde okunabilir.
+- **İsteğe bağlı karşılaştırma kartı:** İlamda hesaplamaya esas tutar varsa masaüstü ve mobilde engellemeyen bir kart gösterilir. "Evet, yükle" ödeme emri yükleme alanını açar; yüklenen belge dosya numarası ve tutar açısından karşılaştırılır. "Hayır, ilamdakiyle devam et" kartı kapatır ve hesaplanan tazminatı korur. Kart XML oluşturmayı hiçbir zaman engellemez.
+- **Korunanlar:** Asıl alacak tahsilde tekerrürü önlemek için yeni takibe eklenmez. Müvekkil tarafının tespiti, "Okunamadı / Doğrula" ve kesinleşme uyarıları korunur.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.33.0 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.33.0/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirip çalıştırabilirsiniz.
+- **Telefon (Mobil PWA v33):** [Mobil PWA v33](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.32.0 (Masaüstü) / Mobil PWA v32 — 2026-12-30
 
 ### Güncelleme Notu

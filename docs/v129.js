@@ -1057,11 +1057,60 @@
   }
 
   function yeniIlam132(d){
+    kart133Durum="";
     okuSira132++;
     sonOdemeEmri=null;
     ["v129OeSonuc","v129TazUyari"].forEach(function(id){var e=document.getElementById(id);if(e){e.innerHTML="";if(id==="v129OeSonuc")e.style.display="none";}});
     var inp=document.getElementById("v129OeDosya");if(inp)inp.value="";
     if(d)sonIlamVerisi=d;
+  }
+
+
+  var kart133Durum="";
+  function kart133(d,box){
+    var panel=document.getElementById("v129IlamPanel");
+    var card=document.getElementById("v133Karsilastirma");
+    if(!card){
+      card=document.createElement("div");
+      card.id="v133Karsilastirma";
+      card.setAttribute("role","region");
+      card.setAttribute("aria-label","İsteğe bağlı ödeme emri karşılaştırması");
+      card.style.cssText="margin:8px 0;padding:10px 12px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;color:#1e3a8a;font-size:13px;line-height:1.5";
+      card.innerHTML='<div id="v133KarsilastirmaMetin" style="font-weight:700;margin-bottom:8px"></div>'
+        +'<div style="display:flex;flex-wrap:wrap;gap:8px">'
+        +'<button type="button" id="v133Evet" style="padding:7px 12px;border:1px solid #1d4ed8;border-radius:8px;background:#1d4ed8;color:#fff;font-weight:700;cursor:pointer">Evet, yükle</button>'
+        +'<button type="button" id="v133Hayir" style="padding:7px 12px;border:1px solid #1d4ed8;border-radius:8px;background:#fff;color:#1d4ed8;font-weight:700;cursor:pointer">Hayır, ilamdakiyle devam et</button></div>';
+      if(panel)panel.insertBefore(card,box);else box.parentNode.insertBefore(card,box);
+      document.getElementById("v133Evet").addEventListener("click",function(){
+        kart133Durum="yes";
+        card.style.display="none";
+        box.open=true;
+        var input=document.getElementById("v129OeDosya");
+        if(input){
+          input.scrollIntoView({behavior:"smooth",block:"center"});
+          input.focus({preventScroll:true});
+          input.click();
+        }
+      });
+      document.getElementById("v133Hayir").addEventListener("click",function(){
+        kart133Durum="no";
+        card.style.display="none";
+      });
+      var input=document.getElementById("v129OeDosya");
+      if(input)input.addEventListener("change",function(){
+        if(kart133Durum==="yes" && input.files && input.files.length)odemeEmriYukleVeOku();
+      });
+    }
+    var show=!!(d.itirazin_iptali_mi && !d.tazminat_reddedildi && baseExists132(d) && !sonOdemeEmri && !kart133Durum);
+    card.style.display=show?"block":"none";
+    if(show){
+      var c=v132Hesapla(Object.assign({},d,{muvekkil_taraf:""}),{},"");
+      var tutar=n132(c.matrah)||n132(d.takip_asil_alacak)||n132(d.takip_cikisi)||n132(d.iptal_edilen_tutar);
+      var text=tutar>0
+        ?"Asıl alacak / takip çıkışı ilamdan alındı ("+paraFmt(tutar)+" TL). Karşılaştırma için ödeme emrini yüklemek ister misiniz?"
+        :"Tazminat tutarı ilamdan alındı ("+paraFmt(n132(d.tazminat_tutar))+" TL). Karşılaştırma için ödeme emrini yüklemek ister misiniz?";
+      document.getElementById("v133KarsilastirmaMetin").textContent=text;
+    }
   }
 
   function panel132(d){
@@ -1080,6 +1129,7 @@
       var inp=document.getElementById("v129OeDosya");inp.parentNode.parentNode.insertBefore(label,inp.parentNode);
     }
     var summary=box.querySelector("summary");
+    kart133(d,box);
     if(!d.itirazin_iptali_mi){info.innerHTML="";info.style.display="none";box.open=false;return;}
     info.style.display="block";
     var calc=v132Hesapla(d,{},d.muvekkil_taraf||"");
