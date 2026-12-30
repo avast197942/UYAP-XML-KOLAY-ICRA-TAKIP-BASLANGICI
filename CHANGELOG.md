@@ -1,3 +1,17 @@
+## v1.35.1 (Masaüstü) / Mobil PWA v36 — 2026-12-31
+
+### Güncelleme Notu
+- **Taslakta vekil seçimi:** Masaüstü ve mobilde, seçilen birden fazla vekilin otomatik taslağa ve indirilen taslak dosyasına kaydedilmemesi düzeltildi. Sayfa yenilendikten veya dosya yüklendikten sonra taslaktaki vekiller geri yüklenir.
+- **Arşivden geri yükleme:** Yerel arşive vekil seçimi kaydedilir. Her arşiv kaydına **↩ Vekilleri Geri Yükle** düğmesi eklendi. Önceki arşiv kayıtlarında vekiller adlarıyla eşleştirilir.
+- **Masaüstü tek vekil:** Varsayılan vekille açılan takipte, v1.34.0'daki gibi kayıtlı vekil bilgileri ve ilçe kodu kullanılır.
+- **Korunanlar:** Önizleme, Word, PDF, ihtiyati haciz dilekçesi, UETS doldurma ve Vekilsiz / Asil Takip davranışı korunur.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.35.1 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.35.1/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirin.
+- **Telefon (Mobil PWA v36):** [Mobil PWA v36](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.35.0 (Masaüstü) / Mobil PWA v35 — 2026-12-31
 
 ### Güncelleme Notu

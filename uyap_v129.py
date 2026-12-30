@@ -1278,6 +1278,12 @@ def arsiv_ekle(yol: Path, kayit: Dict[str, Any]) -> Dict[str, Any]:
         "ihtiyati_haciz_talebi": bool(kayit.get("ihtiyati_haciz_talebi")),
         "kalemler": kayit.get("kalemler") or [],
     }
+    if isinstance(kayit.get("v135_vekiller"), list):
+        yeni["v135_vekiller"] = [str(x) for x in kayit["v135_vekiller"][:100]]
+    if isinstance(kayit.get("v135_secim"), dict):
+        vs = kayit["v135_secim"]
+        yeni["v135_secim"] = {"ids": [str(x) for x in (vs.get("ids") or [])[:100]] if isinstance(vs.get("ids"), list) else [],
+                              "vekilsiz": bool(vs.get("vekilsiz"))}
     kayitlar = [x for x in kayitlar if x.get("id") != yeni["id"]]
     kayitlar.insert(0, yeni)
     _arsiv_yaz(yol, kayitlar)

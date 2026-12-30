@@ -768,11 +768,87 @@
       try {
         if (!mevcutVekilsiz()) {
           var s = seciliVekiller();
-          if (s.length) { k = Object.assign({}, k, { alacakli_vekili: s.map(function (v) { return v.adsoyad.replace(/^\s*av\.?\s+/i, ""); }).join(", "), v135_vekiller: s.map(function (v) { return v.id; }) }); }
+          if (s.length) { k = Object.assign({}, k, { alacakli_vekili: s.length === 1 && k && k.alacakli_vekili && katla(k.alacakli_vekili) === katla(s[0].adsoyad) ? k.alacakli_vekili : s.map(function (v) { return v.adsoyad.replace(/^\s*av\.?\s+/i, ""); }).join(", "), v135_vekiller: s.map(function (v) { return v.id; }), v135_secim: { ids: s.map(function (v) { return v.id; }), vekilsiz: false } }); }
         }
       } catch (e) {}
       return ekle.call(this, k);
     };
+  }
+
+  function secimKaydi() {
+    if (!hazir || !ofis.vekiller.length) return null;
+    var ids = seciliIdler().slice(), vsiz = mevcutVekilsiz(), v = varsayilan();
+    return { ids: ids, vekilsiz: vsiz, degisti: vsiz || !(v && ids.length === 1 && ids[0] === v.id) };
+  }
+  function secimGeriYukle(k) {
+    if (!k || !Array.isArray(k.ids)) return;
+    var mevcut = ofis.vekiller.map(function (v) { return v.id; });
+    secim = k.ids.map(String).filter(function (id) { return mevcut.indexOf(id) >= 0; });
+    vekilsiz = !!k.vekilsiz;
+    if (!MASAUSTU) {
+      try { localStorage.setItem("uyap_pwa_vekilsiz", vekilsiz ? "1" : "0"); } catch (e) {}
+      var mob = document.querySelector('input[name="mobilAlacakliVekilSecim"][value="' + (vekilsiz ? "yok" : "vekil") + '"]') ;
+      if (mob && !mob.checked) { mob.checked = true; mob.dispatchEvent(new Event("change", { bubbles: true })); }
+      try { localStorage.setItem("uyap_pwa_vekilsiz", vekilsiz ? "1" : "0"); } catch (e) {}
+    } else {
+      var hedef = vekilsiz ? document.querySelector('input[name=vekil][value="yok"]') : document.querySelector('#vekiller input[name=vekil]:not([value="yok"])');
+      if (hedef && (vekilsiz ? !hedef.checked : mevcutVekilsiz())) {
+        hedef.checked = true;
+        hedef.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+    secimYaz(); secimCiz(); uetsAlaniCiz(); kaynakYenile();
+  }
+  function arsivdenGeriYukle(k) {
+    if (!k) return;
+    var s = k.v135_secim;
+    var ids = s && Array.isArray(s.ids) ? s.ids : (Array.isArray(k.v135_vekiller) ? k.v135_vekiller : []);
+    var mevcut = ids.filter(function (id) { return ofis.vekiller.some(function (v) { return v.id === id; }); });
+    if (!s && String(k.alacakli_vekili || "").trim()) {
+      var adlar = String(k.alacakli_vekili).split(/,\s*/);
+      var eksik = adlar.length !== mevcut.length;
+      if (eksik || !mevcut.length) {
+        var bulunan = [];
+        adlar.forEach(function (ad) {
+          var v = ofis.vekiller.filter(function (x) { return katla(x.adsoyad) === katla(ad); })[0];
+          if (v && bulunan.indexOf(v.id) < 0) bulunan.push(v.id);
+        });
+        mevcut = bulunan;
+      }
+    }
+    if (!mevcut.length && !(s && s.vekilsiz)) {
+      alert("Bu arşiv kaydındaki vekiller güncel ofis listesinde bulunamadı.");
+      return;
+    }
+    var tur = String(k.takip_turu || "");
+    var turEsle = tur.toLowerCase();
+    if (/ilam/.test(turEsle)) tur = "ilam";
+    else if (/kira/.test(turEsle)) tur = "kira";
+    else if (/nafaka/.test(turEsle)) tur = "nafaka";
+    else if (/ipotek|rehin/.test(turEsle)) tur = "rehin";
+    else if (turEsle === "cek" || turEsle === "çek") tur = "cek";
+    if (["bono","cek","adi","ilam","kira","nafaka","genel","rehin"].indexOf(tur) >= 0) {
+      var b = MASAUSTU ? document.querySelector('[data-evrak="' + tur + '"]') : document.querySelector('.sekme-btn[data-tur="' + tur + '"]');
+      if (b) b.click();
+    }
+    secimGeriYukle({ ids: mevcut, vekilsiz: !!(s && s.vekilsiz) });
+    var kapat = document.getElementById("v129IhKapatBtn"); if (kapat) kapat.click();
+    document.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function arsivButonlari() {
+    $$("#v129ArsivListe .v129DilAc").forEach(function (b) {
+      if (window.UYAP_V129 && b.parentNode && !b.parentNode.querySelector(".v135ArsivAc") && b.__v135arsiv) {
+        var k = b.__v135arsiv;
+        if (!k.v135_secim && !k.v135_vekiller && !k.alacakli_vekili) return;
+        var a = document.createElement("button");
+        a.type = "button"; a.className = "v135ArsivAc";
+        a.style.cssText = "padding:10px 12px;border-radius:8px;border:1px solid #1e3a8a;background:#fff;color:#1e3a8a;font-weight:700;cursor:pointer";
+        a.textContent = "↩ Vekilleri Geri Yükle";
+        a.addEventListener("click", function () { arsivdenGeriYukle(k); });
+        b.parentNode.appendChild(a);
+        b.parentNode.style.flexWrap = "wrap";
+      }
+    });
   }
 
   /* ---------------- takip türü düğmeleri ---------------- */
@@ -820,7 +896,7 @@
 
   /* ---------------- başlangıç ---------------- */
   function periyodik() {
-    ayarCiz(); secimCiz(); uetsAlaniCiz(); dugmeleriYerlestir(); taslakSar(); yerelMetinSar(); arsivSar(); notEkle(); yardim();
+    arsivButonlari(); ayarCiz(); secimCiz(); uetsAlaniCiz(); dugmeleriYerlestir(); taslakSar(); yerelMetinSar(); arsivSar(); notEkle(); yardim();
   }
   function baslat() {
     dugmeStili();
@@ -844,6 +920,7 @@
     };
     NB.prototype = OB.prototype; window.Blob = NB;
   }
-  window.UYAP_V135 = { uetsIsle: uetsIsle, xmlUygula: xmlUygula, seciliVekiller: seciliVekiller, ofis: function () { return ofis; }, anahtarSirasi: anahtarSirasi, ilamEslesmesi: ilamEslesmesi, yenile: function () { return yukle().then(sonra); } };
+  document.addEventListener("v135ArsivCizildi", arsivButonlari);
+  window.UYAP_V135 = { secimKaydi: secimKaydi, secimGeriYukle: secimGeriYukle, arsivdenGeriYukle: arsivdenGeriYukle, uetsIsle: uetsIsle, xmlUygula: xmlUygula, seciliVekiller: seciliVekiller, ofis: function () { return ofis; }, anahtarSirasi: anahtarSirasi, ilamEslesmesi: ilamEslesmesi, yenile: function () { return yukle().then(sonra); } };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", baslat); else baslat();
 })();

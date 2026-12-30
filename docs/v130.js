@@ -383,9 +383,9 @@
   }
   async function pdfLib() {
     if (!pdfPromise) pdfPromise = (async function () {
-      await loadScript(BASE + "pdfjs/pdf.worker.min.js?v=35");
-      await loadScript(BASE + "pdfjs/pdf.min.js?v=35");
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdfjs/pdf.worker.min.js?v=35";
+      await loadScript(BASE + "pdfjs/pdf.worker.min.js?v=36");
+      await loadScript(BASE + "pdfjs/pdf.min.js?v=36");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdfjs/pdf.worker.min.js?v=36";
       return window.pdfjsLib;
     })().catch(function (e) { pdfPromise = null; throw e; });
     return pdfPromise;

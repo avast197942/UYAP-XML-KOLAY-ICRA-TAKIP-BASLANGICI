@@ -834,12 +834,14 @@
   function taslakAl() {
     var alanlar = [];
     $$("input, select, textarea").forEach(function (el, i) {
-      if (el.type === "password" || el.type === "file" || el.closest(".v125EkBorcluPanel, .v125BankaPanel, #karsiVekilPanel, #mobilAlacakliVekil") || el.id === "v125TaslakDosya") return;
+      if (el.type === "password" || el.type === "file" || el.closest(".v125EkBorcluPanel, .v125BankaPanel, #karsiVekilPanel, #mobilAlacakliVekil, #v135Secim, #v135TakipUets, #v135VekilYonetimi") || el.id === "v125TaslakDosya") return;
       if (/gemini|qwen|apikey|api_key/i.test(el.id || "")) return;
       alanlar.push({ k: kontrolAnahtari(el, i), v: el.value, c: !!el.checked, t: el.type });
     });
-    return { bicim: "uyap-taslak", surum: "1.25.0", platform: MASAUSTU ? "masaustu" : "mobil", zaman: new Date().toISOString(), mod: aktifMod(),
+    var taslak = { bicim: "uyap-taslak", surum: "1.25.0", platform: MASAUSTU ? "masaustu" : "mobil", zaman: new Date().toISOString(), mod: aktifMod(),
       alanlar: alanlar, ek_borclular: ekBorclular, banka: banka, karsi_vekiller: kv };
+    try { if (root.UYAP_V135 && root.UYAP_V135.secimKaydi) { var vs = root.UYAP_V135.secimKaydi(); if (vs) taslak.v135_secim = vs; } } catch (e) {}
+    return taslak;
   }
   function taslakUygula(t) {
     if (!t || t.bicim !== "uyap-taslak") throw new Error("Geçersiz taslak dosyası");
@@ -849,6 +851,7 @@
       $$("input, select, textarea").forEach(function (el, i) { harita[kontrolAnahtari(el, i)] = el; });
       (t.alanlar || []).forEach(function (a) {
         var el = harita[a.k]; if (!el || el.type === "password" || el.type === "file") return;
+        if (el.closest("#v135Secim, #v135TakipUets, #v135VekilYonetimi")) return;
         if (el.type === "checkbox" || el.type === "radio") { if (el.checked !== a.c) { el.checked = a.c; el.dispatchEvent(new Event("change", { bubbles: true })); } }
         else if (el.value !== a.v) { el.value = a.v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
       });
@@ -863,6 +866,7 @@
       kvCiz();
       if (t.banka && t.banka.genel) banka = t.banka;
       panelleriYerlestir(); ekBorcluPanelleriCiz(); bankaPanelleriCiz();
+      try { if (t.v135_secim && root.UYAP_V135 && root.UYAP_V135.secimGeriYukle) root.UYAP_V135.secimGeriYukle(t.v135_secim); } catch (e) {}
       bilgiSeridi("Taslak yüklendi. Lütfen alanları kontrol edin.");
     }, 600);
   }
@@ -900,7 +904,7 @@
     var t; try { t = JSON.parse(s); } catch (e) { return; }
     if (!t || !t.zaman) return;
     var dolu = (t.alanlar || []).some(function (a) { return a.v && String(a.v).trim() && !/^\d{2}\/\d{2}\/\d{4}$/.test(a.v) && a.t !== "checkbox" && a.t !== "radio" && a.t !== "select-one"; });
-    if (!dolu && !(t.ek_borclular || []).length) return;
+    if (!dolu && !(t.ek_borclular || []).length && !(t.v135_secim && t.v135_secim.degisti)) return;
     var b = document.createElement("div"); b.id = "v125TaslakSor";
     b.style.cssText = "position:fixed;bottom:12px;right:12px;background:#fff;border:1px solid #93b4dc;border-radius:10px;padding:10px 12px;z-index:99990;box-shadow:0 4px 16px rgba(0,0,0,.2);font-size:13px;max-width:320px";
     b.innerHTML = '<div>💾 Kaydedilmemiş bir taslak bulundu (' + esc(new Date(t.zaman).toLocaleString("tr-TR")) + '). Kaldığınız yerden devam etmek ister misiniz?</div>'

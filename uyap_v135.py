@@ -100,6 +100,7 @@ def yukle() -> dict:
         import uyap_xml_uretici as U
         ay = _oku()
         ofis = ay.get("v135_ofis")
+        _ozel_konumlari_al()
         degisti = False
         if not isinstance(ofis, dict) or not isinstance(ofis.get("vekiller"), list):
             ofis = {"vekiller": [], "varsayilan_id": "", "silinen": [], "gorulen": []}
@@ -166,6 +167,46 @@ def yukle() -> dict:
         return ofis
 
 
+_OZEL_KONUMLAR: Dict[str, dict] = {}
+_OZEL_ALINDI = False
+
+
+def _ozel_konumlari_al() -> None:
+    global _OZEL_ALINDI
+    if _OZEL_ALINDI:
+        return
+    _OZEL_ALINDI = True
+    import uyap_xml_uretici as U
+    kaynaklar = list((U.VEKILLER or {}).values())
+    try:
+        kaynaklar += list((U.vekilleri_yukle() or {}).values())
+    except Exception:
+        pass
+    for v in kaynaklar:
+        if isinstance(v, dict):
+            k = _kayit_yap(v, "vekil_ayarlari")
+            if k and (v.get("ilce_kodu") or v.get("il_kodu")):
+                _OZEL_KONUMLAR.setdefault(_ad_anahtar(k["adsoyad"]) + "|" + k["tc"], {
+                    "il": _temiz(v.get("il")).upper(), "ilce": _temiz(v.get("ilce")).upper(),
+                    "il_kodu": str(v.get("il_kodu") or ""), "ilce_kodu": str(v.get("ilce_kodu") or "")})
+
+
+def _konum_kodlari(v: dict, il: str, ilce: str) -> dict:
+    W = _W()
+    try:
+        il_kodu = str(W.il_kodu_bul(il) or "")
+    except Exception:
+        il_kodu = ""
+    sonuc = {"il_kodu": il_kodu, "ilce_kodu": "3" if (il == "ANTALYA" and ilce == "ALANYA") else ""}
+    o = _OZEL_KONUMLAR.get(_ad_anahtar(v.get("adsoyad", "")) + "|" + v.get("tc", ""))
+    if o and o["il"] == il:
+        if o["il_kodu"]:
+            sonuc["il_kodu"] = o["il_kodu"]
+        if o["ilce"] == ilce:
+            sonuc["ilce_kodu"] = o["ilce_kodu"]
+    return sonuc
+
+
 def _vekilleri_esitle(ofis: dict) -> None:
     """U.VEKILLER'i ofis listesiyle eşitler (varsayılan vekil ilk sırada)."""
     import uyap_xml_uretici as U
@@ -185,13 +226,11 @@ def _vekilleri_esitle(ofis: dict) -> None:
         ad, soyad = _ad_soyad_bol(v["adsoyad"])
         il = (v.get("il") or "ANTALYA").upper()
         ilce = (v.get("ilce") or ("ALANYA" if il == "ANTALYA" else "")).upper()
-        try:
-            il_kodu = str(W.il_kodu_bul(il) or "")
-        except Exception:
-            il_kodu = ""
+        konum = _konum_kodlari(v, il, ilce)
+        il_kodu = konum["il_kodu"]
         yeni[k] = {"ad": ad, "soyad": soyad, "tc": v.get("tc", ""), "buro": v.get("buro") or v["adsoyad"],
                    "adres": adres_uets(v), "il": il, "ilce": ilce, "il_kodu": il_kodu,
-                   "ilce_kodu": "3" if (il == "ANTALYA" and ilce == "ALANYA") else ""}
+                   "ilce_kodu": konum["ilce_kodu"]}
     U.VEKILLER.clear()
     U.VEKILLER.update(yeni)
 
@@ -384,6 +423,13 @@ def formu_hazirla(form: dict) -> dict:
     ilk = sec[0]
     ad, soyad = _ad_soyad_bol(ilk["adsoyad"])
     f = dict(form)
+    import uyap_xml_uretici as U
+    no = str(ilk.get("vekil_no") or "")
+    kayitli = U.VEKILLER.get(no) if no and no != "4" else None
+    if kayitli and kayitli.get("adres", "") == adres_uets(ilk):
+        # v1.34.0'daki kayıtlı vekil yolu korunur (ilçe kodu dahil).
+        f["vekil_secim"] = no
+        return f
     f["vekil_secim"] = "4"
     f["vekil_diger"] = {"adsoyad": f"{ad} {soyad}".strip(), "tc": ilk.get("tc", ""),
                         "buro": ilk.get("buro") or ilk["adsoyad"], "adres": adres_uets(ilk),

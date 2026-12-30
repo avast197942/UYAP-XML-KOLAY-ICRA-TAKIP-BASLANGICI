@@ -1464,13 +1464,18 @@
         + '<button type="button" class="v129KaySil" style="padding:6px 10px;border-radius:8px;border:1px solid #dc2626;background:#fff;color:#dc2626;font-weight:700;cursor:pointer">Sil</button>'
         + '</div>';
       row.querySelector(".v129DilAc").addEventListener("click", function () { dilekceFormAc(k); });
+      row.querySelector(".v129DilAc").__v135arsiv = k;
       row.querySelector(".v129KaySil").addEventListener("click", async function () {
         await arsivSil(k.id);
         arsivListesiniCiz((document.getElementById("v129ArsivAra") || {}).value || "");
       });
       kap.appendChild(row);
     });
+    arsivDugmeBildir();
   }
+
+  // v1.35.1: arşiv çizilince vekil geri yükleme düğmelerini ekle
+  function arsivDugmeBildir() { try { document.dispatchEvent(new Event("v135ArsivCizildi")); } catch (e) {} }
 
   function dilekceFormAc(k) {
     var f = document.getElementById("v129DilekceForm");
