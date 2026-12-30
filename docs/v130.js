@@ -383,9 +383,9 @@
   }
   async function pdfLib() {
     if (!pdfPromise) pdfPromise = (async function () {
-      await loadScript(BASE + "pdfjs/pdf.worker.min.js?v=30");
-      await loadScript(BASE + "pdfjs/pdf.min.js?v=30");
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdfjs/pdf.worker.min.js?v=30";
+      await loadScript(BASE + "pdfjs/pdf.worker.min.js?v=31");
+      await loadScript(BASE + "pdfjs/pdf.min.js?v=31");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdfjs/pdf.worker.min.js?v=31";
       return window.pdfjsLib;
     })().catch(function (e) { pdfPromise = null; throw e; });
     return pdfPromise;
@@ -627,4 +627,43 @@
       return {maskeli:r.texts[0], harita:r.harita};
     }
   };
+
+  // v1.31.0: Masaüstü ve mobil için ortak görünüm düzenlemeleri.
+  (function () {
+    var css = "\nbody > header{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:8px 12px!important;height:auto!important;min-height:0!important;box-sizing:border-box!important}\nbody > header > .baslikBlok{flex:1 1 auto!important;min-width:0!important;max-width:100%!important;margin-right:auto!important;position:relative!important}\nbody > header > .baslikBlok h1,body > header > .baslikBlok .altBaslik{white-space:normal!important;overflow-wrap:anywhere!important;max-width:100%!important}\nbody > header > .baslikBlok h1{flex-wrap:wrap!important}\nbody > header > .bosluk{display:none!important}\nbody > header > #faizRozet,body > header > button,body > header > #v125TaslakCubuk{flex:0 0 auto!important;max-width:100%!important;position:relative!important;margin:0!important}\n#v125TaslakCubuk{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px!important}\nbody > header > .baslik-sag{flex:0 1 auto;margin-left:auto}\nbody > header > div:first-child{min-width:0;max-width:100%}\n#v129MaskeNotu{display:inline-block;box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%!important;font-size:11.5px!important;font-weight:400!important;line-height:1.3!important;padding:2px 7px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;border-radius:6px!important;background:#eaf4ef!important;color:#3f6b57!important;border:1px solid #b8d2c5!important}\n#v129YzBanner,#v129YzToggleBtn{font-size:11.5px!important;font-weight:400!important;line-height:1.3!important}\n#v129YzToggleBtn{background:#eaf1f7!important;color:#416783!important;border:1px solid #bfd0de!important;padding:3px 8px!important}\n#v129YzBanner{background:#eaf1f7!important;color:#416783!important;border:1px solid #bfd0de!important;padding:3px 8px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;box-sizing:border-box!important}\n#v129YzBar > div:first-child > span{font-size:11.5px!important;font-weight:400!important;color:#516b7d!important}\n#sorumlulukReddi,#kvkkBilgi{box-sizing:border-box!important;color:#c62828!important;border:2px solid #c62828!important;background:#fff8f8!important;box-shadow:none!important;font-size:13.5px!important;font-weight:400!important;line-height:1.5!important}\n#sorumlulukReddi *,#kvkkBilgi *{color:#c62828!important;font-weight:400!important;font-size:inherit!important;line-height:1.5!important}\n#sorumlulukReddi > strong.v131Baslik,#kvkkBilgi > strong.v131Baslik{font-weight:700!important}\n@media (max-width:640px){\n body > header > #v129MaskeNotu{display:block;width:100%!important;order:20;margin:0!important}\n body > header > #faizRozet{white-space:normal!important}\n}\n@media (min-width:641px) and (max-width:1500px){\n body > header > .baslikBlok{flex:1 1 100%!important}\n}\n";
+    function uygula() {
+      if (!document.getElementById("v131Gorunum")) {
+        var st = document.createElement("style");
+        st.id = "v131Gorunum";
+        st.textContent = css;
+        (document.head || document.documentElement).appendChild(st);
+      }
+      [["sorumlulukReddi","UYARI — SORUMLULUK REDDİ:"],["kvkkBilgi","KVKK BİLGİLENDİRMESİ:"]].forEach(function (x) {
+        var el = document.getElementById(x[0]);
+        if (!el || el.querySelector(".v131Baslik")) return;
+        var n = el.firstChild;
+        if (n && n.nodeType === 3 && n.nodeValue.indexOf(x[1]) === 0) {
+          var rest = n.splitText(x[1].length);
+          var b = document.createElement("strong");
+          b.className = "v131Baslik";
+          el.insertBefore(b, n);
+          b.appendChild(n);
+        }
+      });
+      var banner = document.getElementById("v129YzBanner");
+      if (banner) banner.title = banner.textContent;
+      var ai = document.getElementById("v129YzBar");
+      if (ai) {
+        var sp = ai.querySelector("div > span");
+        if (sp && !sp.title) sp.title = sp.textContent;
+      }
+    }
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", function () { uygula(); setTimeout(uygula, 150); });
+    } else {
+      uygula();
+      setTimeout(uygula, 150);
+    }
+  })();
+
 })();

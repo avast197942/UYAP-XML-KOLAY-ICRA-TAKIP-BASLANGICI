@@ -1,3 +1,17 @@
+## v1.31.0 (Masaüstü) / Mobil PWA v31 — 2026-12-30
+
+### Güncelleme Notu
+- **Üst çubuk düzeltmesi:** Masaüstünde başlık ile TCMB, Gemini, maskeleme, ayarlar, yeni belge ve taslak düğmelerinin üst üste binmesi giderildi. Düğmeler dar ekranlarda alt satıra düzenli biçimde geçer. Mobil üst çubuk da kontrol edildi.
+- **Maskeleme notu:** Maskeleme ve Yapay Zekâsız Mod notları daha küçük, ince ve tek satırlık hale getirildi; ayrıntılar üzerine gelindiğinde gösterilir.
+- **Sorumluluk reddi ve KVKK:** Masaüstü ve mobilde her iki kutu kırmızı çerçeve ve kırmızı yazıyla gösterilir. Metinler inceltilip küçültüldü; yalnızca başlıklar kalın kaldı.
+- Bu sürüm yalnızca görünümü değiştirir; uygulama metinleri ve mevcut işlevler korunmuştur.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.31.0 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.31.0/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirip çalıştırabilirsiniz.
+- **Telefon (Mobil PWA v31):** [Mobil PWA v31](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.30.0 (Masaüstü) / Mobil PWA v30 — 2026-12-30
 
 ### Yeni Özellikler
