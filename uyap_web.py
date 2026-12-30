@@ -40,7 +40,7 @@ import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek bor
 import uyap_v129 as V129  # noqa: E402  v1.29.0 ilam taraf, %20 tazminat, UDF, maskeleme, ihtiyati haciz
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.31.0"
+APP_VERSION = "1.32.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2962,8 +2962,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.31.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.31.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.32.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.32.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -5494,7 +5494,7 @@ const ILAM_KOD_SECENEK = [
   ["7172","7172 - Asıl Alacak"], ["8719","8719 - Kıdem Tazminatı"], ["6664","6664 - İhbar Tazminatı"],
   ["8723","8723 - Fazla Mesai"], ["9220","9220 - UBGT Ücreti"], ["8721","8721 - Yıllık İzin Ücreti"],
   ["9984","9984 - İşçi Ücret Alacağı"], ["12800","12800 - Maddi Tazminat"], ["12032","12032 - Manevi Tazminat"],
-  ["7188","7188 - Mahkeme Vekalet Ücreti"], ["8709","8709 - Yargı Giderleri"], ["8732","8732 - Harç"], ["10496","10496 - Diğer Alacaklar"]
+  ["7188","7188 - Mahkeme Vekalet Ücreti"], ["8709","8709 - Yargı Giderleri"], ["8732","8732 - Harç"], ["10496","10496 - Diğer Alacaklar"], ["9472","9472 - İcra İnkâr Tazminatı"], ["9227","9227 - Kötü Niyet Tazminatı"]
 ];
 let ilamDurum = {
   taraf: "davaci",
@@ -5906,14 +5906,21 @@ async function ilamDosyaYukle(fileOrFiles){
       }
     } else if(tk){ tk.style.display = "none"; }
     ilamDurum.tumKalemler = j.kalemler || [];
+    if(j.itirazin_iptali_mi && Array.isArray(j.tum_kalemler)) ilamDurum.tumKalemler = j.tum_kalemler;
     ilamDurum.kesinlesme_serhi_var = !!j.kesinlesme_serhi_var;
     ilamDurum.kesinlesme_gerektirir = !!(j.kesinlesme && j.kesinlesme.gerektirir);
     ilamDurum.kesinlesme_nedeni = (j.kesinlesme && j.kesinlesme.neden) || "";
     ilamDurum.ozet_notlar = j.ozet_notlar || "";
     const davaciVar = ilamDurum.tumKalemler.some(k => k.taraf === "davaci");
     const davaliVar = ilamDurum.tumKalemler.some(k => k.taraf === "davali");
-    const basTaraf = (!davaciVar && davaliVar) ? "davali" : "davaci";
+    const basTaraf = (j.itirazin_iptali_mi && ["davaci","davali"].includes(j.muvekkil_taraf)) ? j.muvekkil_taraf : ((!davaciVar && davaliVar) ? "davali" : "davaci");
     ilamTarafSec(basTaraf);
+    if(window.UYAP_V129 && window.UYAP_V129.v132YeniIlam){
+      if(j.itirazin_iptali_mi || (window.UYAP_V129.v132OncekiIlam && window.UYAP_V129.v132OncekiIlam())){
+        window.UYAP_V129.v132YeniIlam(j);
+        window.UYAP_V129.ilamTarafGoster(j);
+      }
+    }
     tebligatOcrIsaretle("ilam", tebligatBvListesi("ilam").length > 0);
     $("#ilamOkumaDurum").innerHTML = "<b>Karar okundu</b> (" + esc(j.okuma_kaynak || "") + "). " + esc(j.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.")
       + ((j.okunamayan_alanlar||[]).length ? '<div style="margin-top:6px;padding:6px;background:#fff4d1;border:1px solid #e0b040;border-radius:6px;color:#7a5200">⚠️ ' + j.okunamayan_alanlar.map(esc).join("<br>⚠️ ") + '</div>' : "")
@@ -5924,6 +5931,25 @@ async function ilamDosyaYukle(fileOrFiles){
     $("#yukleniyor").style.display = "none";
   }
 }
+
+(function(){
+  function kaydet132(){
+    if(window.UYAP_V129 && window.UYAP_V129.v132Kaydet){
+      window.UYAP_V129.v132Kaydet({
+        tazminatYaz:function(k){
+          var temiz=function(l){return (l||[]).filter(function(x){return !x.v132_tazminat;});};
+          ilamDurum.tumKalemler=temiz(ilamDurum.tumKalemler);
+          ilamDurum.tumKalemler.unshift(Object.assign({},k));
+          ilamDurum.kalemler=temiz(ilamDurum.kalemler);
+          if(k.taraf===ilamDurum.taraf)ilamDurum.kalemler.unshift(Object.assign({},k));
+          ilamKalemCiz();ilamYanBilgileriCiz();ilamHesaplaCanli();
+        }
+      });
+    }
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",kaydet132);else kaydet132();
+  window.addEventListener("load",kaydet132);
+})();
 
 async function ilamXmlOlustur(){
   if(ilamDurum.sonKesinlesme && ilamDurum.sonKesinlesme.uyari_goster && !$("#ilamKesinlesmeOnay").checked){

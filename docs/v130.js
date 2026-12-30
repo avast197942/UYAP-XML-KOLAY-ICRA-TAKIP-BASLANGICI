@@ -383,9 +383,9 @@
   }
   async function pdfLib() {
     if (!pdfPromise) pdfPromise = (async function () {
-      await loadScript(BASE + "pdfjs/pdf.worker.min.js?v=31");
-      await loadScript(BASE + "pdfjs/pdf.min.js?v=31");
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdfjs/pdf.worker.min.js?v=31";
+      await loadScript(BASE + "pdfjs/pdf.worker.min.js?v=32");
+      await loadScript(BASE + "pdfjs/pdf.min.js?v=32");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdfjs/pdf.worker.min.js?v=32";
       return window.pdfjsLib;
     })().catch(function (e) { pdfPromise = null; throw e; });
     return pdfPromise;
@@ -619,6 +619,13 @@
   }
 
   window.UYAP_V130 = {
+    pdfDosyaMetni:async function(file){
+      var data=await new Promise(function(resolve,reject){
+        var rd=new FileReader();rd.onload=function(){resolve(String(rd.result||"").split(",")[1]||"");};rd.onerror=reject;rd.readAsDataURL(file);
+      });
+      var parts=await pdfParts({mime_type:"application/pdf",data:data});
+      return parts.filter(function(p){return typeof p.text==="string";}).map(function(p){return p.text;}).join("\n");
+    },
     maskMany:maskMany, restore:restore, warn:warn, scan:scan,
     protectRequest:trackedProtect, qwenMask:qwenMask, restoreResponse:restoreResponse,
     lawyers:lawyers, fold:fold,

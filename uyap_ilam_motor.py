@@ -952,9 +952,24 @@ DÖNDÜRÜLECEK JSON ŞEMASI:
       "aciklama": "Hükümdeki kısa açıklama"
     }
   ],
+  "hukum_sonucu": "tam_kabul|kismen_kabul|ret",
+  "itirazin_iptali_mi": false,
+  "takip_icra_dairesi": "",
+  "takip_dosya_no": "",
+  "takip_asil_alacak": 0,
+  "takip_cikisi": 0,
+  "iptal_edilen_tutar": 0,
+  "tazminat_orani": 20,
+  "tazminat_tutar": 0,
+  "tazminat_matrah_turu": "",
+  "tazminat_lehine": "",
+  "tazminat_turu": "",
+  "tazminat_reddedildi": false,
   "okunamayan_alanlar": [],
   "ozet_notlar": "Varsa önemli uyarılar (kısmen kabul/red, ödeme tarihi eksikliği vb.)"
 }"""
+import uyap_v129 as _V132_PROMPT
+ILAM_GEMINI_ISTEM = ILAM_GEMINI_ISTEM.replace("DÖNDÜRÜLECEK JSON ŞEMASI:", _V132_PROMPT.V132_ISTEM + "\nDÖNDÜRÜLECEK JSON ŞEMASI:", 1)
 
 
 
@@ -1147,6 +1162,26 @@ def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
     return out
 
 
+def _v132_norm(ham: Dict[str, Any]) -> Dict[str, Any]:
+    if not ham.get("itirazin_iptali_mi"):
+        return {
+            "tazminat_orani": float(ham.get("tazminat_orani") or 20.0),
+            "tazminat_tutar": float(ham.get("tazminat_tutar") or 0.0),
+            "iptal_edilen_tutar": float(ham.get("iptal_edilen_tutar") or 0.0),
+        }
+    import uyap_v129 as V
+    d = {k: V.v132_sayi(ham.get(k)) for k in V.V132_SAYISAL}
+    d["tazminat_orani"] = V.v132_sayi(ham.get("tazminat_orani")) or 20.0
+    d["tazminat_matrah_turu"] = str(ham.get("tazminat_matrah_turu") or "").strip()
+    d["tazminat_reddedildi"] = ham.get("tazminat_reddedildi") is True
+    sup = list(ham.get("itiraz_supheli_alanlar") or [])
+    for k in list(V.V132_SAYISAL) + ["tazminat_orani"]:
+        if V.v132_sayi_supheli(ham.get(k)):
+            sup.append(k)
+    d["itiraz_supheli_alanlar"] = sorted(set(map(str, sup)))
+    return d
+
+
 def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
     import uyap_xml_uretici as U
     mahkeme = str(ham.get("mahkeme") or "").strip()
@@ -1193,6 +1228,13 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
         if taraf not in ("davaci", "davali", "hazine"):
             taraf = "davaci"
         kod = str(k.get("tur_kodu") or "7172").strip()
+        if ham.get("itirazin_iptali_mi"):
+            import uyap_v129 as _V132k
+            if not k.get("tur_kodu") and k.get("kod"):
+                kod = str(k.get("kod")).strip()
+            k = dict(k, tur_kodu=kod)
+            if kod in ILAM_KALEM_KODLARI:
+                kod = _V132k._v132_kod(k)
         if kod not in ILAM_KALEM_KODLARI:
             kod = "7172"
         ad = str(k.get("ad") or ILAM_KALEM_KODLARI[kod][0]).strip()
@@ -1239,11 +1281,9 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
         "itirazin_iptali_mi": bool(ham.get("itirazin_iptali_mi")),
         "takip_icra_dairesi": str(ham.get("takip_icra_dairesi") or "").strip(),
         "takip_dosya_no": str(ham.get("takip_dosya_no") or "").strip(),
-        "tazminat_orani": float(ham.get("tazminat_orani") or 20.0),
+        **_v132_norm(ham),
         "tazminat_lehine": str(ham.get("tazminat_lehine") or "").strip(),
         "tazminat_turu": str(ham.get("tazminat_turu") or "").strip(),
-        "tazminat_tutar": float(ham.get("tazminat_tutar") or 0.0),
-        "iptal_edilen_tutar": float(ham.get("iptal_edilen_tutar") or 0.0),
         "mahkeme": mahkeme, "esas_no": esas_no, "karar_no": karar_no,
         "karar_tarihi": karar_tarihi, "dava_tarihi": dava_tarihi, "dava_turu": dava_turu,
         "kesinlesme_serhi_var": kes_serh, "kesinlesme_tarihi": kes_tarih, "kesinlesme": kes,
@@ -1579,7 +1619,7 @@ def ilam_belge_oku(
         if metin and len(metin) >= 40:
             maskeli_metin, maske_harita = _V130.maskele(metin, kayitli=kayitli_avukatlar if kayitli_avukatlar is not None else None)
             parts[0] = {"text": ILAM_GEMINI_ISTEM + "\n\n" + _V130.ISTEM}
-            parts.append({"text": "MAHKEME KARARI METİN KATMANI (maskeli; belirteçleri aynen koru):\n" + maskeli_metin[:28000]})
+            parts.append({"text": "MAHKEME KARARI METİN KATMANI (maskeli; belirteçleri aynen koru):\n" + (maskeli_metin if yerel_v129.get("itirazin_iptali_mi") else maskeli_metin[:28000])})
         _giden = _V130.gonderilecek_gorseller(gorseller[:25]) if metin and len(metin) >= 40 else gorseller[:25]
         for mime, raw in _giden:
             parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}})
@@ -1608,6 +1648,8 @@ def ilam_belge_oku(
     sonuc = ilam_sonuc_normalize(ham)
     sonuc["okuma_kaynak"] = kaynak
     ilam_metin_ile_tamamla(sonuc, metin)
+    if not sonuc.get("itirazin_iptali_mi") and yerel_v129.get("itirazin_iptali_mi"):
+        sonuc["itirazin_iptali_mi"] = True
 
     q_sonuc, q_kaynak, q_hata = (None, '', '') if yapay_zekasiz else qwen_capraz_oku(metin, qwen_ayar)
     if q_sonuc is not None:
@@ -1633,6 +1675,8 @@ def ilam_belge_oku(
         sonuc["kalemler"] = yerel_v129["kalemler"]
     if kayitli_avukatlar:
         sonuc = _V129.ilam_taraf_tespit_ve_filtrele(sonuc, kayitli_avukatlar)
+    if sonuc.get("itirazin_iptali_mi"):
+        sonuc = _V129.v132_ilam_uygula(sonuc, yerel_v129)
     return sonuc
 
 

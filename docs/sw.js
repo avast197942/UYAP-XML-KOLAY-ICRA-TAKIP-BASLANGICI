@@ -1,5 +1,5 @@
-const CACHE = 'uyap-xml-pwa-v31';
-const ASSETS = ['./', './index.html', './uets.js?v=31', './donemsel_faiz.js?v=31', './manuel_faiz.js?v=31', './takip_talebi.js?v=31', './coklu_evrak.js?v=31', './app.js?v=31', './ilam.js?v=31', './ek_takipler.js?v=31', './rehin.js?v=31', './v122.js?v=31', './v125.js?v=31', './v130.js?v=31', './v129.js?v=31', './pdfjs/pdf.min.js?v=31', './pdfjs/pdf.worker.min.js?v=31', './manifest.json', './icon-192.png', './icon-512.png', './tcmb_guncel.json'];
+const CACHE = 'uyap-xml-pwa-v32';
+const ASSETS = ['./', './index.html', './uets.js?v=32', './donemsel_faiz.js?v=32', './manuel_faiz.js?v=32', './takip_talebi.js?v=32', './coklu_evrak.js?v=32', './app.js?v=32', './ilam.js?v=32', './ek_takipler.js?v=32', './rehin.js?v=32', './v122.js?v=32', './v125.js?v=32', './v130.js?v=32', './v129.js?v=32', './pdfjs/pdf.min.js?v=32', './pdfjs/pdf.worker.min.js?v=32', './manifest.json', './icon-192.png', './icon-512.png', './tcmb_guncel.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(ASSETS.map(a => c.add(a).catch(() => {})))).then(() => self.skipWaiting()));

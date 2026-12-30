@@ -662,7 +662,8 @@
     '3) davaci_vekilleri ve davali_vekilleri dizilerini eksiksiz çıkar (ad_soyad, baro_sicil, adres). 4) Her kalemde taraf="davaci"|"davali"|"hazine", tur_kodu (7172/8719/6664/8723/9220/8721/9984/12800/12032/7188/8709/8732), ad, tutar (noktalı sayı), brut_mu, faiz_turu ("mevduat"|"yasal"|"ticari_avans"|"yok"), faiz_baslangic ("GG/AA/YYYY"), aciklama. ' +
     '5) DAVA/TEMERRÜT TARİHİ ile ISLAH TARİHİ FAİZ AYRIMI (ÇOK ÖNEMLİ, TÜM İLAMLARDA): Kararın tüm sayfalarında ıslah / bedel artırım tarihini ara ve islah_tarihi alanına yaz (yoksa boş; tahmin etme). Bir kalemde iki farklı faiz başlangıcı varsa (örn: "22.053,00 TL Fazla Mesai Ücreti alacağının 100,00 TL\'sine dava tarihinden (15/01/2023), kalan 21.953,00 TL\'sine ıslah tarihinden (12/05/2025) itibaren en yüksek banka mevduat faizi"; temerrüt/ihtar + ıslah; kısmi dava + bedel artırım) bu kalemi ASLA tek satırda/boş tarihle birleştirme; DAİMA iki ayrı kalem yaz: {"ad":"Fazla Mesai Ücreti (Dava Tarihinden)","tutar":<dava kısmı>,"faiz_baslangic":"<dava/temerrüt tarihi>","faiz_donem_notu":"Dava tarihinden itibaren"} ve {"ad":"Fazla Mesai Ücreti (Islah Tarihinden)","tutar":<ıslah kısmı>,"faiz_baslangic":"<ıslah tarihi>","faiz_donem_notu":"Islah tarihinden itibaren"}. Islah tarihi kararda hiç geçmiyorsa yine iki satıra böl, ıslah satırında faiz_baslangic="" bırak ve okunamayan_alanlar listesine "Islah tarihi kararda geçmiyor — lütfen elle girin" ekle. ' +
     '6) TARAF VE VEKİL: İlk sayfadaki "DAVACI :", "DAVALI :", "VEKİLİ :" satırlarını eksiksiz oku; şirket/kurum için tip="kurum", 16 haneli MERSİS -> mersis, 10 haneli VKN / 11 haneli TC -> kimlik, köşeli parantez içindeki veya UETS / PTT UETS yanında yazan 15 haneli UETS (XXXXX-XXXXX-XXXXX) -> uets (davacı, davalı ve vekiller için; UETS kodunu adres alanına yazma). Vekiller için ad_soyad, baro_sicil, adres, uets. davaci ve davali nesnelerini asla boş bırakma. ' +
-    'JSON şeması: {"mahkeme":"","esas_no":"","karar_no":"","karar_tarihi":"","dava_tarihi":"","islah_tarihi":"","dava_turu":"","kesinlesme_serhi_var":false,"kesinlesme_tarihi":"","kesinlesme_gerektirir":false,"kesinlesme_nedeni":"","davaci":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","uets":"","adres":"","il":"","ilce":""},"davaci_vekilleri":[{"ad_soyad":"","baro_sicil":"","uets":"","adres":""}],"davali":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","uets":"","adres":"","il":"","ilce":""},"davali_vekilleri":[{"ad_soyad":"","baro_sicil":"","uets":"","adres":""}],"kalemler":[],"ozet_notlar":""}';
+    "İTİRAZIN İPTALİ / TAKİBİN DEVAMI (v1.32.0): Böyle bir dava ise ilamın tüm sayfalarını; başlık, dava dilekçesi özeti, savunma, gerekçe ve hüküm dahil baştan sona okuyun. UDF, PDF ve fotoğraf için aynı kurallar geçerlidir.\n- \"itirazin_iptali_mi\": true yazın.\n- \"takip_asil_alacak\": İlamda yazılı, davaya konu icra dosyasındaki ASIL ALACAK (TL).\n- \"takip_cikisi\": İlamda yazılı takip çıkışı / icra takibinin toplam tutarı (TL).\n- \"iptal_edilen_tutar\": Hükümde itirazın iptal edildiği / kabul edilen ve tazminata esas alınan tutar (TL). Kötü niyet tazminatında mahkemenin tazminata esas aldığı belirli tutarı da buraya yazın. Dava dilekçesindeki talep ile hükümdeki kabulü karıştırmayın.\n- \"tazminat_orani\": Hükümdeki tazminat oranı (ör. 20); yazmıyorsa 20.\n- \"tazminat_tutar\": YALNIZCA hükümde icra inkâr veya kötü niyet tazminatının kendisi için açıkça yazılmış TL tutarı. Tazminat matrahını, asıl alacağı, vekalet ücretini veya başka bir tazminatı buraya yazmayın; açık tutar yoksa 0 yazın, kendiniz hesaplamayın.\n- \"tazminat_matrah_turu\": Hüküm tazminatı açıkça asıl alacak üzerinden veriyorsa \"asil_alacak\", takip çıkışı üzerinden veriyorsa \"takip_cikisi\", aksi halde boş.\n- \"tazminat_reddedildi\": Mahkeme tazminat talebini reddetmiş ve hiçbir tarafa icra inkâr / kötü niyet tazminatı vermemişse true.\n- \"takip_icra_dairesi\" ve \"takip_dosya_no\": Mahkeme esas numarası değil, davaya konu icra dosyasının icra dairesi ve dosya numarası.\n- Hükümde taraflar lehine verilen tüm vekalet ücretlerini, yargılama giderlerini ve diğer tazminatları, her birini doğru \"taraf\" (\"davaci\"|\"davali\") ile \"kalemler\" listesine ekleyin. Davacının da davalının da lehine kalemlerini çıkarın.\n- Asıl alacağı / takip tutarını \"kalemler\" listesine EKLEMEYİN; mevcut icra dosyasında devam ettiği için tahsilde tekerrür olur.\n- İlamda matrah veya açık tazminat varsa ödeme emri istenmesini önermeyin; hesaplamayı uygulama yapacaktır.\n- İlamda bulunmayan tutarları 0 bırakın; tahmin etmeyin. Okunamayan veya tereddütlü her tutarı \"okunamayan_alanlar\" listesine \"Okunamadı / Doğrula: ...\" olarak yazın.\n- Köşeli parantezli maskeleme belirteçlerini ([DAVACI_1], [DAVALI_1], [AVUKAT_1], [TC_1] vb.) aynen koruyun; tutar alanlarına belirteç yazmayın.\n " +
+    'JSON şeması: {"hukum_sonucu":"","itirazin_iptali_mi":false,"takip_icra_dairesi":"","takip_dosya_no":"","takip_asil_alacak":0,"takip_cikisi":0,"iptal_edilen_tutar":0,"tazminat_orani":20,"tazminat_tutar":0,"tazminat_matrah_turu":"","tazminat_lehine":"","tazminat_turu":"","tazminat_reddedildi":false,"mahkeme":"","esas_no":"","karar_no":"","karar_tarihi":"","dava_tarihi":"","islah_tarihi":"","dava_turu":"","kesinlesme_serhi_var":false,"kesinlesme_tarihi":"","kesinlesme_gerektirir":false,"kesinlesme_nedeni":"","davaci":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","uets":"","adres":"","il":"","ilce":""},"davaci_vekilleri":[{"ad_soyad":"","baro_sicil":"","uets":"","adres":""}],"davali":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","uets":"","adres":"","il":"","ilce":""},"davali_vekilleri":[{"ad_soyad":"","baro_sicil":"","uets":"","adres":""}],"kalemler":[],"ozet_notlar":""}';
 
   function dosyaBase64(file) {
     return new Promise(function (resolve, reject) {
@@ -715,7 +716,10 @@
     const file = liste[0];
     const durumEl = $("#ocrDurum"), teyitEl = $("#m_ilam_teyit");
     const key = (localStorage.getItem(LS_GEMINI) || "").trim();
-    if (!key) {
+    const metin132 = window.UYAP_V129 && window.UYAP_V129.v132DosyaMetni ? await window.UYAP_V129.v132DosyaMetni(liste) : "";
+    const yerel132 = metin132 && window.UYAP_V129.v132Cikar ? window.UYAP_V129.v132Cikar(metin132) : {};
+    const yerelKullan132 = !!yerel132.itirazin_iptali_mi && (!key || (window.UYAP_V129.yapayZekasizMi && window.UYAP_V129.yapayZekasizMi()));
+    if (!key && !yerelKullan132) {
       durumEl.innerHTML = '<div class="uyari-kutu sari">Mahkeme kararını otomatik okumak için <strong>Ayarlar / Vekil</strong> bölümüne ücretsiz Gemini API anahtarınızı girin veya kalemleri aşağıya elle ekleyin.</div>';
       return;
     }
@@ -734,8 +738,9 @@
         }
       }
       const modeller = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
-      let parsed = null, sonHata = "";
-      for (let i = 0; i < modeller.length; i++) {
+      let parsed = yerelKullan132 ? JSON.parse(JSON.stringify(yerel132)) : null, sonHata = "";
+      try {
+      for (let i = 0; i < modeller.length && !yerelKullan132; i++) {
         const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modeller[i] + ":generateContent?key=" + encodeURIComponent(key), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -753,7 +758,14 @@
         }
         sonHata = "HTTP " + resp.status;
       }
+      } catch (okumaHatasi132) {
+        if (!yerel132.itirazin_iptali_mi) throw okumaHatasi132;
+        sonHata = okumaHatasi132.message || String(okumaHatasi132);
+      }
+      if (!parsed && yerel132.itirazin_iptali_mi) parsed = JSON.parse(JSON.stringify(yerel132));
       if (!parsed) throw new Error(sonHata || "Gemini yanıt vermedi");
+      if (window.UYAP_V129 && window.UYAP_V129.v132YeniIlam) window.UYAP_V129.v132YeniIlam(parsed);
+      if (window.UYAP_V129 && window.UYAP_V129.v132Uygula) parsed = window.UYAP_V129.v132Uygula(parsed, yerel132);
 
       $("#m_ilam_mahkeme").value = parsed.mahkeme || "";
       $("#m_ilam_esas").value = parsed.esas_no || "";
@@ -776,7 +788,7 @@
       st.ozet_notlar = parsed.ozet_notlar || "";
       const dvVar = st.tumKalemler.some(function (k) { return k.taraf === "davaci"; });
       const dlVar = st.tumKalemler.some(function (k) { return k.taraf === "davali"; });
-      tarafSec(!dvVar && dlVar ? "davali" : "davaci");
+      tarafSec(parsed.itirazin_iptali_mi && ["davaci", "davali"].includes(parsed.muvekkil_taraf) ? parsed.muvekkil_taraf : (!dvVar && dlVar ? "davali" : "davaci"));
       if (global.UYAP_TEBLIGAT) global.UYAP_TEBLIGAT.ocr("ilam", (st.borclu_vekilleri || []).some(function (v) { return String(v.ad_soyad || "").trim(); }));
       durumEl.innerHTML = '<div class="uyari-kutu ok"><strong>Karar okundu!</strong> ' + esc(st.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.") + '</div>'
         + ((st.okunamayan || []).length ? '<div class="uyari-kutu" style="background:#fff4d1;border:1px solid #e0b040;color:#7a5200">⚠️ ' + st.okunamayan.map(esc).join("<br>⚠️ ") + '</div>' : "")
@@ -1027,6 +1039,41 @@
     return { taraf: st.taraf, rows: rows, sari: sari, borclu_vekilleri: st.borclu_vekilleri || [], islah_tarihi: ($("#m_ilam_islah_tarih") || {}).value || "",
       toplam: "Genel Toplam: Anapara " + trSayi(h.secili_anapara) + " TL + İşlemiş Faiz " + trSayi(h.secili_faiz) + " TL = " + trSayi(h.secili_toplam) + " TL" };
   }
+
+  function kayit132() {
+    if (!global.UYAP_V129 || !global.UYAP_V129.v132Kaydet) return;
+    global.UYAP_V129.v132Kaydet({
+      tarafSec: tarafSec,
+      tazminatYaz: function (k) {
+        var temiz = function (l) { return (l || []).filter(function (x) { return !x.v132_tazminat; }); };
+        st.tumKalemler = temiz(st.tumKalemler);
+        st.tumKalemler.unshift(Object.assign({}, k));
+        st.kalemler = temiz(st.kalemler);
+        if (k.taraf === st.taraf) st.kalemler.unshift(Object.assign({}, k));
+        renderKalemler();
+        renderYanKutular();
+      },
+      odemeEmriOku: async function (file) {
+        var key = (localStorage.getItem(LS_GEMINI) || "").trim();
+        if (!key) throw new Error("Ödeme emri okunamadı");
+        var parts;
+        if (global.UYAP_BRIDGE && global.UYAP_BRIDGE.dosyalarGeminiParcalari) parts = await global.UYAP_BRIDGE.dosyalarGeminiParcalari([file]);
+        else parts = [{inline_data:{mime_type:file.type || "image/jpeg",data:await dosyaBase64(file)}}];
+        var prompt = 'Ödeme emrini oku. YALNIZCA JSON döndür: {"icra_dairesi":"","dosya_no":"","alacakli":{"ad":"","tc_vkn":""},"borclu":{"ad":"","tc_vkn":""},"asil_alacak":0,"toplam_alacak":0}. Okunamayan alanları boş bırak; tahmin etme. Maskeleme belirteçlerini aynen koru.';
+        var resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + encodeURIComponent(key), {
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({contents:[{parts:[{text:prompt}].concat(parts)}],generationConfig:{temperature:0,responseMimeType:"application/json"}})
+        });
+        if(!resp.ok)throw new Error("HTTP "+resp.status);
+        var data=await resp.json();
+        var o=JSON.parse(data.candidates[0].content.parts[0].text);
+        o.supheli_alanlar=["icra_dairesi","dosya_no","asil_alacak"].filter(function(k){return !o[k];});
+        return o;
+      }
+    });
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",kayit132);
+  setTimeout(kayit132,0);
 
   global.UYAP_ILAM = {
     onizlemeVerisi: onizlemeVerisi,
