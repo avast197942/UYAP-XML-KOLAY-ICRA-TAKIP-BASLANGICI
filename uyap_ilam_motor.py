@@ -92,6 +92,7 @@ ILAM_KALEM_KODLARI: Dict[str, Tuple[str, str]] = {
     "12800": ("Maddi Tazminat", "1"),
     "12032": ("Manevi Tazminat", "1"),
     "9472": ("İnkar Tazminatı", "1"),
+    "9227": ("kötü niyet tazminatı", "1"),
     "7188": ("Mahkeme vekalet Ücreti", "1"),
     "8709": ("Yargı giderleri", "1"),
     "8732": ("Harç", "0"),
@@ -898,6 +899,10 @@ KURALLAR:
 2. KESİNLEŞME KONTROLÜ: Aile/kişiler hukuku (boşanma, velayet, nafaka/tazminat eklentisi), taşınmazın aynı (tapu iptal/tescil, ortaklığın giderilmesi, şufa, elatmanın önlenmesi), gemi ayni hakları, menfi tespit, MENFİ TESPİTTEN DÖNÜŞEN İSTİRDAT, tenfiz/tanıma, ceza mahkûmiyeti eklentisi ve Sayıştay ilamları KESİNLEŞMEDEN İCRAYA KONULAMAZ. Bu durum varsa "kesinlesme_gerektirir": true yap ve nedenini yaz. İşçilik alacağı veya alelade para alacağı ise false yap.
 3. TARAF VE VEKİL AYRIMI (Tebligat K. m. 11):
    - Hem davacı vekillerini ("davaci_vekilleri") hem davalı/karşı davacı vekillerini ("davali_vekilleri") karardaki başlık kısmından eksiksiz çıkar (ad_soyad, baro_sicil varsa, adres varsa).
+   - Her kalem için "taraf" ve "lehine" alanı: "davaci" (davacı lehine hükmedilen), "davali" (davalı / karşı davacı lehine hükmedilen) veya "hazine"; ayrıca "aleyhine" ("davali"/"davaci").
+   - Hüküm sonucunu "hukum_sonucu" alanına yaz: "tam_kabul" | "kismen_kabul" | "ret".
+   - İtirazın iptali / takibin devamı davası ise "itirazin_iptali_mi": true, "takip_icra_dairesi", "takip_dosya_no", "tazminat_orani" (varsayılan 20), "tazminat_lehine" ("davaci"|"davali"), "tazminat_turu" ("icra_inkar"|"kotu_niyet"), varsa "tazminat_tutar" ve "iptal_edilen_tutar" alanlarını doldur.
+   - 9227=Kötü Niyet Tazminatı, 9472=İnkar Tazminatı.
    - Her kalem için "taraf" alanı: "davaci" (davacı lehine hükmedilen), "davali" (davalı / karşı davacı lehine hükmedilen) veya "hazine" (eksik karar harcı, Hazineye irat kaydedilen arabuluculuk gideri vb. — devlete ait kalemler).
 4. FAİZ TÜRÜ:
    - "mevduat": bankalarca mevduata uygulanan en yüksek faiz (kıdem tazminatı, ücret, fazla mesai, UBGT, hafta tatili veya kararda açıkça en yüksek mevduat faizi yazıyorsa).
@@ -1230,6 +1235,15 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     return {
+        "hukum_sonucu": str(ham.get("hukum_sonucu") or "").strip(),
+        "itirazin_iptali_mi": bool(ham.get("itirazin_iptali_mi")),
+        "takip_icra_dairesi": str(ham.get("takip_icra_dairesi") or "").strip(),
+        "takip_dosya_no": str(ham.get("takip_dosya_no") or "").strip(),
+        "tazminat_orani": float(ham.get("tazminat_orani") or 20.0),
+        "tazminat_lehine": str(ham.get("tazminat_lehine") or "").strip(),
+        "tazminat_turu": str(ham.get("tazminat_turu") or "").strip(),
+        "tazminat_tutar": float(ham.get("tazminat_tutar") or 0.0),
+        "iptal_edilen_tutar": float(ham.get("iptal_edilen_tutar") or 0.0),
         "mahkeme": mahkeme, "esas_no": esas_no, "karar_no": karar_no,
         "karar_tarihi": karar_tarihi, "dava_tarihi": dava_tarihi, "dava_turu": dava_turu,
         "kesinlesme_serhi_var": kes_serh, "kesinlesme_tarihi": kes_tarih, "kesinlesme": kes,
@@ -1247,6 +1261,13 @@ def pdf_metin_cikar(veri: bytes, dosya_adi: str = "") -> Tuple[str, List[Tuple[s
     ext = Path(dosya_adi).suffix.lower()
     metin = ""
     gorseller: List[Tuple[str, bytes]] = []
+    try:
+        import uyap_v129 as _V129
+        if _V129.udf_mi(veri, dosya_adi):
+            r_udf = _V129.udf_metin_cikar(veri)
+            return r_udf.get("metin", ""), []
+    except Exception:
+        pass
     if ext == ".pdf" or veri[:4] == b"%PDF":
         try:
             try:
@@ -1524,27 +1545,40 @@ def ilam_belge_oku(
     dosya_adi: str,
     gemini_anahtar: Optional[str] = None,
     qwen_ayar: Optional[Dict[str, Any]] = None,
+    kayitli_avukatlar: Optional[List[Any]] = None,
+    yapay_zekasiz: bool = False,
 ) -> Dict[str, Any]:
+    import uyap_v129 as _V129
     metin, gorseller = pdf_metin_cikar(veri, dosya_adi)
+    yerel_v129 = _V129.yerel_ilam_cikar(metin) if metin else {}
     ham = None
-    kaynak = "metin_yedek"
-    gemini_anahtar = gemini_anahtar_bul(gemini_anahtar)
+    kaynak = "yerel_yapay_zekasiz" if yapay_zekasiz else "metin_yedek"
+    gemini_anahtar = None if yapay_zekasiz else gemini_anahtar_bul(gemini_anahtar)
     gemini_neden = ""
-    if gemini_anahtar:
+    maske_harita: Dict[str, str] = {}
+    cozulmeyen_maske: List[str] = []
+    gorsel_maskelenemez = False
+    if gemini_anahtar and not yapay_zekasiz:
         parts: List[Dict[str, Any]] = [{"text": ILAM_GEMINI_ISTEM}]
         if metin and len(metin) >= 40:
-            parts.append({"text": "MAHKEME KARARI METİN KATMANI (yardımcı; görüntüyle çelişirse görüntüye bak):\n" + metin[:28000]})
+            maskeli_metin, maske_harita = _V129.maskele(metin[:28000])
+            parts.append({"text": "MAHKEME KARARI METİN KATMANI (maskeli; belirteçleri [TC_1] vb. aynen koru):\n" + maskeli_metin})
         for mime, raw in gorseller[:25]:
             parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}})
+            gorsel_maskelenemez = True
         try:
             ham, model, gemini_neden = gemini_json_istek(parts, gemini_anahtar)
         except Exception as e:
             ham, model, gemini_neden = None, "", f"beklenmeyen hata ({type(e).__name__})"
             log.warning("Gemini ilam okuma hatası: %s", type(e).__name__)
         if isinstance(ham, dict):
-            kaynak = f"gemini ({model})"
+            if maske_harita:
+                ham, cozulmeyen_maske = _V129.maske_coz(ham, maske_harita)
+            kaynak = f"gemini_maskeli ({model})" if maske_harita else f"gemini ({model})"
         else:
             ham = None
+    elif yapay_zekasiz and yerel_v129:
+        ham = dict(yerel_v129)
 
     if not isinstance(ham, dict):
         if not gemini_anahtar:
@@ -1557,7 +1591,7 @@ def ilam_belge_oku(
     sonuc["okuma_kaynak"] = kaynak
     ilam_metin_ile_tamamla(sonuc, metin)
 
-    q_sonuc, q_kaynak, q_hata = qwen_capraz_oku(metin, qwen_ayar)
+    q_sonuc, q_kaynak, q_hata = (None, '', '') if yapay_zekasiz else qwen_capraz_oku(metin, qwen_ayar)
     if q_sonuc is not None:
         teyit = capraz_karsilastir(sonuc, q_sonuc)
         teyit["model"] = q_kaynak
@@ -1567,6 +1601,19 @@ def ilam_belge_oku(
     else:
         sonuc["capraz_teyit"] = {"durum": "kapali", "rozet": "", "farklar": []}
 
+    sonuc["yapay_zekasiz"] = bool(yapay_zekasiz)
+    sonuc["maske_uygulandi"] = bool(maske_harita)
+    sonuc["gorsel_maskelenemez_uyari"] = bool(gorsel_maskelenemez)
+    if cozulmeyen_maske:
+        sonuc.setdefault("okunamayan_alanlar", []).extend(cozulmeyen_maske)
+    for _fk in ("hukum_sonucu", "itirazin_iptali_mi", "takip_icra_dairesi", "takip_dosya_no",
+                "tazminat_lehine", "tazminat_turu", "tazminat_tutar", "iptal_edilen_tutar"):
+        if not sonuc.get(_fk) and yerel_v129.get(_fk):
+            sonuc[_fk] = yerel_v129[_fk]
+    if not sonuc.get("kalemler") and yerel_v129.get("kalemler"):
+        sonuc["kalemler"] = yerel_v129["kalemler"]
+    if kayitli_avukatlar:
+        sonuc = _V129.ilam_taraf_tespit_ve_filtrele(sonuc, kayitli_avukatlar)
     return sonuc
 
 

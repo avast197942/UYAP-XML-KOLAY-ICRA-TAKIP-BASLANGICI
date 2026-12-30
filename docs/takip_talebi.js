@@ -127,15 +127,15 @@
   }
 
   function tarafSatir(b, i, etiket) {
-    return "<div><b>" + etiket + (i != null ? " " + (i + 1) : "") + ":</b> " + esc(b.ad || "—") + " · " + (b.kurum ? "VKN" : "T.C.") + ": " + esc(b.kimlik || "—") + "<br><span class=\"ttAdres\">Adres: " + esc(b.adres || "—") + "</span></div>";
+    return "<div><b>" + etiket + (i != null ? " " + (i + 1) : "") + ":</b> <span class=\"ttIsim\" style=\"font-weight:800;font-size:1.16em;color:#0f2a52\">" + esc(b.ad || "—") + "</span>" + " · " + (b.kurum ? "VKN" : "T.C.") + ": " + esc(b.kimlik || "—") + "<br><span class=\"ttAdres\">Adres: " + esc(b.adres || "—") + "</span></div>";
   }
 
   function bentler(v) {
     var al = v.alacaklilar.map(function (b, i) { return tarafSatir(b, v.alacaklilar.length > 1 ? i : null, "Alacaklı"); }).join("");
-    al += v.vekiller.map(function (w) { return "<div><b>Vekili:</b> Av. " + esc(w.ad || "—") + (w.tc ? " · T.C.: " + esc(w.tc) : "") + (w.buro ? " · " + esc(w.buro) : "") + "<br><span class=\"ttAdres\">Adres: " + esc(w.adres || "—") + "</span></div>"; }).join("");
+    al += v.vekiller.map(function (w) { return "<div><b>Vekili:</b> <span class=\"ttIsim\" style=\"font-weight:800;font-size:1.14em;color:#0f2a52\">Av. " + esc(w.ad || "—") + "</span>" + (w.tc ? " · T.C.: " + esc(w.tc) : "") + (w.buro ? " · " + esc(w.buro) : "") + "<br><span class=\"ttAdres\">Adres: " + esc(w.adres || "—") + "</span></div>"; }).join("");
     var boEtiket = (v.kodlar && v.kodlar.mahiyetKodu === "4045") ? "Borçlu (Davalı)" : "Borçlu";
     var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, boEtiket); }).join("");
-    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> Av. " + esc(w.ad || "—") + (w.adres ? "<br><span class=\"ttAdres\">Adres: " + esc(w.adres) + "</span>" : "") + "</div>"; }).join("");
+    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> <span class=\"ttIsim\" style=\"font-weight:800;font-size:1.14em;color:#0f2a52\">Av. " + esc(w.ad || "—") + "</span>" + (w.adres ? "<br><span class=\"ttAdres\">Adres: " + esc(w.adres) + "</span>" : "") + "</div>"; }).join("");
     bo += v.digerTaraflar.map(function (b) { return tarafSatir(b, null, b.rol || "Diğer Taraf"); }).join("");
     bo += v.borcluVekilleri.length
       ? "<div style=\"margin-top:4px;padding:4px 8px;background:#e8eefc;border-left:4px solid #1e3a8a\"><b>Tebligat Muhatabı: Borçlu Vekili Av. " + v.borcluVekilleri.map(function (w) { return esc(String(w.ad || "—").replace(/^Av\.?\s*/i, "")); }).join(", Av. ") + " (Tebligat K. m. 11)</b></div>"
@@ -212,6 +212,21 @@
       if (!kap || !xml) return null;
       var v = cozumle(xml, tur);
       son = { xml: xml, tur: tur || "", veri: v };
+      try {
+        if (window.UYAP_V129 && v && v.alacaklilar && v.alacaklilar.length) {
+          window.UYAP_V129.arsivEkle({
+            takip_turu: tur || v.ornek || "",
+            alacakli: { ad: v.alacaklilar[0].ad || "", tc_vkn: v.alacaklilar[0].kimlik || "", adres: v.alacaklilar[0].adres || "" },
+            alacakli_vekili: (v.vekiller && v.vekiller[0] && v.vekiller[0].ad) || "",
+            borclular: (v.borclular || []).map(function (b) { return { ad: b.ad || "", tc_vkn: b.kimlik || "", adres: b.adres || "" }; }),
+            borclu_vekili: (v.borcluVekilleri && v.borcluVekilleri[0] && v.borcluVekilleri[0].ad) || "",
+            toplam_alacak: v.toplam || 0,
+            para_birimi: "TL",
+            ilama_dayali: /ilam/i.test(String(tur || "")),
+            ihtiyati_haciz_talebi: window.UYAP_V129.ihtiyatiHacizSecimi()
+          });
+        }
+      } catch (_e) {}
       kap.style.display = "block";
       var eski = kap.querySelector(".ttKart"); if (eski) eski.remove();
       kap.insertAdjacentHTML("beforeend", kartHtml(v));

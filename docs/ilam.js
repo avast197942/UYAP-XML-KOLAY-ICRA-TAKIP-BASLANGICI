@@ -117,7 +117,7 @@
     "6664": ["İhbar Tazminatı", "1"], "9217": ["İhbar Tazminatı (Net)", "1"], "8723": ["Fazla Mesai", "1"],
     "9220": ["UBGT UCRETİ", "1"], "8721": ["Yıllık İzin Ücreti", "1"], "9984": ["işçi ücret alacağı", "1"],
     "6659": ["Haftasonu Tazminatı", "1"], "12800": ["Maddi Tazminat", "1"], "12032": ["Manevi Tazminat", "1"],
-    "9472": ["İnkar Tazminatı", "1"], "7188": ["Mahkeme vekalet Ücreti", "1"], "8709": ["Yargı giderleri", "1"],
+    "9472": ["İnkar Tazminatı", "1"], "9227": ["kötü niyet tazminatı", "1"], "7188": ["Mahkeme vekalet Ücreti", "1"], "8709": ["Yargı giderleri", "1"],
     "8732": ["Harç", "0"], "8960": ["Peşin Harç", "1"], "10496": ["Diğer Alacaklar", "0"]
   };
   const FAIZ_KODLARI = {
@@ -608,6 +608,8 @@
     return (v || []).map(function (x) { return typeof x === "string" ? { ad_soyad: x.replace(/^Av\.?\s*/i, ""), baro_sicil: "", adres: "", uets: "" } : Object.assign({ ad_soyad: "", baro_sicil: "", adres: "", uets: "" }, x, { ad_soyad: String(x.ad_soyad || x.ad || "").replace(/^Av\.?\s*/i, "") }); }).map(function (x) { if (global.UYAP_UETS) { const up = global.UYAP_UETS.ayir(x.adres, x.uets || x.uets_adresi); x.adres = up.adres; x.uets = up.uets; } return x; }).filter(function (x) { return String(x.ad_soyad || "").trim(); });
   }
   function ilamSonucIsle(parsed) {
+    try { if (window.UYAP_V129) window.UYAP_V129.ilamTarafGoster(parsed); } catch (_e) {}
+
     parsed.davaci = tarafNormJs(parsed, "davaci", "davacilar");
     parsed.davali = tarafNormJs(parsed, "davali", "davalilar");
     parsed.davaci_vekilleri = vekilNormJs(parsed, "davaci_vekilleri", "davaci_vekili");
@@ -642,7 +644,7 @@
   }
 
   // ==================== GEMINI + OPSİYONEL QWEN OKUMA ====================
-  const ILAM_ISTEM = 'Sen bir Türk icra hukuku uzmanısın. Ekteki mahkeme kararını (ilam) incele ve YALNIZCA geçerli JSON döndür (ekstra metin/markdown yazma). ' +
+  const ILAM_ISTEM = 'Sen bir Türk icra hukuku uzmanısın. [v1.29: hukum_sonucu (tam_kabul|kismen_kabul|ret), itirazin_iptali_mi, takip_icra_dairesi, takip_dosya_no, tazminat_orani, tazminat_lehine, tazminat_turu (icra_inkar|kotu_niyet), tazminat_tutar, iptal_edilen_tutar ve her kalemde lehine/aleyhine alanlarini da cikar; 9227=Kotu Niyet Tazminati, 9472=Inkar Tazminati.] Ekteki mahkeme kararını (ilam) incele ve YALNIZCA geçerli JSON döndür (ekstra metin/markdown yazma). ' +
     'Kurallar: 1) ASLA tahmin/yorum yapma; okunamayan veya tereddütlü her alanı boş bırakıp okunamayan_alanlar ([{alan,etiket,neden}]) ve tereddut_sorulari ([soru]) dizilerine ekle. 2) Aile/kişiler hukuku, taşınmazın aynı, gemi, menfi tespit, menfi tespitten dönüşen istirdat, tenfiz/tanıma, ceza mahkumiyeti eklentisi, Sayıştay ise kesinlesme_gerektirir=true. ' +
     '3) davaci_vekilleri ve davali_vekilleri dizilerini eksiksiz çıkar (ad_soyad, baro_sicil, adres). 4) Her kalemde taraf="davaci"|"davali"|"hazine", tur_kodu (7172/8719/6664/8723/9220/8721/9984/12800/12032/7188/8709/8732), ad, tutar (noktalı sayı), brut_mu, faiz_turu ("mevduat"|"yasal"|"ticari_avans"|"yok"), faiz_baslangic ("GG/AA/YYYY"), aciklama. ' +
     '5) DAVA/TEMERRÜT TARİHİ ile ISLAH TARİHİ FAİZ AYRIMI (ÇOK ÖNEMLİ, TÜM İLAMLARDA): Kararın tüm sayfalarında ıslah / bedel artırım tarihini ara ve islah_tarihi alanına yaz (yoksa boş; tahmin etme). Bir kalemde iki farklı faiz başlangıcı varsa (örn: "22.053,00 TL Fazla Mesai Ücreti alacağının 100,00 TL\'sine dava tarihinden (15/01/2023), kalan 21.953,00 TL\'sine ıslah tarihinden (12/05/2025) itibaren en yüksek banka mevduat faizi"; temerrüt/ihtar + ıslah; kısmi dava + bedel artırım) bu kalemi ASLA tek satırda/boş tarihle birleştirme; DAİMA iki ayrı kalem yaz: {"ad":"Fazla Mesai Ücreti (Dava Tarihinden)","tutar":<dava kısmı>,"faiz_baslangic":"<dava/temerrüt tarihi>","faiz_donem_notu":"Dava tarihinden itibaren"} ve {"ad":"Fazla Mesai Ücreti (Islah Tarihinden)","tutar":<ıslah kısmı>,"faiz_baslangic":"<ıslah tarihi>","faiz_donem_notu":"Islah tarihinden itibaren"}. Islah tarihi kararda hiç geçmiyorsa yine iki satıra böl, ıslah satırında faiz_baslangic="" bırak ve okunamayan_alanlar listesine "Islah tarihi kararda geçmiyor — lütfen elle girin" ekle. ' +

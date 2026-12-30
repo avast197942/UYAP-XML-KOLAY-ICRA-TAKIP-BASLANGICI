@@ -37,9 +37,10 @@ import uyap_rehin_motor as RM  # noqa: E402  v1.20.0 İpotek & Rehin
 import uyap_v122 as V122  # noqa: E402  v1.22.0 TBK m.100, döviz, toplu takip, profiller
 import uyap_coklu_evrak as CE  # noqa: E402  v1.24.0 tek sayfada birden fazla bono/çek
 import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek borçlu
+import uyap_v129 as V129  # noqa: E402  v1.29.0 ilam taraf, %20 tazminat, UDF, maskeleme, ihtiyati haciz
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.28.0"
+APP_VERSION = "1.29.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -277,7 +278,34 @@ def _anahtar_maskele(k: str) -> str:
     return f"{k[:4]}…{k[-4:]}"
 
 
+def _yapay_zekasiz_mi() -> bool:
+    return bool(_ayarlari_oku().get("yapay_zekasiz", False))
+
+
+def _kayitli_avukatlar() -> list:
+    adlar = []
+    for v in (U.VEKILLER or {}).values():
+        if isinstance(v, dict):
+            ad = f"{v.get('adi', '')} {v.get('soyadi', '')}".strip() or str(v.get("ad_soyad") or "").strip()
+            if ad:
+                adlar.append(ad)
+    ay = _ayarlari_oku()
+    for k in ("vekil_ad_soyad", "avukat_ad_soyad"):
+        if ay.get(k):
+            adlar.append(str(ay[k]).strip())
+    for extra in (ay.get("kayitli_avukatlar") or []):
+        if isinstance(extra, str) and extra.strip():
+            adlar.append(extra.strip())
+    return list(dict.fromkeys(adlar))
+
+
+def _arsiv_yolu() -> Path:
+    return _ayar_dosyasi().parent / "uyap_takip_arsivi.json"
+
+
 def _gemini_anahtari():
+    if _yapay_zekasiz_mi():
+        return ""
     try:
         k_ayar = str(_ayarlari_oku().get("gemini_api_key") or "").strip()
         if k_ayar:
@@ -1667,7 +1695,7 @@ def _gemini_istemli(gorseller, metin, istem):
 def _tebligat_bv(form):
     """v1.19.0: 'Doğrudan Borçluya (Asile) Çıksın' seçildiyse borçlu vekili XML'e yazılmaz."""
     if "karsi_vekil" in (form or {}):
-        # v1.28.0: karşı vekil, tüm takip türlerinde son işlemde tek yerden yazılır.
+        # v1.29.0: karşı vekil, tüm takip türlerinde son işlemde tek yerden yazılır.
         return []
     if str((form or {}).get("tebligat_muhatabi") or "").strip().lower() in ("borclu", "asil", "dogrudan"):
         return []
@@ -2085,7 +2113,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -2114,7 +2142,7 @@ class Istek(BaseHTTPRequestHandler):
                 q = ay.get("qwen") if isinstance(ay.get("qwen"), dict) else {}
                 qk = str(q.get("api_key") or "").strip()
                 vv = ay.get("varsayilan_vekil") if isinstance(ay.get("varsayilan_vekil"), dict) else {}
-                return self._gonder(200, {
+                return self._gonder(200, {"yapay_zekasiz": bool(ay.get("yapay_zekasiz", False)), 
                     "ok": True,
                     "ayar_dosyasi": str(_ayar_dosyasi()),
                     "gemini_tanimli": bool(g_key),
@@ -2130,6 +2158,9 @@ class Istek(BaseHTTPRequestHandler):
                     },
                     "varsayilan_vekil": vv,
                 })
+            if u.path == "/api/v129/arsiv":
+                q = (parse_qs(u.query).get("q") or [""])[0]
+                return self._gonder(200, {"ok": True, "kayitlar": V129.arsiv_listele(_arsiv_yolu(), q), "mahkemeler": V129.MAHKEME_SECENEKLERI})
             if u.path == "/api/ibanlar":
                 return self._gonder(200, {"ok": True, "liste": kayitli_ibanlar()})
             if u.path == "/api/kapat":
@@ -2272,6 +2303,49 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, xml_uret(form))
+            if u.path == "/api/v129/yapay-zekasiz":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                ay = _ayarlari_yaz({"yapay_zekasiz": bool(form.get("yapay_zekasiz", False))})
+                return self._gonder(200, {"ok": True, "yapay_zekasiz": bool(ay.get("yapay_zekasiz", False))})
+            if u.path == "/api/v129/odeme-emri-oku":
+                veri, ad = _istekten_belge_al(self, "odeme_emri.udf")
+                yz = _yapay_zekasiz_mi() or (self.headers.get("X-Yapay-Zekasiz") == "1")
+                return self._gonder(200, V129.odeme_emri_oku(veri, ad, None if yz else _gemini_anahtari(), yapay_zekasiz=yz))
+            if u.path == "/api/v129/tazminat-hesapla":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, V129.itirazin_iptali_tazminat_hesapla(form.get("ilam") or {}, form.get("odeme_emri") or {}, str(form.get("muvekkil_taraf") or "")))
+            if u.path == "/api/v129/ilam-taraf-sec":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, {"ok": True, **V129.ilam_taraf_tespit_ve_filtrele(form.get("ilam") or {}, _kayitli_avukatlar(), form.get("manuel_taraf"))})
+            if u.path == "/api/v129/arsiv":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, {"ok": True, "kayit": V129.arsiv_ekle(_arsiv_yolu(), form)})
+            if u.path == "/api/v129/arsiv-sil":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                if form.get("temizle"):
+                    V129.arsiv_temizle(_arsiv_yolu())
+                    return self._gonder(200, {"ok": True, "temizlendi": True})
+                return self._gonder(200, {"ok": V129.arsiv_sil(_arsiv_yolu(), str(form.get("id") or ""))})
+            if u.path == "/api/v129/ihtiyati-haciz-belge":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                fmt = str(form.get("format") or "docx").lower()
+                if fmt == "pdf":
+                    pdf_b = V129.ihtiyati_haciz_pdf(form)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/pdf")
+                    self.send_header("Content-Disposition", 'attachment; filename="Ihtiyati_Haciz_Talep_Dilekcesi.pdf"')
+                    self.send_header("Content-Length", str(len(pdf_b)))
+                    self.end_headers()
+                    self.wfile.write(pdf_b)
+                    return
+                docx_b = V129.ihtiyati_haciz_docx(form)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                self.send_header("Content-Disposition", 'attachment; filename="Ihtiyati_Haciz_Talep_Dilekcesi.docx"')
+                self.send_header("Content-Length", str(len(docx_b)))
+                self.end_headers()
+                self.wfile.write(docx_b)
+                return
             if u.path == "/api/ilam-oku":
                 veri, ad = _istekten_belge_al(self, "ilam.pdf")
                 return self._gonder(200, V125.ocr_etiketle({"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/ilam-oku"))
@@ -2846,8 +2920,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.28.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.28.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.29.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.29.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2869,6 +2943,7 @@ button.ana:hover{background:var(--ana2)}
 <li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
 <li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
 </ol>
+<p style="margin-top:8px;padding:8px 10px;background:#eef6ff;border-left:4px solid #1d4ed8;border-radius:6px;font-size:13px"><b>🛡️ Gizlilik, Maskeleme ve Yapay Zekâsız Mod (v1.29):</b> UDF ve metinli PDF belgeleri önce bilgisayarınızda yerelde okunur. Yapay zekâya metin gönderilmeden önce TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri <code>[TC_1]</code> vb. belirteçlerle otomatik maskelenir ve yanıt dönünce yerelde geri yerleştirilir (isimler taraf tespiti için maskelenmez). Hiçbir verinin dışarı gönderilmesini istemiyorsanız Ayarlar veya üst çubuktan <b>Yapay Zekâsız Mod</b>u açabilirsiniz.</p>
 <p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
 </details>
   <section class="sekmeKart" id="sekmeKart">
@@ -3624,6 +3699,7 @@ button.ana:hover{background:var(--ana2)}
 <li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
 <li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
 </ol>
+<p style="margin-top:8px;padding:8px 10px;background:#eef6ff;border-left:4px solid #1d4ed8;border-radius:6px;font-size:13px"><b>🛡️ Gizlilik, Maskeleme ve Yapay Zekâsız Mod (v1.29):</b> UDF ve metinli PDF belgeleri önce bilgisayarınızda yerelde okunur. Yapay zekâya metin gönderilmeden önce TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri <code>[TC_1]</code> vb. belirteçlerle otomatik maskelenir ve yanıt dönünce yerelde geri yerleştirilir (isimler taraf tespiti için maskelenmez). Hiçbir verinin dışarı gönderilmesini istemiyorsanız Ayarlar veya üst çubuktan <b>Yapay Zekâsız Mod</b>u açabilirsiniz.</p>
 <p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
 </details>
     </div>
@@ -3698,6 +3774,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/manuel_faiz.js"></script>
 <script src="/v122.js"></script>
 <script src="/v125.js"></script>
+<script src="/v129.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -6858,15 +6935,15 @@ window.TT_ORTAM = "masaustu";
   }
 
   function tarafSatir(b, i, etiket) {
-    return "<div><b>" + etiket + (i != null ? " " + (i + 1) : "") + ":</b> " + esc(b.ad || "—") + " · " + (b.kurum ? "VKN" : "T.C.") + ": " + esc(b.kimlik || "—") + "<br><span class=\"ttAdres\">Adres: " + esc(b.adres || "—") + "</span></div>";
+    return "<div><b>" + etiket + (i != null ? " " + (i + 1) : "") + ":</b> <span class=\"ttIsim\" style=\"font-weight:800;font-size:1.16em;color:#0f2a52\">" + esc(b.ad || "—") + "</span>" + " · " + (b.kurum ? "VKN" : "T.C.") + ": " + esc(b.kimlik || "—") + "<br><span class=\"ttAdres\">Adres: " + esc(b.adres || "—") + "</span></div>";
   }
 
   function bentler(v) {
     var al = v.alacaklilar.map(function (b, i) { return tarafSatir(b, v.alacaklilar.length > 1 ? i : null, "Alacaklı"); }).join("");
-    al += v.vekiller.map(function (w) { return "<div><b>Vekili:</b> Av. " + esc(w.ad || "—") + (w.tc ? " · T.C.: " + esc(w.tc) : "") + (w.buro ? " · " + esc(w.buro) : "") + "<br><span class=\"ttAdres\">Adres: " + esc(w.adres || "—") + "</span></div>"; }).join("");
+    al += v.vekiller.map(function (w) { return "<div><b>Vekili:</b> <span class=\"ttIsim\" style=\"font-weight:800;font-size:1.14em;color:#0f2a52\">Av. " + esc(w.ad || "—") + "</span>" + (w.tc ? " · T.C.: " + esc(w.tc) : "") + (w.buro ? " · " + esc(w.buro) : "") + "<br><span class=\"ttAdres\">Adres: " + esc(w.adres || "—") + "</span></div>"; }).join("");
     var boEtiket = (v.kodlar && v.kodlar.mahiyetKodu === "4045") ? "Borçlu (Davalı)" : "Borçlu";
     var bo = v.borclular.map(function (b, i) { return tarafSatir(b, v.borclular.length > 1 ? i : null, boEtiket); }).join("");
-    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> Av. " + esc(w.ad || "—") + (w.adres ? "<br><span class=\'ttAdres\'>Adres: " + esc(w.adres) + "</span>" : "") + "</div>"; }).join("");
+    bo += v.borcluVekilleri.map(function (w) { return "<div><b>Borçlu Vekili (Tebligat K. m. 11 — Tebligat Vekile Çıkar):</b> <span class=\"ttIsim\" style=\"font-weight:800;font-size:1.14em;color:#0f2a52\">Av. " + esc(w.ad || "—") + "</span>" + (w.adres ? "<br><span class=\'ttAdres\'>Adres: " + esc(w.adres) + "</span>" : "") + "</div>"; }).join("");
     bo += v.digerTaraflar.map(function (b) { return tarafSatir(b, null, b.rol || "Diğer Taraf"); }).join("");
     bo += v.borcluVekilleri.length
       ? "<div style=\"margin-top:4px;padding:4px 8px;background:#e8eefc;border-left:4px solid #1e3a8a\"><b>Tebligat Muhatabı: Borçlu Vekili Av. " + v.borcluVekilleri.map(function (w) { return esc(String(w.ad || "—").replace(/^Av\.?\s*/i, "")); }).join(", Av. ") + " (Tebligat K. m. 11)</b></div>"
@@ -6943,6 +7020,21 @@ window.TT_ORTAM = "masaustu";
       if (!kap || !xml) return null;
       var v = cozumle(xml, tur);
       son = { xml: xml, tur: tur || "", veri: v };
+      try {
+        if (window.UYAP_V129 && v && v.alacaklilar && v.alacaklilar.length) {
+          window.UYAP_V129.arsivEkle({
+            takip_turu: tur || v.ornek || "",
+            alacakli: { ad: v.alacaklilar[0].ad || "", tc_vkn: v.alacaklilar[0].kimlik || "", adres: v.alacaklilar[0].adres || "" },
+            alacakli_vekili: (v.vekiller && v.vekiller[0] && v.vekiller[0].ad) || "",
+            borclular: (v.borclular || []).map(function (b) { return { ad: b.ad || "", tc_vkn: b.kimlik || "", adres: b.adres || "" }; }),
+            borclu_vekili: (v.borcluVekilleri && v.borcluVekilleri[0] && v.borcluVekilleri[0].ad) || "",
+            toplam_alacak: v.toplam || 0,
+            para_birimi: "TL",
+            ilama_dayali: /ilam/i.test(String(tur || "")),
+            ihtiyati_haciz_talebi: window.UYAP_V129.ihtiyatiHacizSecimi()
+          });
+        }
+      } catch (_e) {}
       kap.style.display = "block";
       var eski = kap.querySelector(".ttKart"); if (eski) eski.remove();
       kap.insertAdjacentHTML("beforeend", kartHtml(v));
@@ -7245,6 +7337,7 @@ setTimeout(kimlikKontrolCiz, 1500);
 <footer class="uyapAltbilgi" id="uyapAltbilgi" style="text-align:center;margin:22px 8px 14px;padding:12px 8px;border-top:1px solid #c9dcf0;color:#5b7a99;font-size:13px;line-height:1.7">
   <div>© Her hakkı saklıdır · Av. MEHMET ÜNVER</div>
   <div class="sorumlulukReddi" id="sorumlulukReddi" role="note" style="margin:10px auto 4px;max-width:980px;padding:12px 16px;border:3px solid #b42318;border-radius:10px;background:#fff1f0;color:#8a1109;font-weight:800;font-size:16px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(180,35,24,.18)">UYARI — SORUMLULUK REDDİ: Bu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir; hiçbir hukuki veya mali sorumluluk kabul edilmez. Tüm işlem ve veriler icra takibini başlatan avukat tarafından oluşturulmuştur. Lisans Sahibinin bu konuda hiçbir sorumluluğu bulunmadığı gibi, UYAP üzerinden kullanıcı avukat tarafından başlatılacak takiplerde Lisans Sahibinin herhangi bir sorumluluğu bulunmamaktadır; gerekli kontrolleri sağlamadan UYAP'a yükleme yapmak tamamen kullanıcının kendi sorumluluğundadır.</div>
+<div class="kvkkBilgi" id="kvkkBilgi" role="note" style="margin:8px auto 4px;max-width:980px;padding:12px 16px;background:#fff5f5;border:2px solid #b91c1c;border-radius:10px;color:#7f1d1d;font-size:14.5px;font-weight:800;line-height:1.5;text-align:center;box-shadow:0 2px 6px rgba(185,28,28,.12)">KVKK BİLGİLENDİRMESİ: Yapay zekâ destekli okuma kullanıldığında belge içeriği Google Gemini hizmetine (yurt dışı) gönderilir; ücretsiz kullanımda Google bu içeriği hizmetlerini geliştirmek için kullanabilir ve insan incelemeciler okuyabilir. 6698 sayılı Kişisel Verilerin Korunması Kanunu gereğince yapay zekâ destekli sistemi kullanmak istemeyenler, Yapay Zekâsız Mod ile bu işlemlerin tamamını manuel olarak girebilir.</div>
   <div><a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI" target="_blank" rel="noopener" style="color:#3d6f9f;text-decoration:none">github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI</a></div>
 </footer>
 </body>

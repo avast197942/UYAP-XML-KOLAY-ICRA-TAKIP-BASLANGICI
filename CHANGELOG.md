@@ -1,3 +1,20 @@
+## v1.29.0 (Masaüstü) / Mobil PWA v29 — 2026-12-30
+
+### Yeni Özellikler
+- **İlamda Müvekkil Tarafını Otomatik Tespit (Davacı / Davalı):** İlam okunurken davacı, davalı ve her iki tarafın vekilleri ayrı ayrı çıkarılır; Ayarlar'da kayıtlı avukat adıyla (Av. ön eki, büyük/küçük harf ve Türkçe karakter farkları yok sayılarak) karşılaştırılır. Müvekkil davalıysa yalnızca davalı lehine hükmedilen kalemler (karşı vekalet ücreti, davalı yargılama gideri, kötü niyet tazminatı) alınır; davacıya hükmedilen kalemler atlanır, borçlu = davacı ve karşı vekil otomatik **Var** olur. Ekranda *"Müvekkiliniz: Davalı/Davacı (otomatik tespit)"* rozeti ve tek tıkla Davacı/Davalı geçişi bulunur; avukat eşleşmezse veya iki tarafta da çıkarsa tahmin yapılmaz, kullanıcıya sorulur.
+- **İtirazın İptali İlamlarında %20 Tazminat & Ödeme Emri Kontrolü:** İtirazın iptali / takibin devamı ilamları otomatik tanınır; tazminat alacaklı lehineyse **İcra İnkâr Tazminatı** (9472, İİK m. 67/2), davalı lehineyse **Kötü Niyet Tazminatı** (9227, İİK m. 67/3) olarak yalnızca müvekkil lehineyse hesaplanır. Ödeme emri yükleme alanı açılır, ilam ile ödeme emrindeki icra dairesi ve dosya numarası karşılaştırılır (uyuşmazlıkta kırmızı uyarı + açık onay). Asıl alacak çifte tahsil riskini önlemek için yeni takibe eklenmez; şüpheli alanlar pembe *"Okunamadı / Doğrula"* + ✓ Doğrudur ile işaretlenir.
+- **UYAP .udf Doğrudan Okuma Desteği:** İlam, ödeme emri, vekaletname, sözleşme ve tüm yükleme alanları .udf dosyalarını (e-imzalı sign.sgn içerenler dâhil) cihazda doğrudan açar; hiçbir UYAP belgesi değiştirilmez.
+- **Yerel-Öncelikli Okuma, Otomatik Maskeleme ve Yapay Zekâsız Mod:** UDF ve metinli PDF'ler önce yerelde kural/regex ile okunur. Yapay zekâya metin gönderilmeden önce TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri [TC_1] vb. belirteçlerle maskelenir ve yanıt dönünce yerelde geri yerleştirilir (isimler taraf tespiti için maskelenmez). Üst çubuğa **Yapay Zekâsız Mod** düğmesi (varsayılan kapalı = yapay zekâ açık ve maskelemeli) eklendi; açıkken Google Gemini'ye sıfır ağ çağrısı yapılır.
+- **İhtiyati Haciz Adımı, Yerel Takip Arşivi ve Dilekçe Üretici (Word + PDF):** XML öncesi pencerede *"İhtiyati haciz talebiniz var mı? Evet / Hayır"* adımı eklendi. Oluşturulan takiplerin kısa özeti yalnızca cihazınızda yerel olarak saklanır. Yeni **"İhtiyati Haciz Talep Edilebilecekler"** sekmesinde ad, TC, VKN veya MERSİS ile arama yapılabilir; mahkeme seçimi (Asliye Ticaret varsayılan + diğer mahkemeler) ve zorunlu icra takip numarası girilerek İİK m. 259 teminat paragrafı ve İİK m. 261 (10 gün) hatırlatmalı resmî dilekçe Word ve PDF olarak indirilebilir. *"Arşivi Sil"* ve tekil silme düğmeleri eklendi.
+- **Belirgin Taraf ve Vekil İsimleri:** Ödeme emri okuma ekranında, Takip Talebi önizlemesinde, Word ve PDF çıktılarında alacaklı, borçlu ve vekil isimleri kalın ve büyük puntoyla gösterilir.
+- **KVKK Bilgilendirmesi:** Sorumluluk reddi kutusunun hemen altına aynı kalın ve kırmızı çerçeveli stille 6698 sayılı KVKK bilgilendirmesi eklendi; *MUTLAKA BENİ OKU* bölümüne maskeleme ve Yapay Zekâsız Mod açıklaması eklendi.
+
+### Düzeltilen Hatalar & Korunan Davranışlar
+- İlamlı takiplerde 9227 (*kötü niyet tazminatı*) kodu 2026 UYAP KodluBilgilerData.xml ve exchange.dtd ile uyumlu olarak eklendi.
+- Mevcut tüm takip yolları, çoklu bono TTK m. 676 kuralı, dönemsel 7182 faiz, TBK m. 100, döviz, Excel toplu takip, İpotek & Rehin, banka %5 BSMV, ek borçlu, taslak, Karşı Vekil Yok/Var ve sorumluluk reddi metni korunarak doğrulandı.
+
+---
+
 # Değişiklik Günlüğü (CHANGELOG)
 
 ## v1.28.0 / Mobil PWA v28 — Güncelleme Notu (28.12.2026)
