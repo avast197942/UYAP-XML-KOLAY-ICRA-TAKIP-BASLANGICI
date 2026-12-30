@@ -10,7 +10,7 @@ on:
       - "uyap_web.py"
       - "uyap_xml_uretici.py"
       - "uyap_v125.py"
-          - "uyap_v129.py"
+      - "uyap_v129.py"
       - "uyap_ilam_motor.py"
       - "uyap_ek_takipler.py"
       - "uyap_rehin_motor.py"
