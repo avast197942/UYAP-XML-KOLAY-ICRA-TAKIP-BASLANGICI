@@ -1,3 +1,7 @@
+KVKK VE YEREL MASKELEME (v1.30.0 / Mobil PWA v30)
+UDF ve metinli PDF'lerde tespit edilen kişi, şirket ve avukat adları ile TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce cihazda maskelenir; yanıt dönünce yerelde geri yüklenir. Metin katmanı bulunan PDF sayfalarının görüntüsü gönderilmez. Fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir. Metinde etiketsiz geçen veya tespit edilemeyen adlar maskelenemeyebilir.
+Hiçbir verinin dışarı gönderilmesini istemiyorsanız Yapay Zekâsız Modu kullanın.
+
 UYAP-XML KOLAY İCRA TAKİP BAŞLANGICI
 Her hakkı saklıdır. Av. Mehmet ÜNVER tarafından geliştirilmiştir.
 

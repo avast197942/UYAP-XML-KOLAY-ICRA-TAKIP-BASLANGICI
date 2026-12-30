@@ -1,5 +1,10 @@
 # ⚠️ MUTLAKA BENİ OKU — İlk Kurulum & Ücretsiz Gemini API Anahtarı Rehberi
 
+## KVKK ve yerel maskeleme (v1.30.0 / Mobil PWA v30)
+
+UDF ve metinli PDF'lerde tespit edilen kişi, şirket ve avukat adları ile TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce cihazda maskelenir; yanıt dönünce yerelde geri yüklenir. Metin katmanı bulunan PDF sayfalarının görüntüsü gönderilmez. Fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir. Metinde etiketsiz geçen veya tespit edilemeyen adlar maskelenemeyebilir. Hiçbir verinin dışarı gönderilmesini istemiyorsanız **Yapay Zekâsız Mod**u kullanın.
+
+
 > **⚠️ MUTLAKA BENİ OKU!**
 >
 > **Gemini API anahtarı girilmeden İlam (Mahkeme Kararı), fotoğraf veya taranmış PDF belgelerinin okunması mümkün değildir!**

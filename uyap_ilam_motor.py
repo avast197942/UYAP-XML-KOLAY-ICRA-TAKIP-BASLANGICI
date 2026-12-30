@@ -1261,6 +1261,8 @@ def pdf_metin_cikar(veri: bytes, dosya_adi: str = "") -> Tuple[str, List[Tuple[s
     ext = Path(dosya_adi).suffix.lower()
     metin = ""
     gorseller: List[Tuple[str, bytes]] = []
+    import uyap_v130 as _V130
+    gorseller = _V130.GorselListesi()
     try:
         import uyap_v129 as _V129
         if _V129.udf_mi(veri, dosya_adi):
@@ -1282,10 +1284,18 @@ def pdf_metin_cikar(veri: bytes, dosya_adi: str = "") -> Tuple[str, List[Tuple[s
             for i in range(min(len(doc), 25)):
                 pix = doc[i].get_pixmap(dpi=150)
                 gorseller.append(("image/png", pix.tobytes("png")))
+                if _V130.sayfa_metinli(sayfalar[i]):
+                    gorseller.metinli_indeksler.add(i)
             doc.close()
         except Exception as e:
             log.warning("PyMuPDF ilam okuma hatası: %s", e)
-            gorseller.append(("application/pdf", veri))
+            if metin and len(metin) >= 40 and all(_V130.sayfa_metinli(x) for x in locals().get("sayfalar", [""])):
+                pass
+            elif metin:
+                # Karma PDF kısmen işlenemediyse ham belgeyi gönderme.
+                raise
+            else:
+                gorseller.append(("application/pdf", veri))
     else:
         mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
         gorseller.append((mime, veri))
@@ -1494,6 +1504,8 @@ def qwen_capraz_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]]) -> Tuple[Op
     modeller = openrouter_aday_modeller(model, endpoint)
 
     import requests
+    import uyap_v130 as _V130
+    _q_metin, _q_harita = _V130.maskele(metin)
     son_hata = ""
     for m in modeller:
         try:
@@ -1504,8 +1516,8 @@ def qwen_capraz_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]]) -> Tuple[Op
             body = {
                 "model": m, "temperature": 0.0,
                 "messages": [
-                    {"role": "system", "content": ILAM_GEMINI_ISTEM},
-                    {"role": "user", "content": "MAHKEME KARARI METNİ:\n" + metin[:26000]},
+                    {"role": "system", "content": ILAM_GEMINI_ISTEM + "\n\n" + _V130.ISTEM},
+                    {"role": "user", "content": "MAHKEME KARARI METNİ:\n" + _q_metin[:26000]},
                 ],
             }
             resp = requests.post(endpoint, headers=headers, json=body, timeout=60)
@@ -1530,6 +1542,9 @@ def qwen_capraz_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]]) -> Tuple[Op
                     kullanilan = str(resp.json().get("model") or m)
                 except Exception:
                     pass
+                ham, _q_eksik = _V130.coz(ham, _q_harita)
+                if _q_eksik and isinstance(ham, dict):
+                    ham["okunamayan_alanlar"] = (ham.get("okunamayan_alanlar") if isinstance(ham.get("okunamayan_alanlar"), list) else []) + ["Okunamadı / Doğrula: " + x for x in _q_eksik]
                 return ilam_sonuc_normalize(ham), f"qwen ({kullanilan})", ""
             son_hata = f"HTTP {resp.status_code}"
             if resp.status_code not in OPENROUTER_YEDEK_KODLARI:
@@ -1559,11 +1574,14 @@ def ilam_belge_oku(
     cozulmeyen_maske: List[str] = []
     gorsel_maskelenemez = False
     if gemini_anahtar and not yapay_zekasiz:
+        import uyap_v130 as _V130
         parts: List[Dict[str, Any]] = [{"text": ILAM_GEMINI_ISTEM}]
         if metin and len(metin) >= 40:
-            maskeli_metin, maske_harita = _V129.maskele(metin[:28000])
-            parts.append({"text": "MAHKEME KARARI METİN KATMANI (maskeli; belirteçleri [TC_1] vb. aynen koru):\n" + maskeli_metin})
-        for mime, raw in gorseller[:25]:
+            maskeli_metin, maske_harita = _V130.maskele(metin, kayitli=kayitli_avukatlar if kayitli_avukatlar is not None else None)
+            parts[0] = {"text": ILAM_GEMINI_ISTEM + "\n\n" + _V130.ISTEM}
+            parts.append({"text": "MAHKEME KARARI METİN KATMANI (maskeli; belirteçleri aynen koru):\n" + maskeli_metin[:28000]})
+        _giden = _V130.gonderilecek_gorseller(gorseller[:25]) if metin and len(metin) >= 40 else gorseller[:25]
+        for mime, raw in _giden:
             parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}})
             gorsel_maskelenemez = True
         try:
@@ -1572,8 +1590,8 @@ def ilam_belge_oku(
             ham, model, gemini_neden = None, "", f"beklenmeyen hata ({type(e).__name__})"
             log.warning("Gemini ilam okuma hatası: %s", type(e).__name__)
         if isinstance(ham, dict):
-            if maske_harita:
-                ham, cozulmeyen_maske = _V129.maske_coz(ham, maske_harita)
+            if maske_harita or (metin and len(metin) >= 40):
+                ham, cozulmeyen_maske = _V130.coz(ham, maske_harita)
             kaynak = f"gemini_maskeli ({model})" if maske_harita else f"gemini ({model})"
         else:
             ham = None
@@ -1605,7 +1623,8 @@ def ilam_belge_oku(
     sonuc["maske_uygulandi"] = bool(maske_harita)
     sonuc["gorsel_maskelenemez_uyari"] = bool(gorsel_maskelenemez)
     if cozulmeyen_maske:
-        sonuc.setdefault("okunamayan_alanlar", []).extend(cozulmeyen_maske)
+        sonuc.setdefault("okunamayan_alanlar", []).extend(["Okunamadı / Doğrula: " + str(x) for x in cozulmeyen_maske])
+        sonuc["maske_cozulmeyen"] = list(cozulmeyen_maske)
     for _fk in ("hukum_sonucu", "itirazin_iptali_mi", "takip_icra_dairesi", "takip_dosya_no",
                 "tazminat_lehine", "tazminat_turu", "tazminat_tutar", "iptal_edilen_tutar"):
         if not sonuc.get(_fk) and yerel_v129.get(_fk):

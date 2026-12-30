@@ -975,8 +975,10 @@ def odeme_emri_oku(
         parts: List[Dict[str, Any]] = [{"text": ODEME_EMRI_GEMINI_ISTEM}]
         harita: Dict[str, str] = {}
         if metin and len(metin) >= 20:
-            maskeli, harita = maskele(metin[:20000])
-            parts.append({"text": "ÖDEME EMRİ METNİ (maskeli):\n" + maskeli})
+            import uyap_v130 as _V130
+            maskeli, harita = _V130.maskele(metin)
+            parts[0] = {"text": ODEME_EMRI_GEMINI_ISTEM + "\n\n" + _V130.ISTEM}
+            parts.append({"text": "ÖDEME EMRİ METNİ (maskeli):\n" + maskeli[:20000]})
         else:
             ext = Path(dosya_adi or "").suffix.lower()
             mime = "application/pdf" if ext == ".pdf" or veri[:4] == b"%PDF" else (
@@ -987,7 +989,8 @@ def odeme_emri_oku(
 
         ham, model, neden = IM.gemini_json_istek(parts, gemini_anahtar, timeout=60)
         if isinstance(ham, dict):
-            cozulmus, cozulmeyen = maske_coz(ham, harita)
+            import uyap_v130 as _V130
+            cozulmus, cozulmeyen = _V130.coz(ham, harita) if metin and len(metin) >= 20 else maske_coz(ham, harita)
             for k in ("icra_dairesi", "dosya_no", "alacakli_vekili", "borclu_vekili", "tarih"):
                 if cozulmus.get(k) and not yerel.get(k):
                     yerel[k] = cozulmus[k]
@@ -1004,6 +1007,8 @@ def odeme_emri_oku(
             yerel["kaynak"] = f"gemini_maskeli ({model})" if harita else f"gemini ({model})"
             if cozulmeyen:
                 yerel.setdefault("supheli_alanlar", []).extend(cozulmeyen)
+                if metin and len(metin) >= 20:
+                    yerel["maske_cozulmeyen"] = list(cozulmeyen)
             # Şüpheli alanları yeniden hesapla
             sup = []
             if not yerel.get("icra_dairesi"):

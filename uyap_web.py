@@ -40,7 +40,7 @@ import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek bor
 import uyap_v129 as V129  # noqa: E402  v1.29.0 ilam taraf, %20 tazminat, UDF, maskeleme, ihtiyati haciz
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.29.0"
+APP_VERSION = "1.30.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -286,7 +286,7 @@ def _kayitli_avukatlar() -> list:
     adlar = []
     for v in (U.VEKILLER or {}).values():
         if isinstance(v, dict):
-            ad = f"{v.get('adi', '')} {v.get('soyadi', '')}".strip() or str(v.get("ad_soyad") or "").strip()
+            ad = f"{v.get('ad') or v.get('adi') or ''} {v.get('soyad') or v.get('soyadi') or ''}".strip() or str(v.get("ad_soyad") or "").strip()
             if ad:
                 adlar.append(ad)
     ay = _ayarlari_oku()
@@ -737,7 +737,7 @@ def _v123_senet_dogrula(it):
     return d
 
 
-def _v123_coklu_guvence(gorseller, ham):
+def _v123_coklu_guvence(gorseller, ham, metin=""):
     """İlk okuma sayfa başına 2'den az evrak bulduysa sayfayı bantlara bölüp TEK ek Gemini çağrısıyla doğrular."""
     bilgi = {"bant_kontrolu": False}
     ilk = [_v123_senet_dogrula(x) for x in CE.ham_liste(ham)]
@@ -752,6 +752,8 @@ def _v123_coklu_guvence(gorseller, ham):
         return ilk, bilgi
     gorsel_bant, aciklama = [], []
     for i in kontrol[:12]:
+        if metin and i - 1 in (getattr(gorseller, "metinli_indeksler", set()) or set()):
+            continue
         try:
             bl = CE.bantlar(gorseller[i - 1])
         except Exception as e:
@@ -760,10 +762,14 @@ def _v123_coklu_guvence(gorseller, ham):
         for et, b in bl:
             gorsel_bant.append(b)
             aciklama.append("Görsel %d: %d. sayfanın %s" % (len(gorsel_bant), i, et))
-    if not gorsel_bant:
+    if not gorsel_bant and not (metin and getattr(gorseller, "metinli_indeksler", None)):
         return ilk, bilgi
     istem = CE.BANT_ISTEMI + chr(10) + "Görsel sırası:" + chr(10) + chr(10).join(aciklama)
-    ham2, model2 = BelgeOkuyucu.gemini_oku(gorsel_bant, "", istem)
+    metinli = getattr(gorseller, "metinli_indeksler", set()) or set()
+    if metin and metinli:
+        ham2, model2 = BelgeOkuyucu.gemini_oku(gorsel_bant, metin, istem)
+    else:
+        ham2, model2 = BelgeOkuyucu.gemini_oku(gorsel_bant, "", istem)
     bilgi["bant_kontrolu"] = True
     if not isinstance(ham2, dict):
         bilgi["bant_hata"] = str(model2)
@@ -782,6 +788,11 @@ class BelgeOkuyucu:
     @staticmethod
     def sayfalari_hazirla(veri: bytes, dosya_adi: str):
         uz = Path(dosya_adi or "").suffix.lower()
+        if uz == ".udf":
+            r_udf = V129.udf_metin_cikar(veri)
+            if not r_udf.get("ok"):
+                raise ValueError(r_udf.get("hata") or "UDF okunamadı.")
+            return {"onizleme": [], "gorseller": [], "metin": r_udf["metin"], "toplam_sayfa": 1}
         if uz not in IZINLI_UZANTI:
             raise ValueError("Desteklenmeyen dosya türü. PDF, JPG, PNG veya WEBP yükleyin.")
         tip = "pdf" if uz == ".pdf" else uz.lstrip(".")
@@ -796,13 +807,16 @@ class BelgeOkuyucu:
         toplam = doc.page_count
         if toplam == 0:
             raise ValueError("Belgede sayfa yok.")
-        onizleme, gorseller, metinler = [], [], []
+        import uyap_v130 as _V130
+        onizleme, gorseller, metinler = [], _V130.GorselListesi(), []
         for i in range(min(toplam, MAX_SAYFA)):
             sayfa = doc.load_page(i)
             try:
                 metinler.append(sayfa.get_text("text") or "")
             except Exception:
                 metinler.append("")
+            if tip == "pdf" and _V130.sayfa_metinli(metinler[-1]):
+                gorseller.metinli_indeksler.add(i)
             gorseller.append(sayfa.get_pixmap(dpi=200, alpha=False).tobytes("png"))
             onizleme.append("data:image/png;base64," + base64.b64encode(
                 sayfa.get_pixmap(dpi=130, alpha=False).tobytes("png")).decode("ascii"))
@@ -814,10 +828,18 @@ class BelgeOkuyucu:
         anahtar = _gemini_anahtari()
         if not anahtar:
             return None, "Gemini anahtarı bulunamadı"
+        import uyap_v130 as _V130
         parcalar = [{"text": istem or ISTEM}]
-        if metin and len(metin.strip()) > 30:
-            parcalar.append({"text": "PDF içindeki gömülü metin katmanı (yardımcı; görüntüyle çelişirse görüntüye bak ve tereddüt varsa supheli işaretle):\n" + metin[:6000]})
-        for g in gorseller:
+        harita = {}
+        maskeli = bool(metin and len(metin.strip()) > 30)
+        giden = gorseller
+        if maskeli:
+            mt, harita = _V130.maskele(metin)
+            parcalar[0] = {"text": (istem or ISTEM) + "\n\n" + _V130.ISTEM}
+            giden = _V130.gonderilecek_gorseller(gorseller)
+            uzunluk = 24000 if not any(True for _ in giden) else 6000
+            parcalar.append({"text": "Belgeden çıkarılan metin (maskeli; belirteçleri aynen koru):\n" + mt[:uzunluk]})
+        for g in giden:
             parcalar.append({"inline_data": {"mime_type": "image/png", "data": base64.b64encode(g).decode("ascii")}})
         govde = {"contents": [{"role": "user", "parts": parcalar}],
                  "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
@@ -841,7 +863,12 @@ class BelgeOkuyucu:
                             txt = re.sub(r"^json\s*", "", txt)
                         if txt.endswith(cit):
                             txt = txt[:-3]
-                        return json.loads(txt.strip()), model
+                        cozulmus = json.loads(txt.strip())
+                        if maskeli:
+                            cozulmus, eksik = _V130.coz(cozulmus, harita)
+                            if eksik and isinstance(cozulmus, dict):
+                                cozulmus["_maske_cozulmeyen"] = eksik
+                        return cozulmus, model
                     except Exception:
                         son_hata = f"{model}: yanıt çözümlenemedi"
                         break
@@ -932,7 +959,7 @@ class BelgeOkuyucu:
                 mesaj = (f"Görsel okuma yapılamadı ({model}) ve belgede okunabilir metin yok. "
                          "Tüm alanları soldaki önizlemeye bakarak elle girin.")
         try:
-            _liste, _bilgi = _v123_coklu_guvence(h["gorseller"], ham if ham is not None else {})
+            _liste, _bilgi = _v123_coklu_guvence(h["gorseller"], ham if ham is not None else {}, h.get("metin") or "")
             _liste = CE.tekillestir(_liste)
             _liste.sort(key=CE.sira)
             if _liste:
@@ -964,6 +991,9 @@ class BelgeOkuyucu:
             sonuc["bant_kontrolu"] = bool(_bilgi.get("bant_kontrolu"))
         except Exception as _e:
             log.warning("Çoklu evrak kontrolü başarısız: %s", _e)
+        if isinstance(ham, dict) and ham.get("_maske_cozulmeyen"):
+            sonuc["maske_cozulmeyen"] = list(ham["_maske_cozulmeyen"])
+            mesaj = (mesaj + " " if mesaj else "") + "Okunamadı / Doğrula: bazı maskeli alanlar geri yerleştirilemedi."
         sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "",
                       "mesaj": mesaj, "onizleme": h["onizleme"], "toplam_sayfa": h["toplam_sayfa"],
                       "dosya_adi": dosya_adi})
@@ -1684,6 +1714,8 @@ def vekaletname_oku(veri: bytes, dosya_adi: str):
     sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "", "mesaj": mesaj,
                   "okuma_ozeti": ozet, "noter_ozet": noter_ozet, "okunamayan_alanlar": okunamayan_alanlar,
                   "toplam_sayfa": h["toplam_sayfa"], "dosya_adi": dosya_adi})
+    if isinstance(ham, dict) and ham.get("_maske_cozulmeyen"):
+        sonuc["maske_cozulmeyen"] = list(ham["_maske_cozulmeyen"])
     return sonuc
 
 
@@ -1998,6 +2030,9 @@ def xml_gemini_kontrol(veri):
     if not istem.strip():
         return {"ok": False, "hata": "Kontrol istemi boş"}
     istem = istem[:120000]
+    import uyap_v130 as _V130
+    istem, _xml_harita = _V130.maskele(istem)
+    istem += "\n\n" + _V130.ISTEM
     govde = {"contents": [{"role": "user", "parts": [{"text": istem}]}],
              "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
     son_hata = ""
@@ -2016,6 +2051,10 @@ def xml_gemini_kontrol(veri):
                     parts = (((j.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                     txt = "".join(p.get("text", "") for p in parts)
                     c = _gemini_json_coz(txt)
+                    c, _xml_eksik = _V130.coz(c, _xml_harita)
+                    if _xml_eksik and isinstance(c, dict):
+                        uyar = c.get("uyarilar")
+                        c["uyarilar"] = (uyar if isinstance(uyar, list) else []) + ["Okunamadı / Doğrula: " + x for x in _xml_eksik]
                 except Exception:
                     son_hata = f"{model}: yanıt çözümlenemedi"
                     break
@@ -2113,7 +2152,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -2127,6 +2166,9 @@ class Istek(BaseHTTPRequestHandler):
                 except Exception as _e:
                     return self._gonder(404, {"ok": False, "hata": str(_e)})
                 return
+            if u.path == "/api/v130/kayitli-avukatlar":
+                import uyap_v130 as _V130
+                return self._gonder(200, {"ok": True, "avukatlar": _V130._lawyers()})
             if u.path == "/api/faiz":
                 tur = (q.get("tur") or ["bono"])[0]
                 para = (q.get("para") or ["TL"])[0].upper()
@@ -2348,7 +2390,7 @@ class Istek(BaseHTTPRequestHandler):
                 return
             if u.path == "/api/ilam-oku":
                 veri, ad = _istekten_belge_al(self, "ilam.pdf")
-                return self._gonder(200, V125.ocr_etiketle({"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/ilam-oku"))
+                return self._gonder(200, V125.ocr_etiketle({"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers), kayitli_avukatlar=_kayitli_avukatlar())}, "/api/ilam-oku"))
             if u.path == "/api/ilam-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 mt = IM.TcmbMevduatFaizi.getir()
@@ -2920,8 +2962,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.29.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.29.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.30.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.30.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -2943,7 +2985,7 @@ button.ana:hover{background:var(--ana2)}
 <li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
 <li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
 </ol>
-<p style="margin-top:8px;padding:8px 10px;background:#eef6ff;border-left:4px solid #1d4ed8;border-radius:6px;font-size:13px"><b>🛡️ Gizlilik, Maskeleme ve Yapay Zekâsız Mod (v1.29):</b> UDF ve metinli PDF belgeleri önce bilgisayarınızda yerelde okunur. Yapay zekâya metin gönderilmeden önce TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri <code>[TC_1]</code> vb. belirteçlerle otomatik maskelenir ve yanıt dönünce yerelde geri yerleştirilir (isimler taraf tespiti için maskelenmez). Hiçbir verinin dışarı gönderilmesini istemiyorsanız Ayarlar veya üst çubuktan <b>Yapay Zekâsız Mod</b>u açabilirsiniz.</p>
+<p style="margin-top:8px;padding:8px 10px;background:#eef6ff;border-left:4px solid #1d4ed8;border-radius:6px;font-size:13px"><b>🛡️ Gizlilik, Maskeleme ve Yapay Zekâsız Mod (v1.30):</b> UDF ve metinli PDF belgeleri önce bilgisayarınızda yerelde okunur. UDF ve metinli PDF'lerde tespit edilen kişi, şirket ve avukat adları ile TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce cihazda maskelenir; yanıt dönünce yerelde geri yüklenir. Metin katmanı bulunan PDF sayfalarının görüntüsü gönderilmez. Fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir. Metinde etiketsiz geçen veya tespit edilemeyen adlar maskelenemeyebilir. Hiçbir verinin dışarı gönderilmesini istemiyorsanız Ayarlar veya üst çubuktan <b>Yapay Zekâsız Mod</b>u açabilirsiniz.</p>
 <p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
 </details>
   <section class="sekmeKart" id="sekmeKart">
@@ -3699,7 +3741,7 @@ button.ana:hover{background:var(--ana2)}
 <li><strong>Kopyala:</strong> Ekranda <strong><code>AIza...</code></strong> diye başlayan uzun bir şifre çıkacak. Yanındaki <strong>"Copy"</strong> (Kopyala) düğmesine bas.</li>
 <li><strong>Programa yapıştır:</strong> Bu programda sağ üstteki <strong>⚙️ Ayarlar / Vekil / API</strong> (mobilde <strong>⚙️ Ayarlar</strong>) düğmesine bas → <strong>Gemini API Anahtarı</strong> kutusuna yapıştır → <strong>Kaydet</strong> de.</li>
 </ol>
-<p style="margin-top:8px;padding:8px 10px;background:#eef6ff;border-left:4px solid #1d4ed8;border-radius:6px;font-size:13px"><b>🛡️ Gizlilik, Maskeleme ve Yapay Zekâsız Mod (v1.29):</b> UDF ve metinli PDF belgeleri önce bilgisayarınızda yerelde okunur. Yapay zekâya metin gönderilmeden önce TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri <code>[TC_1]</code> vb. belirteçlerle otomatik maskelenir ve yanıt dönünce yerelde geri yerleştirilir (isimler taraf tespiti için maskelenmez). Hiçbir verinin dışarı gönderilmesini istemiyorsanız Ayarlar veya üst çubuktan <b>Yapay Zekâsız Mod</b>u açabilirsiniz.</p>
+<p style="margin-top:8px;padding:8px 10px;background:#eef6ff;border-left:4px solid #1d4ed8;border-radius:6px;font-size:13px"><b>🛡️ Gizlilik, Maskeleme ve Yapay Zekâsız Mod (v1.30):</b> UDF ve metinli PDF belgeleri önce bilgisayarınızda yerelde okunur. UDF ve metinli PDF'lerde tespit edilen kişi, şirket ve avukat adları ile TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce cihazda maskelenir; yanıt dönünce yerelde geri yüklenir. Metin katmanı bulunan PDF sayfalarının görüntüsü gönderilmez. Fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir. Metinde etiketsiz geçen veya tespit edilemeyen adlar maskelenemeyebilir. Hiçbir verinin dışarı gönderilmesini istemiyorsanız Ayarlar veya üst çubuktan <b>Yapay Zekâsız Mod</b>u açabilirsiniz.</p>
 <p class="kurulumSon"><em>Hepsi bu kadar! Sadece 1 kez yaparsın, bilgisayarında/telefonunda saklanır ve yeni sürümlerde bile tekrar sormaz. Anahtarın kimseyle paylaşılmaz, sadece kendi cihazından doğrudan Google'a gider.</em></p>
 </details>
     </div>
@@ -3774,6 +3816,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/manuel_faiz.js"></script>
 <script src="/v122.js"></script>
 <script src="/v125.js"></script>
+<script src="/v130.js"></script>
 <script src="/v129.js"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -7337,7 +7380,7 @@ setTimeout(kimlikKontrolCiz, 1500);
 <footer class="uyapAltbilgi" id="uyapAltbilgi" style="text-align:center;margin:22px 8px 14px;padding:12px 8px;border-top:1px solid #c9dcf0;color:#5b7a99;font-size:13px;line-height:1.7">
   <div>© Her hakkı saklıdır · Av. MEHMET ÜNVER</div>
   <div class="sorumlulukReddi" id="sorumlulukReddi" role="note" style="margin:10px auto 4px;max-width:980px;padding:12px 16px;border:3px solid #b42318;border-radius:10px;background:#fff1f0;color:#8a1109;font-weight:800;font-size:16px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(180,35,24,.18)">UYARI — SORUMLULUK REDDİ: Bu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir; hiçbir hukuki veya mali sorumluluk kabul edilmez. Tüm işlem ve veriler icra takibini başlatan avukat tarafından oluşturulmuştur. Lisans Sahibinin bu konuda hiçbir sorumluluğu bulunmadığı gibi, UYAP üzerinden kullanıcı avukat tarafından başlatılacak takiplerde Lisans Sahibinin herhangi bir sorumluluğu bulunmamaktadır; gerekli kontrolleri sağlamadan UYAP'a yükleme yapmak tamamen kullanıcının kendi sorumluluğundadır.</div>
-<div class="kvkkBilgi" id="kvkkBilgi" role="note" style="margin:8px auto 4px;max-width:980px;padding:12px 16px;background:#fff5f5;border:2px solid #b91c1c;border-radius:10px;color:#7f1d1d;font-size:14.5px;font-weight:800;line-height:1.5;text-align:center;box-shadow:0 2px 6px rgba(185,28,28,.12)">KVKK BİLGİLENDİRMESİ: Yapay zekâ destekli okuma kullanıldığında belge içeriği Google Gemini hizmetine (yurt dışı) gönderilir; ücretsiz kullanımda Google bu içeriği hizmetlerini geliştirmek için kullanabilir ve insan incelemeciler okuyabilir. 6698 sayılı Kişisel Verilerin Korunması Kanunu gereğince yapay zekâ destekli sistemi kullanmak istemeyenler, Yapay Zekâsız Mod ile bu işlemlerin tamamını manuel olarak girebilir.</div>
+<div class="kvkkBilgi" id="kvkkBilgi" role="note" style="margin:8px auto 4px;max-width:980px;padding:12px 16px;background:#fff5f5;border:2px solid #b91c1c;border-radius:10px;color:#7f1d1d;font-size:14.5px;font-weight:800;line-height:1.5;text-align:center;box-shadow:0 2px 6px rgba(185,28,28,.12)">KVKK BİLGİLENDİRMESİ: UDF ve metinli PDF'lerde tespit edilen kişi, şirket ve avukat adları ile TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce cihazda maskelenir; yanıt dönünce yerelde geri yüklenir. Metin katmanı bulunan PDF sayfalarının görüntüsü gönderilmez. Fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir. Metinde etiketsiz geçen veya tespit edilemeyen adlar maskelenemeyebilir. Yapay zekâ destekli okuma kullanıldığında belge içeriği Google Gemini hizmetine (yurt dışı) gönderilir; ücretsiz kullanımda Google bu içeriği hizmetlerini geliştirmek için kullanabilir ve insan incelemeciler okuyabilir. 6698 sayılı Kişisel Verilerin Korunması Kanunu gereğince yapay zekâ destekli sistemi kullanmak istemeyenler, Yapay Zekâsız Mod ile bu işlemlerin tamamını manuel olarak girebilir.</div>
   <div><a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI" target="_blank" rel="noopener" style="color:#3d6f9f;text-decoration:none">github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI</a></div>
 </footer>
 </body>

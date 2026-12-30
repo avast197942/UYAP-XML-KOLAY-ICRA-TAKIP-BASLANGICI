@@ -1122,14 +1122,26 @@ def _gemini_json_oku(metin: str, gorseller: List[Tuple[str, bytes]], gemini_key:
     gemini_key = IM.gemini_anahtar_bul(gemini_key)
     if not gemini_key:
         return None, "Gemini API anahtarı tanımlı değil"
+    import uyap_v130 as _V130
     parts: List[Dict[str, Any]] = [{"text": prompt}]
-    if metin and len(metin.strip()) > 30:
-        parts.append({"text": "BELGE METNİ:\n" + metin[:24000]})
-    for mime, veri in gorseller[:25]:
+    harita = {}
+    maskeli = bool(metin and len(metin.strip()) > 30)
+    if maskeli:
+        mt, harita = _V130.maskele(metin)
+        parts[0] = {"text": prompt + "\n\n" + _V130.ISTEM}
+        parts.append({"text": "BELGE METNİ:\n" + mt[:24000]})
+    giden = _V130.gonderilecek_gorseller(gorseller[:25]) if maskeli else gorseller[:25]
+    for mime, veri in giden:
         parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(veri).decode("ascii")}})
     try:
         obj, model, neden = IM.gemini_json_istek(parts, gemini_key)
+        if maskeli and isinstance(obj, dict):
+            obj, eksik = _V130.coz(obj, harita)
+            if eksik:
+                eski = obj.get("okunamayan_alanlar")
+                obj["okunamayan_alanlar"] = (eski if isinstance(eski, list) else []) + [f"Okunamadı / Doğrula: {x}" for x in eksik]
     except Exception as e:
+
         obj, model, neden = None, "", f"beklenmeyen hata ({type(e).__name__})"
     if isinstance(obj, dict):
         return obj, f"gemini ({model})"
@@ -1172,6 +1184,8 @@ def _qwen_json_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]], prompt: str)
     endpoint = str(qwen_ayar.get("endpoint") or "https://openrouter.ai/api/v1/chat/completions").strip()
     model = str(qwen_ayar.get("model") or OPENROUTER_VARSAYILAN_MODEL).strip()
     son_hata = "Qwen yanıt vermedi"
+    import uyap_v130 as _V130
+    _q_metin, _q_harita = _V130.maskele(metin) if metin else ("", {})
     for m in openrouter_aday_modeller(model, endpoint):
         try:
             r = requests.post(
@@ -1182,7 +1196,7 @@ def _qwen_json_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]], prompt: str)
                     "temperature": 0.1,
                     "messages": [
                         {"role": "system", "content": "Yalnızca geçerli JSON döndür."},
-                        {"role": "user", "content": prompt + "\n\nBELGE METNİ:\n" + (metin or "")[:20000]},
+                        {"role": "user", "content": (prompt + chr(10) + chr(10) + _V130.ISTEM + chr(10) + chr(10) + "BELGE METNİ:" + chr(10) + _q_metin[:20000]) if metin else (prompt + chr(10) + chr(10) + "BELGE METNİ:" + chr(10))},
                     ],
                 },
                 timeout=45,
@@ -1194,6 +1208,10 @@ def _qwen_json_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]], prompt: str)
                 return None, son_hata
             txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             obj = _json_cikar(txt)
+            if obj and metin:
+                obj, _q_eksik = _V130.coz(obj, _q_harita)
+                if _q_eksik and isinstance(obj, dict):
+                    obj["okunamayan_alanlar"] = (obj.get("okunamayan_alanlar") if isinstance(obj.get("okunamayan_alanlar"), list) else []) + ["Okunamadı / Doğrula: " + x for x in _q_eksik]
             if obj:
                 kullanilan = m
                 try:

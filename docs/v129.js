@@ -292,6 +292,7 @@
   }
 
   var origFetch = window.fetch.bind(window);
+  window.__v130OrigFetch = origFetch;
   window.fetch = async function (input, init) {
     var url = typeof input === "string" ? input : (input && input.url ? input.url : "");
     var isGemini = /generativelanguage\.googleapis\.com/i.test(url);
@@ -301,43 +302,50 @@
           error: { message: "Yapay Zekâsız Mod açık: Google Gemini'ye hiçbir veri gönderilmedi." }
         }), { status: 403, headers: { "Content-Type": "application/json" } });
       }
-      // Otomatik maskeleme (metin parçalarını maskele, dönüşte geri yerleştir)
-      var harita = {};
-      var gorselVar = false;
+      // Yerel maskeleme; bu aşama başarısız olursa belge dışarı gönderilmez.
+      var koruma = null;
       try {
         if (init && typeof init.body === "string") {
           var bodyObj = JSON.parse(init.body);
           if (bodyObj && Array.isArray(bodyObj.contents)) {
-            bodyObj.contents.forEach(function (c) {
-              (c.parts || []).forEach(function (p) {
-                if (typeof p.text === "string" && p.text.length > 40) {
-                  var m = maskele(p.text);
-                  p.text = m.maskeli;
-                  Object.assign(harita, m.harita);
-                }
-                if (p.inline_data || p.inlineData) gorselVar = true;
-              });
-            });
+            koruma = await window.UYAP_V130.protectRequest(bodyObj, maskele, MASAUSTU);
             init = Object.assign({}, init, { body: JSON.stringify(bodyObj) });
           }
         }
-      } catch (e) {}
-      if (gorselVar) {
+      } catch (e) {
+        return new Response(JSON.stringify({error:{message:"Belge yerelde maskelenemedi; yapay zekâya gönderilmedi. " + (e && e.message ? e.message : "")}}),
+          {status:422,headers:{"Content-Type":"application/json"}});
+      }
+      if (koruma && koruma.gorsel) {
         var u = document.getElementById("v129GorselMaskeUyari");
         if (u) u.style.display = "block";
       }
       var resp = await origFetch(input, init);
-      if (Object.keys(harita).length > 0 && resp.ok) {
-        try {
-          var txt = await resp.text();
-          var coz = maskeCoz(txt, harita);
-          return new Response(coz.veri, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
-        } catch (e) {}
+      if (koruma && resp.ok && (koruma.aktif || Object.keys(koruma.harita).length > 0)) {
+        var txt = await resp.clone().text();
+        var restored;
+        if (koruma.legacy) {
+          try { restored = maskeCoz(txt, koruma.harita).veri; }
+          catch (e) { return resp; }
+        } else restored = window.UYAP_V130.restoreResponse(txt, koruma.harita);
+        var headers = new Headers(resp.headers);
+        headers.delete("content-length"); headers.delete("content-encoding");
+        return new Response(restored, {status:resp.status,statusText:resp.statusText,headers:headers});
       }
       return resp;
     }
-    return origFetch(input, init);
+    var localResp = await origFetch(input, init);
+    try {
+      var path = new URL(url, location.href);
+      if (MASAUSTU && path.origin === location.origin && init && String(init.method || "").toUpperCase() === "POST" &&
+          /ocr|oku|gemini|belge|ilam|bono|takipler|qwen/i.test(path.pathname) &&
+          /json/i.test(localResp.headers.get("content-type") || "")) {
+        localResp.clone().json().then(function(d) { window.UYAP_V130.scan(d); }).catch(function() {});
+      }
+    } catch (e) {}
+    return localResp;
   };
+
 
   /* ==========================================================================
      5. YEREL TAKİP ARŞİVİ (Masaüstü JSON + Mobil localStorage)
@@ -503,7 +511,7 @@
     if (document.getElementById("v129MaskeNotu")) return;
     var span = document.createElement("span");
     span.id = "v129MaskeNotu";
-    span.title = "Maskeleme aktif: TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce gizlenir.";
+    span.title = "🛡️ Maskeleme aktif: UDF ve metinli PDF'lerde isimler, TC, VKN, MERSİS, IBAN, telefon ve adres; fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir.";
     span.style.cssText = "display:inline-block;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:8px;line-height:1.3;max-width:100%";
     var rozet = document.getElementById("geminiRozet");
     if (rozet && rozet.parentNode) {
@@ -536,11 +544,15 @@
     if (not) {
       if (acik) {
         not.textContent = "🔒 Yapay Zekâsız Mod: hiçbir belge dışarı gönderilmez";
+        not.removeAttribute("aria-label");
+        not.title = not.textContent;
         not.style.background = "#fef2f2";
         not.style.color = "#991b1b";
         not.style.border = "1px solid #dc2626";
       } else {
-        not.textContent = "🛡️ Maskeleme aktif: TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce gizlenir.";
+        not.textContent = "🛡️ Maskeleme aktif (UDF / metinli PDF): isimler, kimlik, iletişim ve adres";
+        not.title = "🛡️ Maskeleme aktif: UDF ve metinli PDF'lerde isimler, TC, VKN, MERSİS, IBAN, telefon ve adres; fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir.";
+        not.setAttribute("aria-label", "🛡️ Maskeleme aktif: UDF ve metinli PDF'lerde isimler, TC, VKN, MERSİS, IBAN, telefon ve adres; fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir.");
         not.style.background = "#ecfdf5";
         not.style.color = "#065f46";
         not.style.border = "1px solid #10b981";
@@ -556,7 +568,7 @@
     bar.innerHTML =
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
       + '<button type="button" id="v129YzToggleBtn" style="border:none;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:12.5px">🛡️ Yapay Zekâ: AÇIK (Maskeli)</button>'
-      + '<span style="color:#334155">UDF doğrudan okunur · TC/VKN/MERSİS/IBAN/Tel/Adres yapay zekâya gitmeden maskelenir (isimler maskelenmez).</span>'
+      + '<span style="color:#334155">UDF ve metinli PDF: isimler, TC/VKN/MERSİS/IBAN, telefon ve adres yapay zekâya gitmeden maskelenir.</span>'
       + '</div>'
       + '<div id="v129YzBanner" style="display:none;width:100%;padding:7px 10px;background:#fef2f2;border:1.5px solid #dc2626;border-radius:8px;color:#991b1b;font-weight:700">'
       + '🔒 Yapay Zekâsız Mod AÇIK: Hiçbir belge Google Gemini\'ye gönderilmez; yalnızca yerel okuma (UDF/metinli PDF) ve manuel giriş kullanılır.</div>'
@@ -619,6 +631,33 @@
     document.getElementById("v129BtnDavaci").addEventListener("click", function () { ilamTarafUygula("davaci"); });
     document.getElementById("v129BtnDavali").addEventListener("click", function () { ilamTarafUygula("davali"); });
     document.getElementById("v129OeOkuBtn").addEventListener("click", odemeEmriYukleVeOku);
+  }
+
+  function mobilIlamTarafBelirle(d) {
+    if (MASAUSTU || !d) return;
+    var v = {};
+    try { v = JSON.parse(localStorage.getItem("uyap_pwa_vekil_v1") || "null") || {}; } catch(e) {}
+    var ad = v.adsoyad || ((v.ad || "") + " " + (v.soyad || ""));
+    function esles(liste) {
+      if (!liste) return [];
+      if (!Array.isArray(liste)) liste = [liste];
+      return liste.filter(function(x) {
+        var n = typeof x === "string" ? x : (x && (x.ad_soyad || x.ad || x.isim)) || "";
+        return ad && avukatEslesir(ad,n);
+      });
+    }
+    var dav = esles(d.davaci_vekilleri || d.davaci_vekili).length > 0;
+    var dal = esles(d.davali_vekilleri || d.davali_vekili).length > 0;
+    if (dav !== dal) {
+      d.muvekkil_taraf = dav ? "davaci" : "davali";
+      d.tespit_durumu = "otomatik";
+    } else if (dav && dal) {
+      d.muvekkil_taraf = "";
+      d.tespit_durumu = "iki_tarafta";
+      d.taraf_uyari = "Kayıtlı avukat her iki tarafta da görülüyor; tarafı seçin.";
+    } else if (typeof d.muvekkil_taraf === "string" && ["davaci","davali"].indexOf(d.muvekkil_taraf) >= 0) {
+      d.tespit_durumu = d.tespit_durumu || "otomatik";
+    }
   }
 
   function ilamTarafGoster(sonuc) {
@@ -994,6 +1033,7 @@
     arsivSil: arsivSil,
     arsivTemizle: arsivTemizle,
     ilamTarafGoster: ilamTarafGoster,
+    mobilIlamTarafBelirle: mobilIlamTarafBelirle,
     dilekceHtmlUret: dilekceHtmlUret,
     ihtiyatiHacizSecimi: function () { return ihtiyatiHacizSecimi; }
   };

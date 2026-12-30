@@ -45,6 +45,13 @@
   }
   // Döner: {ok, parsed, model, status, hata}
   async function qwenCagirYedekli(qa, messages) {
+    let maske = {messages: messages, harita: null};
+    try {
+      if (window.UYAP_V130) maske = await window.UYAP_V130.qwenMask(messages);
+    } catch (e) {
+      return {ok:false, status:422, hata:"Çapraz teyit verisi maskelenemedi; gönderilmedi."};
+    }
+    messages = maske.messages;
     const g = qwenModelGocur(Object.assign({}, qa));
     const ilk = String(g.ayar.model || QWEN_VARSAYILAN_MODEL).trim();
     const adaylar = [ilk];
@@ -61,7 +68,12 @@
         if (qr.ok) {
           const qd = await qr.json();
           try {
-            const parsed = qwenJsonAyikla(((((qd.choices || [])[0] || {}).message || {}).content || ""));
+            let parsed = qwenJsonAyikla(((((qd.choices || [])[0] || {}).message || {}).content || ""));
+            if (maske.harita) {
+              const restored = window.UYAP_V130.restore(parsed, maske.harita);
+              parsed = restored.veri;
+              if (restored.cozulmeyen.length) window.UYAP_V130.warn(restored.cozulmeyen);
+            }
             return { ok: true, parsed: parsed, model: (qd && qd.model) || adaylar[i], status: 200 };
           } catch (je) { sonHata = "JSON çözülemedi"; if (!qwenOpenRouterMi(qa)) break; continue; }
         }
@@ -608,6 +620,7 @@
     return (v || []).map(function (x) { return typeof x === "string" ? { ad_soyad: x.replace(/^Av\.?\s*/i, ""), baro_sicil: "", adres: "", uets: "" } : Object.assign({ ad_soyad: "", baro_sicil: "", adres: "", uets: "" }, x, { ad_soyad: String(x.ad_soyad || x.ad || "").replace(/^Av\.?\s*/i, "") }); }).map(function (x) { if (global.UYAP_UETS) { const up = global.UYAP_UETS.ayir(x.adres, x.uets || x.uets_adresi); x.adres = up.adres; x.uets = up.uets; } return x; }).filter(function (x) { return String(x.ad_soyad || "").trim(); });
   }
   function ilamSonucIsle(parsed) {
+    try { if (window.UYAP_V129 && window.UYAP_V129.mobilIlamTarafBelirle) window.UYAP_V129.mobilIlamTarafBelirle(parsed); } catch (_e) {}
     try { if (window.UYAP_V129) window.UYAP_V129.ilamTarafGoster(parsed); } catch (_e) {}
 
     parsed.davaci = tarafNormJs(parsed, "davaci", "davacilar");

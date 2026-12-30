@@ -1,3 +1,25 @@
+## v1.30.0 (Masaüstü) / Mobil PWA v30 — 2026-12-30
+
+### Yeni Özellikler
+- **Yerel isim maskeleme:** UDF ve metin katmanlı PDF'lerde kişi, şirket ve avukat adları yapay zekâya gönderilmeden önce cihazda rol belirteçleriyle değiştirilir. Büyük/küçük harf, Türkçe karakter farkları, yalnızca soyadı ve şirket kısa adları da kapsanır.
+- **Kayıtlı avukatlar:** Ayarlar'daki avukatlar önce yerelde eşleştirilir ve kaydedilmiş avukat belirteçleriyle değiştirilir; müvekkilin davacı veya davalı olduğu, yapay zekâ adları görmeden belirlenir.
+- **Geri yükleme:** Yanıttaki tüm belirteçler cihazda geri yüklenir. Geri yüklenemeyen belirteçler pembe **Okunamadı / Doğrula** uyarısıyla gösterilir.
+- **Görüntü gönderimi:** Metin katmanlı PDF sayfalarının görüntüsü yerine yalnızca maskeli metni gönderilir. Mobil uygulama PDF ve UDF metnini cihazda okur. Fotoğraf ve metinsiz taramalar önceki gibi, maskelenmeden görüntü olarak gönderilir.
+- **Gizlilik bilgilendirmeleri:** Üst çubuk, KVKK bilgilendirmesi ve MUTLAKA BENİ OKU metinleri yeni maskeleme kapsamına göre güncellendi.
+
+### Düzeltilen Hatalar
+- UDF ilam okumasında etiket verilmeden yazılmış, mahalle ve sokak/cadde içeren adreslerin bir kısmının açık kalması düzeltildi.
+- Masaüstünde kayıtlı avukatların ad/soyad alanları okunuyor ve ilam okunurken taraf tespitine aktarılıyor.
+- Mobil uygulamada ilam için UDF okuma ve kayıtlı avukata göre otomatik taraf tespiti tamamlandı.
+- Masaüstü bono ve diğer takip okuyucularında, çoklu bono kontrolünde, XML denetiminde ve isteğe bağlı çapraz teyitte gönderilen metinlerin maskelenmesi tamamlandı.
+- Çoklu bono, faiz, döviz, Excel ve diğer mevcut takip işlevleri korunarak doğrulandı.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.30.0 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.30.0/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirip çalıştırabilirsiniz.
+- **Telefon (Mobil PWA v30):** [Mobil PWA v30](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.29.0 (Masaüstü) / Mobil PWA v29 — 2026-12-30
 
 ### Yeni Özellikler
