@@ -55,6 +55,56 @@ def kurlar():
     return None
 
 
+
+def gecmis_kurlari(eski_doviz, guncel):
+    """Mobil ilamlar için takip tarihine göre TCMB efektif satış kurlarını saklar."""
+    from concurrent.futures import ThreadPoolExecutor
+    gecmis = dict((eski_doviz or {}).get("gecmis") or {})
+    bugun = datetime.now(TZ).replace(tzinfo=None)
+
+    def getir(i):
+        g = bugun - timedelta(days=i)
+        key = g.strftime("%Y-%m-%d")
+        if key in gecmis and all(gecmis[key].get(p) for p in ("EUR", "USD", "GBP", "CHF")):
+            return key, gecmis[key]
+        # Hafta sonlarında normalde TCMB bülteni yayımlanmaz.
+        if g.weekday() >= 5:
+            return key, None
+        try:
+            r = requests.get("https://www.tcmb.gov.tr/kurlar/" + g.strftime("%Y%m/%d%m%Y") + ".xml",
+                             timeout=5, headers={"User-Agent": "Mozilla/5.0"})
+            if r.status_code != 200:
+                return key, None
+            root = ET.fromstring(r.content)
+            sonuc = {}
+            for c in root.findall("Currency"):
+                p = c.get("Kod")
+                if p in ("EUR", "USD", "GBP", "CHF"):
+                    for alan in ("BanknoteSelling", "ForexSelling"):
+                        v = c.findtext(alan)
+                        if v and v.strip():
+                            sonuc[p] = float(v.strip().replace(",", "."))
+                            break
+            return key, sonuc or None
+        except Exception:
+            return key, None
+
+    eksik_sure = 90 if not gecmis else 15
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for key, sonuc in ex.map(getir, range(eksik_sure)):
+            if sonuc:
+                gecmis[key] = sonuc
+    try:
+        b = datetime.strptime(str(guncel.get("bulten_tarihi") or ""), "%d.%m.%Y")
+        kur = {p: guncel[p] for p in ("EUR", "USD", "GBP", "CHF") if guncel.get(p)}
+        if kur:
+            gecmis[b.strftime("%Y-%m-%d")] = kur
+    except ValueError:
+        pass
+    sinir = (bugun - timedelta(days=365)).strftime("%Y-%m-%d")
+    return {k: v for k, v in sorted(gecmis.items()) if k >= sinir}
+
+
 def main():
     eski = onceki()
     veri = {"aciklama": "TCMB güncel verileri - mobil UYAP XML uygulaması için otomatik oluşturulur."}
@@ -120,6 +170,8 @@ def main():
     else:
         veri["doviz"] = dict(eski.get("doviz") or {}, canli=False)
         durum["doviz"] = "yedek"
+
+    veri["doviz"]["gecmis"] = gecmis_kurlari(eski.get("doviz") or {}, veri["doviz"])
 
     # 4) TCMB En Yüksek Mevduat Faizi (TP.TRY.MT04.S - 1 yıla kadar TL, EVDS3 anahtarsız)
     try:

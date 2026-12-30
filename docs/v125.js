@@ -845,6 +845,9 @@
   }
   function taslakUygula(t) {
     if (!t || t.bicim !== "uyap-taslak") throw new Error("Geçersiz taslak dosyası");
+    clearTimeout(otoZaman); otoZaman=null;
+    otoGeriYukleme++;
+    otoEtkilesim=true;
     if (t.mod) sekmeyeGec(t.mod);
     setTimeout(function () {
       var harita = {};
@@ -868,6 +871,17 @@
       panelleriYerlestir(); ekBorcluPanelleriCiz(); bankaPanelleriCiz();
       try { if (t.v135_secim && root.UYAP_V135 && root.UYAP_V135.secimGeriYukle) root.UYAP_V135.secimGeriYukle(t.v135_secim); } catch (e) {}
       bilgiSeridi("Taslak yüklendi. Lütfen alanları kontrol edin.");
+      otoGeriYukleme=Math.max(0,otoGeriYukleme-1);
+      otoElemanlariKaydet();
+      // Geri yüklenen taslak, kullanıcı değiştirmedikçe yeni bir taslak olarak yazılmaz.
+      try {
+        var sakli=JSON.parse(localStorage.getItem(LS)||"null");
+        if(sakli && sakli.zaman===t.zaman && t.oto_anlamli) {
+          var mevcut=taslakAl(); mevcut.oto_anlamli=true;
+          otoSonIcerik=otoIcerik(mevcut);
+        }
+      } catch(e) {}
+      otoGeriYuklenen=true;
     }, 600);
   }
   function taslakKaydet() {
@@ -878,9 +892,181 @@
     try { localStorage.removeItem(LS + "_bekliyor"); } catch (e) {}
   }
   var otoZaman = null;
+  var OTO_YOKSAY = LS + "_yoksayilan";
+  var otoHazir = false, otoEtkilesim = false, otoBelge = false, otoGeriYukleme = 0, otoBuOturum = false;
+  var otoBaz = new WeakMap(), otoDuzenlenen = new WeakMap(), otoAnahtar = Object.create(null);
+  var otoEkBaz = "", otoVekilBaz = "", otoSonIcerik = "";
+  var otoBekleyen = null;
+
+  function otoDeger(el) {
+    return el.type === "checkbox" || el.type === "radio" ? (el.checked ? "1" : "0") : String(el.value == null ? "" : el.value);
+  }
+  function otoEk(t) {
+    var ek = (t.ek_borclular || []).filter(function (b) { return b && ["ad","kimlik","adres","uets","kefalet_limiti","kefalet_tarihi"].some(function (k) { return String(b[k] || "").trim(); }); });
+    var bankalar = Object.keys(t.banka || {}).filter(function (k) { return t.banka[k] && t.banka[k].aktif; }).map(function (k) { return [k,t.banka[k]]; });
+    var karsi = Object.keys(t.karsi_vekiller || {}).filter(function (k) {
+      var d=t.karsi_vekiller[k];
+      return d && d.var && (d.liste || []).some(function (v) { return v && ["ad_soyad","uets","adres","tc"].some(function (a) { return String(v[a] || "").trim(); }); });
+    }).map(function (k) { return [k,t.karsi_vekiller[k]]; });
+    return JSON.stringify([ek,bankalar,karsi]);
+  }
+  function otoVekil(t) {
+    var v=t.v135_secim;
+    return v ? JSON.stringify([(v.ids||[]).slice().sort(),!!v.vekilsiz]) : "";
+  }
+  function otoIcerik(t) {
+    var x=Object.assign({},t); delete x.zaman;
+    return JSON.stringify(x);
+  }
+  function otoKimlik(el) {
+    return ((el.id||"")+" "+(el.getAttribute("data-alan")||"")+" "+(el.name||"")+" "+(typeof el.className==="string"?el.className:"")).toLowerCase();
+  }
+  function otoOtomatikAlan(el) {
+    var k=otoKimlik(el);
+    return /(^|[\s:_-])(faiz|faizorani|ev-faiz|kur|kurdegeri|tcmb|takip|takiptarihi|cekbankalimit)([\s:_-]|$)/.test(k) || /takip_tarihi|takip tarihi/.test(k);
+  }
+  function otoBelgeAlani(el) {
+    var k=otoKimlik(el), kap=el.closest(".alan");
+    if (kap && /okundu|kesin|supheli/.test(kap.dataset.durum||"")) return true;
+    return /(^|[\s_-])(alacakli|borclu[0-9]*|al|br|ev|ilam|m_ilam|mk|ma)[_-](ad|adi|adres|kimlik|vd|mersis|iban|uets|il|ilce|tutar|vade|tanzim|mahkeme|esas|karar|aylik)([\s_-]|$)/.test(k)
+      || /senet\.(tutar|tanzim|vade|tanzim_yeri|cek_no|banka_adi|banka_subesi)/.test(k);
+  }
+  function otoAyarAlani(el) {
+    return !!el.closest("#ayarlarModal, #ayarlar, #v135VekilYonetimi, #v135UetsKartlari, #v125TaslakCubuk, #v125TaslakSor")
+      || /^(dv_|ayar|v135)/i.test(el.id||"");
+  }
+  function otoYeniEleman(el,k) {
+    var v=otoDeger(el), baz=v;
+    var kararli=/^(id:|alan:|name:)/.test(k) || /^cls:(br-|ev-)/.test(k);
+    if (otoGeriYukleme===0 && kararli && Object.prototype.hasOwnProperty.call(otoAnahtar,k) && otoBelgeAlani(el)) {
+      baz=otoAnahtar[k];
+    } else if (otoBelge && otoBelgeAlani(el) && !["checkbox","radio","select-one","hidden"].includes(el.type)) {
+      baz="";
+    } else if (MASAUSTU && otoEtkilesim && !["checkbox","radio","select-one","hidden"].includes(el.type)) {
+      var kap=el.closest(".alan");
+      if (kap && /okundu|kesin|supheli/.test(kap.dataset.durum||"") && v.trim()) baz="";
+    }
+    otoBaz.set(el,baz);
+    if (!Object.prototype.hasOwnProperty.call(otoAnahtar,k)) otoAnahtar[k]=baz;
+  }
+  function otoBazAl() {
+    otoBaz=new WeakMap(); otoDuzenlenen=new WeakMap(); otoAnahtar=Object.create(null);
+    $$("input, select, textarea").forEach(function(el,i){
+      var v=otoDeger(el),k=kontrolAnahtari(el,i);
+      otoBaz.set(el,v);
+      if(!Object.prototype.hasOwnProperty.call(otoAnahtar,k))otoAnahtar[k]=v;
+    });
+    var t=taslakAl();
+    otoEkBaz=otoEk(t); otoVekilBaz=otoVekil(t);
+    otoHazir=true;
+  }
+  function otoElemanlariKaydet() {
+    if(!otoHazir)return;
+    $$("input, select, textarea").forEach(function(el,i){
+      if(!otoBaz.has(el))otoYeniEleman(el,kontrolAnahtari(el,i));
+    });
+  }
+  function otoAnlamli(t) {
+    if(!otoHazir)return false;
+    if(otoEk(t)!==otoEkBaz)return true;
+    var vekil=otoVekil(t);
+    if(t.v135_secim && t.v135_secim.degisti && vekil!==otoVekilBaz)return true;
+    var harita={};
+    $$("input, select, textarea").forEach(function(el,i){harita[kontrolAnahtari(el,i)]=el;});
+    return t.alanlar.some(function(a){
+      var el=harita[a.k]; if(!el || otoAyarAlani(el))return false;
+      if(["hidden","button","submit","reset","file","password","image"].includes(el.type))return false;
+      var v=otoDeger(el),baz=otoBaz.has(el)?otoBaz.get(el):v;
+      if(v===baz)return false;
+      var elle=otoDuzenlenen.has(el);
+      if(el.type==="checkbox"||el.type==="radio"||el.tagName==="SELECT")return elle || (otoBelge && !!el.value && otoBelgeAlani(el));
+      if(!elle && otoOtomatikAlan(el))return false;
+      if(elle)return true;
+      return !!v.trim() && (otoEtkilesim || otoBelge || otoSentetikDegisim);
+    });
+  }
+  var otoSentetikDegisim=false;
+  var otoGeriYuklenen=false;
+
+  function otoKaydetHemen() {
+    clearTimeout(otoZaman); otoZaman=null;
+    if(!otoHazir || otoGeriYukleme>0)return;
+    try {
+      otoElemanlariKaydet();
+      var t=taslakAl();
+      if(!otoAnlamli(t)) {
+        // Yalnızca bu oturumda temizlenen otomatik taslağı kaldır.
+        if(otoBuOturum) {
+          localStorage.removeItem(LS);
+          otoBuOturum=false; otoSonIcerik="";
+        }
+        return;
+      }
+      t.oto_anlamli=true;
+      var icerik=otoIcerik(t);
+      if(icerik===otoSonIcerik && localStorage.getItem(LS))return;
+      var yoksay=localStorage.getItem(OTO_YOKSAY)||"";
+      if(yoksay && Date.parse(t.zaman)<=Date.parse(yoksay)) t.zaman=new Date(Date.parse(yoksay)+1).toISOString();
+      localStorage.setItem(LS,JSON.stringify(t));
+      otoBuOturum=true; otoSonIcerik=icerik;
+      // Kullanıcı bekleyen taslağı açmadan yeni veri girdiyse eski uyarı yeni veriyi silmesin.
+      if(otoBekleyen && otoBekleyen!==t.zaman) {
+        var uyari=document.getElementById("v125TaslakSor"); if(uyari)uyari.remove();
+        otoBekleyen=null;
+      }
+    } catch(e) {}
+  }
   function otoKaydet() {
+    if(!otoHazir || otoGeriYukleme>0)return;
     clearTimeout(otoZaman);
-    otoZaman = setTimeout(function () { try { localStorage.setItem(LS, JSON.stringify(taslakAl())); } catch (e) {} }, 800);
+    otoZaman=setTimeout(otoKaydetHemen,800);
+  }
+
+  function otoBaslangicEtkilesimi(e) {
+    if(!e.isTrusted)return;
+    var el=e.target;
+    if(el && el.closest && el.closest("#v125TaslakSor"))return;
+    if(!otoHazir)return;
+    if(!otoEtkilesim) {
+      // Açılışta kendiliğinden dolan varsayılanlar başlangıç kabul edilir.
+      if(e.type!=="input" && e.type!=="change")otoBazAl();
+      otoEtkilesim=true;
+    }
+    if(e.type==="drop") {otoBelge=true; otoKaydet();}
+  }
+  ["pointerdown","keydown","drop","focusin","input","change"].forEach(function(tur){
+    document.addEventListener(tur,otoBaslangicEtkilesimi,true);
+  });
+  function otoGirdi(e) {
+    if(!otoHazir)return;
+    var el=e.target;
+    if(el && el.closest && el.closest("#v125TaslakSor, #v125TaslakCubuk"))return;
+    if(el && el.type==="file")otoBelge=true;
+    if(e.isTrusted && el && el.matches && el.matches("input,select,textarea")) {
+      if(!otoBaz.has(el))otoBaz.set(el,el.type==="checkbox"||el.type==="radio"?(el.defaultChecked?"1":"0"):String(el.defaultValue||""));
+      otoDuzenlenen.set(el,true);
+    }
+    if(!e.isTrusted && !otoEtkilesim && !otoBelge && otoGeriYukleme===0) {
+      // Açılıştaki otomatik kur, tarih ve profil güncellemeleri taslak oluşturmaz.
+      // Programatik olarak girilen gerçek form verileri ile geriye dönük uyumluluk korunur.
+      if(el && el.matches && el.matches("input,select,textarea") && !otoFormVerisi(el)) {
+        otoBaz.set(el,otoDeger(el));
+      } else if(el && el.matches && el.matches("input,select,textarea") && otoFormVerisi(el)) {
+        otoSentetikDegisim=true;
+      } else if(el===document || el===document.body || el===document.documentElement) {
+        var t=taslakAl(), secim=t.v135_secim;
+        if(secim && secim.degisti && otoVekil(t)!==otoVekilBaz) {
+          // Önceki entegrasyonlar vekil değişimini genel change olayıyla bildirir.
+        } else {
+          otoBazAl();
+          return;
+        }
+      }
+    }
+    otoKaydet();
+  }
+  function otoFormVerisi(el) {
+    return !otoAyarAlani(el) && (otoBelgeAlani(el) || (el.hasAttribute && el.hasAttribute("data-v135-sec")));
   }
   function taslakCubugu() {
     if (document.getElementById("v125TaslakCubuk")) return;
@@ -903,15 +1089,35 @@
     if (!s) return;
     var t; try { t = JSON.parse(s); } catch (e) { return; }
     if (!t || !t.zaman) return;
+    try {
+      var yoksayilan=localStorage.getItem(OTO_YOKSAY);
+      if(yoksayilan && Date.parse(t.zaman)<=Date.parse(yoksayilan)) {
+        localStorage.removeItem(LS);
+        return;
+      }
+    } catch(e) {}
     var dolu = (t.alanlar || []).some(function (a) { return a.v && String(a.v).trim() && !/^\d{2}\/\d{2}\/\d{4}$/.test(a.v) && a.t !== "checkbox" && a.t !== "radio" && a.t !== "select-one"; });
-    if (!dolu && !(t.ek_borclular || []).length && !(t.v135_secim && t.v135_secim.degisti)) return;
+    if (!t.oto_anlamli && !dolu && !(t.ek_borclular || []).length && !(t.v135_secim && t.v135_secim.degisti)) return;
     var b = document.createElement("div"); b.id = "v125TaslakSor";
     b.style.cssText = "position:fixed;bottom:12px;right:12px;background:#fff;border:1px solid #93b4dc;border-radius:10px;padding:10px 12px;z-index:99990;box-shadow:0 4px 16px rgba(0,0,0,.2);font-size:13px;max-width:320px";
     b.innerHTML = '<div>💾 Kaydedilmemiş bir taslak bulundu (' + esc(new Date(t.zaman).toLocaleString("tr-TR")) + '). Kaldığınız yerden devam etmek ister misiniz?</div>'
       + '<div style="display:flex;gap:6px;margin-top:6px"><button type="button" id="v125TaslakDevam" style="cursor:pointer">Devam Et</button><button type="button" id="v125TaslakYoksay" style="cursor:pointer">Yoksay</button></div>';
     document.body.appendChild(b);
-    $("#v125TaslakDevam").onclick = function () { b.remove(); taslakUygula(t); };
-    $("#v125TaslakYoksay").onclick = function () { b.remove(); try { localStorage.removeItem(LS); } catch (e) {} };
+    otoBekleyen=t.zaman;
+    $("#v125TaslakDevam").onclick = function () { b.remove(); otoBekleyen=null; taslakUygula(t); };
+    $("#v125TaslakYoksay").onclick = function () {
+      b.remove(); otoBekleyen=null;
+      clearTimeout(otoZaman); otoZaman=null;
+      try { localStorage.setItem(OTO_YOKSAY,t.zaman); } catch(e) {}
+      try {
+        var simdiki=JSON.parse(localStorage.getItem(LS)||"null");
+        if(!simdiki || simdiki.zaman===t.zaman)localStorage.removeItem(LS);
+      } catch(e) { try { localStorage.removeItem(LS); } catch(_) {} }
+      otoBuOturum=false; otoSonIcerik="";
+      // Daha sonra otomatik olaylar aynı formu yeniden taslak olarak kaydetmesin.
+      otoEtkilesim=false; otoBelge=false; otoSentetikDegisim=false; otoGeriYuklenen=false;
+      if(!otoGeriYukleme)otoBazAl();
+    };
   }
 
   // ---------------- mobil XML son işlem (ek borçlu + BSMV) ----------------
@@ -1034,10 +1240,30 @@
     taslakCubugu();
     panelleriYerlestir();
     kvYerles();
+    otoBazAl();
     taslakGeriYuklemeSor();
-    document.addEventListener("input", function () { otoKaydet(); setTimeout(uyarilariYenile, 50); }, true);
-    document.addEventListener("change", function () { otoKaydet(); setTimeout(function () { panelleriYerlestir(); uyarilariYenile(); }, 100); }, true);
-    setInterval(panelleriYerlestir, 1500);
+    document.addEventListener("input", function (e) { otoGirdi(e); setTimeout(uyarilariYenile, 50); }, true);
+    document.addEventListener("change", function (e) { otoGirdi(e); setTimeout(function () { panelleriYerlestir(); uyarilariYenile(); }, 100); }, true);
+    if(typeof MutationObserver!=="undefined") {
+      var otoGozlem=new MutationObserver(function(kayitlar){
+        if(kayitlar.some(function(k){return Array.prototype.some.call(k.addedNodes,function(n){return n.nodeType===1 && (n.matches("input,select,textarea")||!!n.querySelector("input,select,textarea"));});}))otoElemanlariKaydet();
+      });
+      otoGozlem.observe(document.body,{childList:true,subtree:true});
+    }
+    setInterval(function(){
+      panelleriYerlestir();
+      // Belgeden okunan veriler bazen input/change olayı göndermeden forma yazılır.
+      if(otoHazir && !otoGeriYukleme && (otoBelge || otoEtkilesim) && !otoBekleyen) {
+        try {
+          otoElemanlariKaydet();
+          var t=taslakAl();
+          if(otoAnlamli(t)) {
+            t.oto_anlamli=true;
+            if(otoIcerik(t)!==otoSonIcerik && !otoZaman)otoKaydet();
+          }
+        } catch(e) {}
+      }
+    },1500);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(baslat, 500); }); else setTimeout(baslat, 500);
 

@@ -42,7 +42,7 @@ import uyap_v135 as V135  # noqa: E402  v1.35.0 çoklu vekil ve ofis modu
 V135.requests_sar(requests)
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.35.2"
+APP_VERSION = "1.35.3"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2620,13 +2620,20 @@ def _v122_son_isle(res, form, tur):
         except Exception as e:
             log.warning("TBK m.100 mahsup uygulanamadı: %s", e)
     para = str(form.get("v122_doviz") or "").upper()
-    if para in V122.DOVIZLER and tur not in ("bono", "cek", "adi"):
+    otomatikDoviz132 = tur == "ilam" and "<ilam" in xml and bool(
+        __import__("re").search(r'tutarTur="PRBRM(?:EUR|USD|GBP|CHF)"', xml))
+    if otomatikDoviz132:
+        def ilam_kuru(p):
+            if p == para and V122.sayi(form.get("v122_kur")) > 0:
+                return V122.sayi(form.get("v122_kur"))
+            return float(V122.tcmb_kur(p, takip).get("kur") or 0)
+        xml = V122.ilam_doviz_notlari_ekle(xml, ilam_kuru)
+    if not otomatikDoviz132 and para in V122.DOVIZLER and tur not in ("bono", "cek", "adi"):
         kur = V122.sayi(form.get("v122_kur"))
         if kur <= 0:
             k = V122.tcmb_kur(para, takip)
             kur = float(k.get("kur") or 0)
-        otomatikDoviz132 = tur == "ilam" and any(isinstance(k, dict) and k.get("para_birimi") in ("EUR","USD","GBP","CHF") for k in (form.get("kalemler") or []))
-        if kur > 0 and not otomatikDoviz132:
+        if kur > 0:
             xml = V122.doviz_notu_ekle(xml, para, kur)
             res["v122_doviz"] = {"para": para, "kur": kur}
     xml = V122.dtd_normalize(xml)
@@ -3059,8 +3066,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.35.2</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.35.2</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.35.3</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.35.3</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>

@@ -1,3 +1,19 @@
+## v1.35.3 (Masaüstü) / Mobil PWA v38 — 2026-12-31
+
+### Güncelleme Notu
+- **Taslak uyarısının her açılışta tekrarlanması düzeltildi:** Masaüstü ve mobil PWA'da **Yoksay** düğmesine basıldığında ilgili otomatik taslak silinir ve yoksayıldığı kaydedilir. Aynı taslak, uygulama yeniden açıldığında bir daha sorulmaz; önceki sürümlerden kalan taslaklar için de geçerlidir.
+- **Yoksay sırasında bekleyen kayıt:** Henüz tamamlanmamış otomatik kayıt iptal edilir, böylece yoksayılan taslak hemen yeniden oluşturulmaz.
+- **Boş formların otomatik kaydedilmesi engellendi:** Açılışta ve otomatik güncellemelerde boş veya varsayılan form kaydedilmez. Yalnızca kullanıcının girdiği veya belgeden okunan anlamlı veriler otomatik kaydedilir.
+- **Yeni taslaklar:** Daha sonraki bir oturumda yeni bir kaydedilmemiş çalışma varsa uygulama yalnızca bu yeni taslak için sorar.
+- **Devam Et korundu:** Taslak, girilen bilgiler ve seçilen vekillerle birlikte geri yüklenir. Yalnızca vekil seçiminin değiştirildiği taslaklar da saklanır.
+- **Kayıtlı taslaklar ve arşiv:** **Taslak Kaydet / Taslak Yükle** ile elle kaydedilen taslaklar ve yerel arşiv bu düzeltmeden etkilenmez.
+- **Dövizli ilamlarda kur açıklaması düzeltildi:** Masaüstü ve mobilde, ilam kalemleri otomatik olarak yabancı para biriminde algılandığında takip talebine takip tarihindeki TCMB efektif satış kuru, **Takip tarihindeki karşılığı: 1 EUR = … TL Harca Esas Değer … TL** ve **fiili ödeme günündeki efektif satış kuru üzerinden tahsili** açıklaması eklenir. Bu açıklama daha önce eksikti.
+- **Birden fazla para birimi:** Her yabancı para birimi için ayrı açıklama eklenir; Harca Esas Değer yalnızca ilgili dövizdeki kalemlerden (işlemiş faizleri dahil) hesaplanır. Vekalet ücreti ve yargılama gideri gibi TL kalemler çevrilmeden ayrıca listelenir. Mevcut kur açıklaması tekrarlanmaz; ilamın faiz kuralları, yalnızca TL içeren ilamlar ve dövizli bonolar değişmez.
+- **Mobilde geçmiş tarihli kurlar:** Geçmiş tarihli takiplerde kullanılmak üzere TCMB efektif satış kurlarının geçmiş kayıtları mobil uygulamaya eklendi.
+- Mobil uygulama önbelleği PWA v38 olarak yenilendi.
+
+---
+
 ## v1.35.2 (Masaüstü) / Mobil PWA v37 — 2026-12-31
 
 ### Güncelleme Notu

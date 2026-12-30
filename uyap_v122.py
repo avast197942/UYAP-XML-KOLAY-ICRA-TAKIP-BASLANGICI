@@ -415,6 +415,60 @@ def doviz_notu_ekle(xml: str, para: str, kur: float, tutar_doviz: Optional[float
     return re.sub(r'(alacaklininTalepEttigiHak=")([^"]*)(")', _t, xml2, count=1)
 
 
+def ilam_doviz_notlari_ekle(xml: str, kur_al) -> str:
+    """İlam kalemlerini ve faizlerini değiştirmeden her döviz için açıklama ekler."""
+    from xml.sax.saxutils import escape
+
+    def dosya_isle(m):
+        blok = m.group(0)
+        if not re.search(r"<ilam(?:\s|>)", blok) or not re.search(r'tutarTur="PRBRM(?:EUR|USD|GBP|CHF)"', blok):
+            return blok
+        kok = ET.fromstring(blok.encode("utf-8"))
+        mevcut = kok.get("alacaklininTalepEttigiHak")
+        if mevcut is None:
+            return blok
+        toplamlar, tl_kalemler = {}, []
+        for k in kok.iter("alacakKalemi"):
+            kod = k.get("tutarTur") or "PRBRMTL"
+            tutar = float(k.get("alacakKalemTutar") or 0)
+            para = kod[5:] if kod.startswith("PRBRM") else ""
+            if para in DOVIZLER:
+                toplamlar[para] = toplamlar.get(para, 0.0) + tutar
+            elif kod == "PRBRMTL":
+                ad = k.get("alacakKalemAdi") or k.get("alacakKalemKodAciklama") or "Alacak"
+                ad = " ".join(ad.split())
+                tl_kalemler.append("%s: %s TL" % (ad, tl(tutar)))
+        if not toplamlar:
+            return blok
+
+        def var_mi(para):
+            return bool(re.search(r"(?:^|[^\d])1\s+" + para + r"\s*=", mevcut)) and (
+                "Harca Esas Değer" in mevcut or "efektif satış" in mevcut.lower())
+
+        eksik = [p for p in toplamlar if not var_mi(p)]
+        if not eksik:
+            return blok
+        notlar = []
+        for p in eksik:
+            kur = float(kur_al(p) or 0)
+            if not kur > 0:
+                continue
+            tutar = yuvarla(toplamlar[p])
+            notlar.append(
+                " (%s %s - Takip tarihindeki TCMB efektif satış kuru; Takip tarihindeki karşılığı: '1 %s = %s TL' Harca Esas Değer %s TL; %s %s alacağının fiili ödeme günündeki efektif satış kuru üzerinden tahsili talep olunur.)"
+                % (tl(tutar), p, p, ("%.4f" % kur).replace(".", ","), tl(yuvarla(tutar * kur)), tl(tutar), p))
+        if not notlar:
+            return blok
+        if tl_kalemler and "(TL olarak tahsil edilecek kalemler:" not in mevcut:
+            notlar.append(" (TL olarak tahsil edilecek kalemler: " + "; ".join(tl_kalemler) + ".)")
+        ek = escape("".join(notlar), {'"': "&quot;"})
+        acilis = re.match(r"""<dosya\b(?:[^>"']|"[^"]*"|'[^']*')*>""", blok).group(0)
+        yeni = re.sub(r'(\balacaklininTalepEttigiHak=")([^"]*)(")', lambda a: a.group(1) + a.group(2) + ek + a.group(3), acilis, count=1)
+        return yeni + blok[len(acilis):]
+
+    return re.sub(r"""<dosya\b(?:[^>"']|"[^"]*"|'[^']*')*>.*?</dosya>""", dosya_isle, xml, flags=re.S)
+
+
 # ---------------------------------------------------------------- Toplu takip
 TOPLU_BASLIKLAR = ["Takip Türü (Genel Haciz/Kira/Bono)", "Borçlu Adı/Unvanı", "Borçlu TC/VKN", "Borçlu Vergi Dairesi", "Borçlu MERSİS",
                    "Borçlu Adresi", "Borçlu İl", "Borçlu İlçe", "Borçlu UETS", "Asıl Alacak", "Para Birimi", "Faiz Başlangıç Tarihi",

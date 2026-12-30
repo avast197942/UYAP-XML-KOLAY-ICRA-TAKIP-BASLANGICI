@@ -259,7 +259,46 @@
     return xml2.replace(/(alacaklininTalepEttigiHak=")([^"]*)(")/, function (m, a, v, b) { if (!ilk) return m; ilk = false; if (v.indexOf("efektif satış kuru") >= 0 && v.indexOf("İİK m.58/3") >= 0) return m; return a + v + not_ + b; });
   }
 
-  root.UYAP_V122_MOTOR = { tbk100Uygula: tbk100Uygula, dtdNormalize: dtdNormalize, dovizNotuEkle: dovizNotuEkle, sayi: sayi, tarihCoz: tarihCoz, tl: tl, MASAUSTU: MASAUSTU };
+  function ilamDovizNotlariEkle(xml, kurAl) {
+    if (!xml || !/<ilam(?:\s|>)/.test(xml) || !/tutarTur="PRBRM(?:EUR|USD|GBP|CHF)"/.test(xml)) return xml;
+    return xml.replace(/<dosya\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/dosya>/g, function (blok) {
+      if (!/<ilam(?:\s|>)/.test(blok) || !/tutarTur="PRBRM(?:EUR|USD|GBP|CHF)"/.test(blok)) return blok;
+      var kok = new DOMParser().parseFromString(blok, "application/xml").documentElement;
+      if (!kok.hasAttribute("alacaklininTalepEttigiHak")) return blok;
+      var mevcut = kok.getAttribute("alacaklininTalepEttigiHak");
+      var toplamlar = {}, paralar = [], tlKalemler = [];
+      Array.prototype.forEach.call(kok.getElementsByTagName("alacakKalemi"), function (k) {
+        var kod = k.getAttribute("tutarTur") || "PRBRMTL";
+        var tutar = Number(k.getAttribute("alacakKalemTutar") || 0);
+        var p = kod.indexOf("PRBRM") === 0 ? kod.slice(5) : "";
+        if (DOVIZLER.indexOf(p) >= 0) {
+          if (paralar.indexOf(p) < 0) { paralar.push(p); toplamlar[p] = 0; }
+          toplamlar[p] += tutar;
+        } else if (kod === "PRBRMTL") {
+          var ad = (k.getAttribute("alacakKalemAdi") || k.getAttribute("alacakKalemKodAciklama") || "Alacak").trim().replace(/\s+/g, " ");
+          tlKalemler.push(ad + ": " + tl(tutar) + " TL");
+        }
+      });
+      var notlar = [];
+      paralar.forEach(function (p) {
+        if (new RegExp("(?:^|[^0-9])1\\s+" + p + "\\s*=").test(mevcut) &&
+            (mevcut.indexOf("Harca Esas Değer") >= 0 || /efektif satış/i.test(mevcut))) return;
+        var kur = Number(kurAl(p) || 0);
+        if (!(kur > 0)) return;
+        var tutar = yuvarla(toplamlar[p]);
+        notlar.push(" (" + tl(tutar) + " " + p + " - Takip tarihindeki TCMB efektif satış kuru; Takip tarihindeki karşılığı: '1 " + p + " = " + kur.toFixed(4).replace(".", ",") + " TL' Harca Esas Değer " + tl(yuvarla(tutar * kur)) + " TL; " + tl(tutar) + " " + p + " alacağının fiili ödeme günündeki efektif satış kuru üzerinden tahsili talep olunur.)");
+      });
+      if (!notlar.length) return blok;
+      if (tlKalemler.length && mevcut.indexOf("(TL olarak tahsil edilecek kalemler:") < 0)
+        notlar.push(" (TL olarak tahsil edilecek kalemler: " + tlKalemler.join("; ") + ".)");
+      var ek = notlar.join("").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      var acilis = /^<dosya\b(?:[^>"']|"[^"]*"|'[^']*')*>/.exec(blok)[0];
+      var yeni = acilis.replace(/(\balacaklininTalepEttigiHak=")([^"]*)(")/, function (a, b, c, d) { return b + c + ek + d; });
+      return yeni + blok.slice(acilis.length);
+    });
+  }
+
+  root.UYAP_V122_MOTOR = { ilamDovizNotlariEkle: ilamDovizNotlariEkle, tbk100Uygula: tbk100Uygula, dtdNormalize: dtdNormalize, dovizNotuEkle: dovizNotuEkle, sayi: sayi, tarihCoz: tarihCoz, tl: tl, MASAUSTU: MASAUSTU };
 })(typeof window !== "undefined" ? window : globalThis);
 
 /* ======================= Arayüz katmanı ======================= */
@@ -608,6 +647,34 @@
     profilleriGetir().then(profilListeCiz);
   }
 
+  var ilamKurOnbellek = { zaman: 0, veri: null };
+  function ilamKurVerisi() {
+    if (ilamKurOnbellek.veri && Date.now() - ilamKurOnbellek.zaman < 60000) return ilamKurOnbellek.veri;
+    var veri = null;
+    try {
+      var x = new XMLHttpRequest(); x.open("GET", "./tcmb_guncel.json?t=" + Date.now(), false); x.send();
+      veri = (JSON.parse(x.responseText) || {}).doviz || null;
+    } catch (e) {}
+    if (!veri) {
+      try { veri = (JSON.parse(localStorage.getItem("uyap_pwa_tcmb_guncel_v1") || "null") || {}).doviz || null; } catch (e) {}
+    }
+    if (veri) ilamKurOnbellek = { zaman: Date.now(), veri: veri };
+    return veri || {};
+  }
+  function ilamMobilKuru(para, dv) {
+    if (dv && dv.para === para && Number(dv.kur) > 0) return Number(dv.kur);
+    var veri = ilamKurVerisi(), tarih = takipTarihi("ilam");
+    var gun = tarihCoz(tarih), bugunGun = tarihCoz(bugun());
+    if (gun !== null && bugunGun !== null && gun < bugunGun && veri.gecmis) {
+      for (var i = 0; i <= 10; i++) {
+        var d = new Date(gun - i * 86400000);
+        var key = d.toISOString().slice(0, 10);
+        if (veri.gecmis[key] && Number(veri.gecmis[key][para]) > 0) return Number(veri.gecmis[key][para]);
+      }
+    }
+    return Number(veri[para] || 0);
+  }
+
   // ---------------- XML işleme (mobil) + rozet ----------------
   function mobilIsle(xml) {
     if (!xml || xml.indexOf("<exchangeData") < 0) return xml;
@@ -619,7 +686,10 @@
       try { var r = M.tbk100Uygula(y, od, takipTarihi(tur)); y = r.xml; SON.rapor = r.rapor; } catch (e) { console.warn("tbk100", e); }
     }
     var dv = dovizUygulanacak(tur);
-    if (dv && tur === "ilam" && /<ilam(?:\s|>)/.test(y) && /tutarTur="PRBRM(?:EUR|USD|GBP|CHF)"/.test(y)) dv = null;
+    if (/<ilam(?:\s|>)/.test(y) && /tutarTur="PRBRM(?:EUR|USD|GBP|CHF)"/.test(y)) {
+      try { y = M.ilamDovizNotlariEkle(y, function (p) { return ilamMobilKuru(p, dv); }); } catch (e) { console.warn("ilam doviz", e); }
+      return M.dtdNormalize(y);
+    }
     if (dv) { try { y = M.dovizNotuEkle(y, dv.para, dv.kur); } catch (e) { console.warn("doviz", e); } }
     return M.dtdNormalize(y);
   }
