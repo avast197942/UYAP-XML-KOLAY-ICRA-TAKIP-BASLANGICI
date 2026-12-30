@@ -499,6 +499,28 @@
   /* ==========================================================================
      7. UI ENTEGRASYONU (Masaüstü & Mobil Ortak)
      ========================================================================== */
+  function maskeNotuYerlestir() {
+    if (document.getElementById("v129MaskeNotu")) return;
+    var span = document.createElement("span");
+    span.id = "v129MaskeNotu";
+    span.title = "Maskeleme aktif: TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce gizlenir.";
+    span.style.cssText = "display:inline-block;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:8px;line-height:1.3;max-width:100%";
+    var rozet = document.getElementById("geminiRozet");
+    if (rozet && rozet.parentNode) {
+      span.style.marginLeft = "6px";
+      rozet.parentNode.insertBefore(span, rozet.nextSibling);
+    } else {
+      var hdr = document.querySelector("header");
+      if (hdr) {
+        span.style.display = "block";
+        span.style.width = "100%";
+        span.style.marginTop = "6px";
+        hdr.style.flexWrap = "wrap";
+        hdr.appendChild(span);
+      }
+    }
+  }
+
   function yzUiGuncelle() {
     var acik = yapayZekasizMi();
     var btn = document.getElementById("v129YzToggleBtn");
@@ -509,6 +531,21 @@
     }
     var ban = document.getElementById("v129YzBanner");
     if (ban) ban.style.display = acik ? "block" : "none";
+    maskeNotuYerlestir();
+    var not = document.getElementById("v129MaskeNotu");
+    if (not) {
+      if (acik) {
+        not.textContent = "🔒 Yapay Zekâsız Mod: hiçbir belge dışarı gönderilmez";
+        not.style.background = "#fef2f2";
+        not.style.color = "#991b1b";
+        not.style.border = "1px solid #dc2626";
+      } else {
+        not.textContent = "🛡️ Maskeleme aktif: TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce gizlenir.";
+        not.style.background = "#ecfdf5";
+        not.style.color = "#065f46";
+        not.style.border = "1px solid #10b981";
+      }
+    }
   }
 
   function ustCubukEkle() {
