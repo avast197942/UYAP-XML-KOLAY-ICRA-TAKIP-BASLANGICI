@@ -1,3 +1,21 @@
+## v1.35.0 (Masaüstü) / Mobil PWA v35 — 2026-12-31
+
+### Güncelleme Notu
+- **Çoklu vekil ve ofis modu:** Ayarlar bölümüne **➕ Vekil Ekle** eklendi. Ofisteki avukatlar sınırsız sayıda eklenebilir, düzenlenebilir ve silinebilir. Her vekil için Ad Soyad, TC, Baro, Sicil No, UETS, Adres ve isteğe bağlı kendi Gemini anahtarı girilir. Bir vekil **Varsayılan** olarak işaretlenir; varsayılan vekil silinirse başka bir vekil varsayılan olur.
+- **Takipte vekil seçimi:** Her takip türünde kayıtlı vekiller onay kutusuyla seçilir. Varsayılan vekil önceden işaretlidir ve tek başına takip açabilir; diğer vekiller de işaretlenebilir. Seçilen tüm vekiller alacaklı vekili olarak XML'e, önizlemeye ve ihtiyati haciz dilekçesine yazılır. "Vekilsiz / Asil Takip" seçeneği korunur. Seçim taslakta ve yerel arşivde saklanır.
+- **Yerel saklama:** Vekil listesi yalnızca bu bilgisayarda veya telefonda saklanır. Önceki sürümde kayıtlı vekiller ve Gemini anahtarı otomatik taşınır. Liste JSON olarak dışa ve içe aktarılabilir; API anahtarları varsayılan olarak dışa aktarılmaz, istenirse dahil edilir.
+- **Taraf tespiti:** İlamda taraf tespiti kayıtlı tüm vekillerle yapılır. İlamda adı geçen kayıtlı vekiller o takip için otomatik işaretlenir.
+- **Gemini anahtarı:** Önce seçili vekilin kendi anahtarı (varsayılan vekilden başlayarak), sonra **Ofis Ortak Gemini Anahtarı** kullanılır. Kota veya yetki hatasında sıradaki anahtara geçilir. Kullanılan kaynak küçük bir notta gösterilir; anahtarın kendisi gösterilmez. Yapay Zekâsız Mod tüm yapay zekâ kullanımını engellemeye devam eder.
+- **Vekil UETS adresi:** İlam veya yüklenen diğer belgelerde vekil UETS adresi (ör. 12345-12345-12345) önce yerelde okunur; yapay zekâ okuması varsa onun bulduğu UETS de kullanılır. Ad veya TC ile eşleşen kayıtlı vekilin UETS alanı bu takipte doldurulur. Ayarlar'daki kayıtlı UETS boşsa önceden doldurulur. Kayıtlı UETS farklıysa engellemeyen bir kart çıkar: "İlamdaki UETS adresi farklı: X — kayda işlensin mi? Evet / Hayır". Hayır seçilirse kayıt değişmez. Kayıtlı olmayan vekilin (ör. karşı vekil) UETS adresi ilgili karşı vekil alanına yazılır.
+- **Takip türü düğmeleri:** "⚖️ İhtiyati Haciz Talep Edilebilecekler" ve diğer takip türü düğmelerinin yazısı kutunun dışına taşmayacak şekilde düzeltildi. Uzun yazılar alt satıra geçer. Masaüstü ve mobilde farklı ekran genişliklerinde kontrol edildi.
+- **Korunanlar:** Önceki sürümlerin belge okuma, maskeleme, XML üretimi ve vekilsiz takip davranışı korunur.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.35.0 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.35.0/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirin.
+- **Telefon (Mobil PWA v35):** [Mobil PWA v35](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.34.0 (Masaüstü) / Mobil PWA v34 — 2026-12-30
 
 ### Güncelleme Notu

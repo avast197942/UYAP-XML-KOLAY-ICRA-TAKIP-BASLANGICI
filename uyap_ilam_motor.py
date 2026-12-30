@@ -1677,6 +1677,11 @@ def ilam_belge_oku(
         sonuc = _V129.ilam_taraf_tespit_ve_filtrele(sonuc, kayitli_avukatlar)
     if sonuc.get("itirazin_iptali_mi"):
         sonuc = _V129.v132_ilam_uygula(sonuc, yerel_v129)
+    try:
+        import uyap_v135 as _V135
+        sonuc["v135_uets"] = _V135.uets_eslestir(metin or "", sonuc)
+    except Exception:
+        pass
     return sonuc
 
 

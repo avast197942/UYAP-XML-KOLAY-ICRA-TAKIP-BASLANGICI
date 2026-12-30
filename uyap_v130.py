@@ -114,6 +114,11 @@ def _lawyers(kayitli=None) -> List[str]:
     vals=[]
     if kayitli is not None:
         vals=list(kayitli)
+    try:
+        import uyap_v135 as _V135
+        vals.extend(str(x.get("adsoyad") or "") for x in _V135.yukle().get("vekiller") or [])
+    except Exception:
+        pass
     else:
         try:
             import uyap_xml_uretici as U

@@ -38,9 +38,11 @@ import uyap_v122 as V122  # noqa: E402  v1.22.0 TBK m.100, döviz, toplu takip, 
 import uyap_coklu_evrak as CE  # noqa: E402  v1.24.0 tek sayfada birden fazla bono/çek
 import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek borçlu
 import uyap_v129 as V129  # noqa: E402  v1.29.0 ilam taraf, %20 tazminat, UDF, maskeleme, ihtiyati haciz
+import uyap_v135 as V135  # noqa: E402  v1.35.0 çoklu vekil ve ofis modu
+V135.requests_sar(requests)
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.34.0"
+APP_VERSION = "1.35.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -284,6 +286,12 @@ def _yapay_zekasiz_mi() -> bool:
 
 def _kayitli_avukatlar() -> list:
     adlar = []
+    try:
+        for _v in V135.yukle().get("vekiller") or []:
+            if str(_v.get("adsoyad") or "").strip():
+                adlar.append(str(_v["adsoyad"]).strip())
+    except Exception:
+        pass
     for v in (U.VEKILLER or {}).values():
         if isinstance(v, dict):
             ad = f"{v.get('ad') or v.get('adi') or ''} {v.get('soyad') or v.get('soyadi') or ''}".strip() or str(v.get("ad_soyad") or "").strip()
@@ -296,14 +304,30 @@ def _kayitli_avukatlar() -> list:
     for extra in (ay.get("kayitli_avukatlar") or []):
         if isinstance(extra, str) and extra.strip():
             adlar.append(extra.strip())
-    return list(dict.fromkeys(adlar))
+    # v1.35.0: aynı avukat farklı büyük/küçük harfle iki kez gelmesin (maskeleme etiketleri tek kalsın)
+    tekil, gorulen = [], set()
+    for ad in adlar:
+        k = " ".join(ad.replace("İ", "i").replace("I", "i").lower().replace("i̇", "i").replace("ı", "i").split())
+        if k in gorulen:
+            continue
+        gorulen.add(k)
+        tekil.append(ad)
+    return tekil
+
+
+def _gemini_anahtari():
+    """v1.35.0: seçili vekilin kendi anahtarı, yoksa ofis ortak anahtarı (Yapay Zekâsız Mod her şeyi engeller)."""
+    try:
+        return V135.gemini_anahtari_yeni()
+    except Exception:
+        return _gemini_anahtari_v135_eski()
 
 
 def _arsiv_yolu() -> Path:
     return _ayar_dosyasi().parent / "uyap_takip_arsivi.json"
 
 
-def _gemini_anahtari():
+def _gemini_anahtari_v135_eski():
     if _yapay_zekasiz_mi():
         return ""
     try:
@@ -2074,6 +2098,48 @@ def xml_gemini_kontrol(veri):
     return {"ok": False, "hata": son_hata.replace(anahtar, "***") or "Gemini yanıt vermedi"}
 
 
+
+_V135_OKU_YOLLARI = ("/api/oku", "/api/vekaletname-oku", "/api/ilam-oku", "/api/kira-oku", "/api/nafaka-oku",
+                    "/api/genel-oku", "/api/rehin-oku", "/api/v129/odeme-emri-oku")
+
+
+def _v135_uets_ekle(handler, govde):
+    """v1.35.0: yüklenen belgedeki vekil UETS adreslerini yerel metinden çıkarır (Gemini'ye ek istek yok)."""
+    yol = urlparse(handler.path).path
+    if yol not in _V135_OKU_YOLLARI or govde.get("v135_uets"):
+        return govde
+    ham = getattr(handler, "_v135_govde", b"") or b""
+    if not ham:
+        return govde
+    ct = (handler.headers.get("Content-Type") or "").lower()
+    parcalar = []
+    if "application/json" in ct:
+        for d in (json.loads(ham.decode("utf-8") or "{}").get("dosyalar") or []):
+            try:
+                import base64
+                parcalar.append((base64.b64decode(d.get("b64") or ""), d.get("ad") or d.get("adi") or ""))
+            except Exception:
+                pass
+    else:
+        parcalar.append((ham, unquote(handler.headers.get("X-Dosya-Adi") or "")))
+    metinler = []
+    for veri, ad in parcalar:
+        try:
+            m = V129.metin_cikar_genel(veri, ad)[0]
+        except Exception:
+            m = ""
+        if m:
+            metinler.append(m)
+    bulunan = V135.uets_eslestir("\n".join(metinler), govde)
+    if not bulunan and isinstance(govde.get("sonuc"), dict):
+        bulunan = V135.uets_eslestir("\n".join(metinler), govde["sonuc"])
+    if bulunan:
+        govde = dict(govde)
+        govde["v135_uets"] = bulunan
+    return govde
+
+
+
 class Istek(BaseHTTPRequestHandler):
     server_version = "UyapWeb/1.0"
 
@@ -2081,6 +2147,11 @@ class Istek(BaseHTTPRequestHandler):
         log.info("%s - %s", self.address_string(), fmt % args)
 
     def _gonder(self, kod, govde, tip="application/json; charset=utf-8"):
+        if isinstance(govde, dict) and kod == 200:
+            try:
+                govde = _v135_uets_ekle(self, govde)
+            except Exception:
+                pass
         if isinstance(govde, (dict, list)):
             govde = json.dumps(govde, ensure_ascii=False).encode("utf-8")
         elif isinstance(govde, str):
@@ -2096,10 +2167,16 @@ class Istek(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         if n > MAX_BOYUT:
             raise ValueError("Dosya çok büyük (en fazla 30 MB)")
-        return self.rfile.read(n) if n > 0 else b""
+        veri = self.rfile.read(n) if n > 0 else b""
+        self._v135_govde = veri  # v1.35.0: yüklenen belgede vekil UETS araması için
+        return veri
 
     def do_GET(self):
         u = urlparse(self.path)
+        try:
+            V135.istek_secimi_ayarla(self.headers.get("X-V135-Secili"))
+        except Exception:
+            pass
         q = parse_qs(u.query)
         try:
             if u.path == "/favicon.ico":
@@ -2152,7 +2229,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -2166,6 +2243,12 @@ class Istek(BaseHTTPRequestHandler):
                 except Exception as _e:
                     return self._gonder(404, {"ok": False, "hata": str(_e)})
                 return
+            if u.path == "/api/v135/vekiller":
+                return self._gonder(200, V135.liste_yaniti())
+            if u.path == "/api/v135/anahtar-kaynagi":
+                return self._gonder(200, V135.son_kaynak())
+            if u.path == "/api/v135/disa-aktar":
+                return self._gonder(200, V135.disa_aktar((q.get("anahtarlar") or ["0"])[0] == "1"))
             if u.path == "/api/v130/kayitli-avukatlar":
                 import uyap_v130 as _V130
                 return self._gonder(200, {"ok": True, "avukatlar": _V130._lawyers()})
@@ -2217,6 +2300,19 @@ class Istek(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         try:
+            V135.istek_secimi_ayarla(self.headers.get("X-V135-Secili"))
+            if u.path in ("/api/v135/vekil-kaydet", "/api/v135/vekil-sil", "/api/v135/varsayilan", "/api/v135/ice-aktar"):
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                if u.path == "/api/v135/vekil-kaydet":
+                    return self._gonder(200, V135.kaydet(veri))
+                if u.path == "/api/v135/vekil-sil":
+                    return self._gonder(200, V135.sil(str(veri.get("id") or "")))
+                if u.path == "/api/v135/varsayilan":
+                    return self._gonder(200, V135.varsayilan_yap(str(veri.get("id") or "")))
+                return self._gonder(200, V135.ice_aktar(veri))
+            if u.path == "/api/v135/uets-kaydet":
+                veri = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, V135.uets_kayda_isle(str(veri.get("id") or ""), str(veri.get("uets") or "")))
             if u.path == "/api/ayarlar":
                 veri = json.loads(self._govde().decode("utf-8") or "{}")
                 mevcut = _ayarlari_oku()
@@ -2341,10 +2437,10 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "profiller": lst})
             if u.path == "/api/toplu-xml":
                 veri = json.loads(self._govde().decode("utf-8") or "{}")
-                return self._gonder(200, toplu_xml_uret_web(veri))
+                return self._gonder(200, V135.sonuc_uygula(toplu_xml_uret_web(V135.formu_hazirla(veri)), veri))
             if u.path == "/api/xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
-                return self._gonder(200, xml_uret(form))
+                return self._gonder(200, V135.sonuc_uygula(xml_uret(V135.formu_hazirla(form)), form))
             if u.path == "/api/v129/yapay-zekasiz":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 ay = _ayarlari_yaz({"yapay_zekasiz": bool(form.get("yapay_zekasiz", False))})
@@ -2406,7 +2502,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "hesap": hesap, "kesinlesme": kes, "mevduat_bilgi": {"canli": mt["canli"], "son_ay": mt["son_ay"], "son_oran": mt["son_oran"]}})
             if u.path == "/api/ilam-xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
-                return self._gonder(200, ilam_xml_uret_web(form))
+                return self._gonder(200, V135.sonuc_uygula(ilam_xml_uret_web(V135.formu_hazirla(form)), form))
             if u.path == "/api/kira-oku":
                 veri, ad = _istekten_belge_al(self, "kira.pdf")
                 return self._gonder(200, V125.ocr_etiketle({"ok": True, **EK.kira_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/kira-oku"))
@@ -2416,7 +2512,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "hesap": EK.kira_hesapla(form.get("kira") or {}, form.get("kalemler") or [], takip)})
             if u.path == "/api/kira-xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
-                return self._gonder(200, kira_xml_uret_web(form))
+                return self._gonder(200, V135.sonuc_uygula(kira_xml_uret_web(V135.formu_hazirla(form)), form))
             if u.path == "/api/nafaka-oku":
                 veri, ad = _istekten_belge_al(self, "nafaka.pdf")
                 return self._gonder(200, V125.ocr_etiketle({"ok": True, **EK.nafaka_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/nafaka-oku"))
@@ -2426,7 +2522,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "hesap": EK.nafaka_hesapla(form.get("nafaka") or {}, form.get("kalemler") or [], takip)})
             if u.path == "/api/nafaka-xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
-                return self._gonder(200, nafaka_xml_uret_web(form))
+                return self._gonder(200, V135.sonuc_uygula(nafaka_xml_uret_web(V135.formu_hazirla(form)), form))
             if u.path == "/api/adm-ozet":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, EK.cocuk_teslimi_adm_ozet(form))
@@ -2439,7 +2535,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "hesap": RM.rehin_hesapla(form.get("rehin") or {}, form.get("kalemler") or [], takip)})
             if u.path == "/api/rehin-xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
-                return self._gonder(200, rehin_xml_uret_web(form))
+                return self._gonder(200, V135.sonuc_uygula(rehin_xml_uret_web(V135.formu_hazirla(form)), form))
             if u.path == "/api/genel-oku":
                 veri, ad = _istekten_belge_al(self, "belge.pdf")
                 return self._gonder(200, V125.ocr_etiketle({"ok": True, **EK.genel_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers))}, "/api/genel-oku"))
@@ -2449,7 +2545,7 @@ class Istek(BaseHTTPRequestHandler):
                 return self._gonder(200, {"ok": True, "hesap": EK.genel_hesapla(form.get("genel") or {}, form.get("kalemler") or [], takip)})
             if u.path == "/api/genel-xml":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
-                return self._gonder(200, genel_xml_uret_web(form))
+                return self._gonder(200, V135.sonuc_uygula(genel_xml_uret_web(V135.formu_hazirla(form)), form))
             if u.path == "/api/ibanlar":
                 veri = json.loads(self._govde().decode("utf-8") or "{}")
                 if veri.get("sil"):
@@ -2962,8 +3058,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.34.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.34.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.35.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.35.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3722,7 +3818,7 @@ button.ana:hover{background:var(--ana2)}
     <div id="ayarDurumMesaj" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:8px;font-size:13.5px;font-weight:600"></div>
 
     <div class="onizlemeBolum">
-      <h4>1. Google Gemini API Anahtarı (Fotoğraf / PDF Otomatik Okuma)</h4>
+      <h4>1. Ofis Ortak Gemini Anahtarı (Fotoğraf / PDF Otomatik Okuma)</h4>
       <div class="kucuk" style="margin-bottom:8px">Anahtarınız yalnızca bu bilgisayarda yerel ayar dosyasında saklanır, internete veya GitHub'a gönderilmez. Ücretsiz anahtar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></div>
       <div id="ayarGeminiDurum" class="kucuk" style="margin-bottom:6px;font-weight:600"></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -3818,6 +3914,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/v125.js"></script>
 <script src="/v130.js"></script>
 <script src="/v129.js"></script>
+<script src="/v135.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
