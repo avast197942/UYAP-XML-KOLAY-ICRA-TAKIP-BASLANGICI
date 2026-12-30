@@ -1,3 +1,19 @@
+## v1.36.0 (Masaüstü) / Mobil PWA v39 — 2026-12-31
+
+### Güncelleme Notu
+- **Yüklemeden önce kontrol raporu:** Masaüstü ve mobil PWA'da XML oluşturulurken, takip talebi önizlemesinin üstünde engellemeyen bir kontrol raporu gösterilir. T.C. Kimlik ve VKN sağlama toplamı, IBAN mod-97 kontrolü, MERSİS biçimi (16 hane), tutarsız veya imkânsız tarihler (vade tanzimden önce, takip tarihi vadeden önce, gelecek tarih), eksik zorunlu alanlar, sıfır veya eksi tutar ve para birimi uyuşmazlığı listelenir. Hatalar kırmızı, uyarılar sarıdır. Rapor XML oluşturmayı durdurmaz.
+- **Zamanaşımı ve süre uyarısı:** Bono ve çek için vadeden itibaren 3 yıllık zamanaşımı (TTK m. 749), ilam için karar tarihinden itibaren 10 yıllık zamanaşımı (İİK m. 39) kontrol edilir. Süre dolmuşsa veya bitmesine 90 gün ya da daha az kalmışsa uyarı verilir. Çekte ibraz süresi (TTK m. 796: keşide tarihinden itibaren aynı yerde 10 gün, farklı yerde 1 ay, yurt dışında 3 ay) keşide yeri ve ödeme yeri birlikte varsa buna göre, yoksa genel olarak hatırlatılır. Uyarılar yalnızca bilgilendirme amaçlıdır ve "kontrol ediniz" der; kesilme, durma gibi süre hesabını değiştiren durumlar hesaplanmaz.
+- **Mükerrer takip uyarısı:** Yerel arşivde aynı borçlu (T.C. Kimlik / VKN) ve aynı senet (tutar ve vade) veya aynı ilam esas numarası varsa kontrol raporunda uyarı çıkar. Uyarıdaki **Arşiv kaydını aç** bağlantısı ilgili arşiv kaydını gösterir. Az önce oluşturulan kayıt, aynı önizlemede mükerrer sayılmaz.
+- **Otomatik yedekleme:** Arşiv, vekiller ve taslaklar yerel olarak yedeklenir. API anahtarları varsayılan olarak yedeğe alınmaz. Masaüstünde yedekler uygulama klasöründeki `yedekler/` klasörüne yazılır; son 10 yedek saklanır, içerik değişmediyse yeni otomatik yedek oluşturulmaz. **Şimdi Yedekle** ile elle yedek alınabilir. Mobilde yedek yoksa veya son yedekten 7 gün geçtiyse hatırlatma çıkar; **Yedeği indir** tek dokunuşla JSON yedek indirir. Her iki platformda yedek dosyası geri yüklenebilir; geri yükleme mevcut kayıtları silmez ve aynı kaydı ikinci kez eklemez.
+- **İnternetsiz çalışma:** Mobil PWA, pdfjs dahil tüm dosyaları önbelleğe alır ve internet yokken açılır. XML oluşturma çevrimdışı çalışır. TCMB kur ve faiz için son bilinen değerler kullanılır ve **Çevrimdışı – son bilinen kur (tarih)** notu gösterilir. Çevrimdışıyken yapay zekâ ile belge okuma kapalıdır ve bu durum açık bir mesajla bildirilir. Önbellek sürümü PWA v39 olarak yenilendi; yeni sürümler gelmeye devam eder.
+- **Korunanlar:** Önceki XML üretimi, önizleme, taslak, arşiv, çoklu vekil ve dövizli ilam davranışı korunur. Kişisel vekil kayıtları üzerine yazılmaz.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.36.0 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.36.0/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirin.
+- **Telefon (Mobil PWA v39):** [Mobil PWA v39](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.35.3 (Masaüstü) / Mobil PWA v38 — 2026-12-31
 
 ### Güncelleme Notu

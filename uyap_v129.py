@@ -1280,6 +1280,14 @@ def arsiv_ekle(yol: Path, kayit: Dict[str, Any]) -> Dict[str, Any]:
     }
     if kayit.get("para_toplamlari"):
         yeni["para_toplamlari"] = str(kayit["para_toplamlari"])
+    if isinstance(kayit.get("v136_anahtar"), dict):
+        a = kayit["v136_anahtar"]
+        yeni["v136_anahtar"] = {
+            "borclular": [{"kimlik": str(b.get("kimlik") or ""), "ad": str(b.get("ad") or "")} for b in (a.get("borclular") or []) if isinstance(b, dict)][:50],
+            "senetler": [{"tutar": b.get("tutar"), "vade": b.get("vade")} for b in (a.get("senetler") or []) if isinstance(b, dict)][:50],
+            "ilamlar": [str(x) for x in (a.get("ilamlar") or [])][:50],
+            "tur": str(a.get("tur") or ""),
+        }
     if isinstance(kayit.get("v135_vekiller"), list):
         yeni["v135_vekiller"] = [str(x) for x in kayit["v135_vekiller"][:100]]
     if isinstance(kayit.get("v135_secim"), dict):

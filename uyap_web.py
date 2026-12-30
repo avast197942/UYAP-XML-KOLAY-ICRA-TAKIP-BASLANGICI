@@ -42,7 +42,7 @@ import uyap_v135 as V135  # noqa: E402  v1.35.0 çoklu vekil ve ofis modu
 V135.requests_sar(requests)
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.35.3"
+APP_VERSION = "1.36.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2229,7 +2229,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/v136.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -2283,6 +2283,13 @@ class Istek(BaseHTTPRequestHandler):
                     },
                     "varsayilan_vekil": vv,
                 })
+            if u.path == "/api/v136/yedek-veri":
+                return self._gonder(200, {"ok": True, "vekiller": V135.disa_aktar(False), "arsiv": V129.arsiv_listele(_arsiv_yolu(), "")})
+            if u.path == "/api/v136/yedekler":
+                return self._gonder(200, {"ok": True, "yedekler": _v136_yedek_listesi()})
+            if u.path == "/api/v136/yedek-oku":
+                ad = (parse_qs(u.query).get("dosya") or [""])[0]
+                return self._gonder(200, _v136_yedek_oku(ad))
             if u.path == "/api/v129/arsiv":
                 q = (parse_qs(u.query).get("q") or [""])[0]
                 return self._gonder(200, {"ok": True, "kayitlar": V129.arsiv_listele(_arsiv_yolu(), q), "mahkemeler": V129.MAHKEME_SECENEKLERI})
@@ -2455,6 +2462,12 @@ class Istek(BaseHTTPRequestHandler):
             if u.path == "/api/v129/ilam-taraf-sec":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, {"ok": True, **V129.ilam_taraf_tespit_ve_filtrele(form.get("ilam") or {}, _kayitli_avukatlar(), form.get("manuel_taraf"))})
+            if u.path == "/api/v136/yedek":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, _v136_yedek_yaz(form))
+            if u.path == "/api/v136/geri-yukle":
+                form = json.loads(self._govde().decode("utf-8") or "{}")
+                return self._gonder(200, _v136_geri_yukle(form))
             if u.path == "/api/v129/arsiv":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 return self._gonder(200, {"ok": True, "kayit": V129.arsiv_ekle(_arsiv_yolu(), form)})
@@ -2571,6 +2584,111 @@ class Istek(BaseHTTPRequestHandler):
             log.exception("POST hatası")
             return self._gonder(500, {"ok": False, "hata": f"Beklenmeyen hata: {e}"})
 
+
+
+# ==================== v1.36.0: otomatik yerel yedekleme ====================
+def _v136_yedek_klasoru() -> Path:
+    k = BASE / "yedekler"
+    k.mkdir(parents=True, exist_ok=True)
+    return k
+
+
+def _v136_anahtar_ayikla(o):
+    if isinstance(o, dict):
+        return {k: _v136_anahtar_ayikla(v) for k, v in o.items() if k == "v136_anahtar" or not re.search(r"gemini|qwen|api_?key|anahtar|token", str(k), re.I) or k == "anahtarlar_dahil"}
+    if isinstance(o, list):
+        return [_v136_anahtar_ayikla(x) for x in o]
+    return o
+
+
+def _v136_yedek_listesi() -> list:
+    out = []
+    for p in sorted(_v136_yedek_klasoru().glob("uyap-yedek-*.json"), reverse=True):
+        zaman = ""
+        try:
+            zaman = str(json.loads(p.read_text(encoding="utf-8")).get("zaman") or "")
+        except Exception:
+            pass
+        out.append({"dosya": p.name, "zaman": zaman})
+    return out
+
+
+def _v136_yedek_oku(ad: str) -> dict:
+    if not re.fullmatch(r"uyap-yedek-[\w\-]+\.json", ad or ""):
+        return {"ok": False, "hata": "Geçersiz yedek adı"}
+    p = _v136_yedek_klasoru() / ad
+    if not p.exists():
+        return {"ok": False, "hata": "Yedek bulunamadı"}
+    return {"ok": True, "yedek": json.loads(p.read_text(encoding="utf-8"))}
+
+
+def _v136_yedek_yaz(veri: dict) -> dict:
+    try:
+        veri = _v136_anahtar_ayikla(dict(veri or {}))
+        veri["anahtarlar_dahil"] = False
+        veri.setdefault("bicim", "uyap-yedek")
+        veri["zaman"] = datetime.now().isoformat(timespec="seconds")
+        if not isinstance(veri.get("arsiv"), list) or not veri["arsiv"]:
+            sunucu = V129.arsiv_listele(_arsiv_yolu(), "")
+            if sunucu:
+                veri["arsiv"] = sunucu
+        veri["vekiller"] = V135.disa_aktar(False)
+        klasor = _v136_yedek_klasoru()
+        mevcut = sorted(klasor.glob("uyap-yedek-*.json"), reverse=True)
+        icerik = json.dumps(veri, ensure_ascii=False, indent=1, sort_keys=True)
+        if veri.get("otomatik") and mevcut:
+            try:
+                onceki = json.loads(mevcut[0].read_text(encoding="utf-8"))
+                kars = lambda d: json.dumps({k: v for k, v in d.items() if k not in ("zaman", "otomatik")}, ensure_ascii=False, sort_keys=True)
+                if kars(onceki) == kars(veri):
+                    return {"ok": True, "dosya": mevcut[0].name, "adet": len(mevcut), "degismedi": True}
+            except Exception:
+                pass
+        ad = "uyap-yedek-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".json"
+        (klasor / ad).write_text(icerik, encoding="utf-8")
+        for eski in sorted(klasor.glob("uyap-yedek-*.json"), reverse=True)[10:]:
+            try:
+                eski.unlink()
+            except Exception:
+                pass
+        return {"ok": True, "dosya": ad, "adet": len(list(klasor.glob("uyap-yedek-*.json")))}
+    except Exception as e:
+        return {"ok": False, "hata": str(e)}
+
+
+def _v136_arsiv_imza(k: dict) -> str:
+    b = "|".join(re.sub(r"\D", "", str(x.get("tc_vkn") or "")) or str(x.get("ad") or "").strip().upper() for x in (k.get("borclular") or []) if isinstance(x, dict))
+    a = k.get("v136_anahtar")
+    return "#".join([b, str(k.get("takip_turu") or "").strip().upper(), str(k.get("toplam_alacak") or ""), str(k.get("para_birimi") or ""),
+                     json.dumps([a.get("senetler"), a.get("ilamlar")], sort_keys=True) if isinstance(a, dict) else "", str(k.get("tarih") or "")])
+
+
+def _v136_geri_yukle(veri: dict) -> dict:
+    try:
+        yol = _arsiv_yolu()
+        mevcut = V129._arsiv_oku(yol) if hasattr(V129, "_arsiv_oku") else []
+        idler = {str(k.get("id")) for k in mevcut if isinstance(k, dict)}
+        imzalar = {_v136_arsiv_imza(k) for k in mevcut if isinstance(k, dict)}
+        eklenen = 0
+        for k in (veri.get("arsiv") or []):
+            if not isinstance(k, dict):
+                continue
+            if (k.get("id") and str(k.get("id")) in idler) or _v136_arsiv_imza(k) in imzalar:
+                continue
+            yeni = V129.arsiv_ekle(yol, k)
+            eklenen += 1
+            idler.add(str(yeni.get("id")))
+            imzalar.add(_v136_arsiv_imza(k))
+        vekil_eklenen = 0
+        v = veri.get("vekiller")
+        liste = v.get("vekiller") if isinstance(v, dict) else v
+        if isinstance(liste, list) and liste:
+            once = len(V135.yukle().get("vekiller") or [])
+            V135.ice_aktar({"vekiller": [_v136_anahtar_ayikla(x) for x in liste if isinstance(x, dict)]})
+            vekil_eklenen = max(0, len(V135.yukle().get("vekiller") or []) - once)
+        return {"ok": True, "arsiv_eklenen": eklenen, "vekil_eklenen": vekil_eklenen}
+    except Exception as e:
+        return {"ok": False, "hata": str(e)}
 
 def _port_acik_mi(port: int = None) -> bool:
     import socket
@@ -3066,8 +3184,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.35.3</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.35.3</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.36.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.36.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -3923,6 +4041,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/v130.js"></script>
 <script src="/v129.js"></script>
 <script src="/v135.js"></script>
+<script src="/v136.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
