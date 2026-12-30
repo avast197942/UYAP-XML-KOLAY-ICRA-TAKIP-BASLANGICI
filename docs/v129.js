@@ -434,7 +434,7 @@
     var alAd = al.ad || "—";
     var alDet = [al.tc || al.vkn || al.mersis || al.tc_vkn, al.adres].filter(Boolean).join(" · ");
     var borclular = (v.borclular && v.borclular.length) ? v.borclular : [{ ad: "—" }];
-    var toplam = paraFmt(v.toplam_alacak || 0) + " " + (v.para_birimi || "TL");
+    var toplam = v.para_toplamlari || (paraFmt(v.toplam_alacak || 0) + " " + (v.para_birimi || "TL"));
     var dayanak = v.dayanak || v.takip_turu || "İcra takip dayanağı belge";
     var ilamMi = !!v.ilama_dayali || /ilam/i.test(v.takip_turu || "");
     var teminat = ilamMi
@@ -614,7 +614,7 @@
       + '<div id="v129TarafUyari" style="display:none;padding:8px 10px;background:#fef3c7;border:1.5px solid #d97706;border-radius:8px;color:#92400e;font-weight:700;font-size:13px;margin-bottom:8px"></div>'
       + '<div id="v129KalemYokUyari" style="display:none;padding:8px 10px;background:#fee2e2;border:1.5px solid #dc2626;border-radius:8px;color:#991b1b;font-weight:700;font-size:13px;margin-bottom:8px"></div>'
       + '<details id="v129ItirazKutu" style="margin-top:8px;padding:10px 12px;background:#fff;border:1.5px solid #f59e0b;border-radius:8px">'
-      + '<summary style="font-weight:800;color:#92400e;cursor:pointer;font-size:13.5px">⚖️ İtirazın İptali %20 Tazminat & Ödeme Emri Yükle (UDF / PDF / Fotoğraf)</summary>'
+      + '<summary style="font-weight:800;color:#92400e;cursor:pointer;font-size:13.5px">⚖️ %20 Tazminat (İlamdan) & Ödeme Emri Yükle (UDF / PDF / Fotoğraf)</summary>'
       + '<div id="v129OeUyari" style="margin:8px 0;padding:8px 10px;background:#fffbeb;border-left:4px solid #d97706;font-weight:700;color:#92400e;font-size:13px">'
       + 'Lütfen ödeme emrini yükleyin; tazminatın hesaplanacağı asıl alacak ödeme emrinden alınacak.</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">'
@@ -1107,8 +1107,8 @@
       var c=v132Hesapla(Object.assign({},d,{muvekkil_taraf:""}),{},"");
       var tutar=n132(c.matrah)||n132(d.takip_asil_alacak)||n132(d.takip_cikisi)||n132(d.iptal_edilen_tutar);
       var text=tutar>0
-        ?"Asıl alacak / takip çıkışı ilamdan alındı ("+paraFmt(tutar)+" TL). Karşılaştırma için ödeme emrini yüklemek ister misiniz?"
-        :"Tazminat tutarı ilamdan alındı ("+paraFmt(n132(d.tazminat_tutar))+" TL). Karşılaştırma için ödeme emrini yüklemek ister misiniz?";
+        ?"Asıl alacak / takip çıkışı ilamdan alındı ("+paraFmt(tutar)+" "+(d.takip_para_birimi||"TL")+"). Karşılaştırma için ödeme emrini yüklemek ister misiniz?"
+        :"Tazminat tutarı ilamdan alındı ("+paraFmt(n132(d.tazminat_tutar))+" "+(d.takip_para_birimi||"TL")+"). Karşılaştırma için ödeme emrini yüklemek ister misiniz?";
       document.getElementById("v133KarsilastirmaMetin").textContent=text;
     }
   }
@@ -1138,22 +1138,29 @@
     if(required&&sonOdemeEmri&&n132(sonOdemeEmri.asil_alacak)>0)fallback=true;
     if(warning)warning.style.display=required&&!fallback?"block":"none";
     label.textContent=required?"Ödeme emri (UDF / PDF / Fotoğraf)":"İsteğe bağlı: ödeme emri ile karşılaştır";
-    if(summary)summary.textContent=required?"⚖️ İtirazın İptali Tazminatı & Ödeme Emri Yükle (UDF / PDF / Fotoğraf)":"⚖️ İtirazın İptali Tazminatı";
+    var oranAd="%"+(n132(d.tazminat_orani)||20)+" Tazminat (İlamdan)";
+    var davaAd={"67":"İtirazın İptali – İİK 67","170":"İmzaya İtiraz – İİK 170","68a":"İmzaya İtiraz – İİK 68/a","169a":"Borca İtiraz – İİK 169/a","72":"Menfi Tespit – İİK 72"}[d.tazminat_ilam_turu]||"İtirazın İptali – İİK 67";
+    if(summary)summary.textContent="⚖️ "+oranAd+" · "+davaAd+(required?" & Ödeme Emri Yükle (UDF / PDF / Fotoğraf)":"");
     box.style.borderColor=required?"#f59e0b":"#16a34a";
     box.open=true;
+    var pb=d.takip_para_birimi||"TL";
     var html="";
+    if(d.takip_alacakli)html+="<div><b>Önceki takip alacaklısı:</b> "+esc(d.takip_alacakli)+"</div>";
+    if(Array.isArray(d.takip_borclular)&&d.takip_borclular.length)html+="<div><b>Önceki takip borçlusu:</b> "+esc(d.takip_borclular.join(", "))+"</div>";
+    if(d.senet_tanzim_tarihi||d.senet_vade_tarihi)html+="<div><b>Senet:</b> "+esc([d.senet_tanzim_tarihi?"Tanzim: "+d.senet_tanzim_tarihi:"",d.senet_vade_tarihi?"Vade: "+d.senet_vade_tarihi:""].filter(Boolean).join(" · "))+"</div>";
     if(d.takip_icra_dairesi||d.takip_dosya_no)html+="<div><b>İcra dosyası:</b> "+esc((d.takip_icra_dairesi||"")+" "+(d.takip_dosya_no||""))+"</div>";
     [["takip_asil_alacak","İlamdaki asıl alacak"],["takip_cikisi","İlamdaki takip çıkışı"],["iptal_edilen_tutar","İtirazın iptal edildiği / tazminata esas tutar"],["tazminat_tutar","İlamdaki açık tazminat"]].forEach(function(x){
-      if(n132(d[x[0]])>0)html+="<div>"+esc(x[1])+": <b>"+paraFmt(n132(d[x[0]]))+" TL</b></div>";
+      if(n132(d[x[0]])>0)html+="<div>"+esc(x[1])+": <b>"+paraFmt(n132(d[x[0]]))+" "+esc(pb)+"</b></div>";
     });
     if(fallback)calc=v132Hesapla(d,sonOdemeEmri,d.muvekkil_taraf||"");
     if(calc.kalem&&calc.kalem.tutar>0){
-      html+='<div id="v132TazSonuc" style="margin-top:6px;padding:8px;background:#ecfdf5;border:1px solid #16a34a;border-radius:8px;color:#14532d;font-weight:700">✅ '+esc(calc.kalem.ad)+' (UYAP Kod: '+esc(calc.kalem.kod)+'): '+paraFmt(calc.kalem.tutar)+' TL'
-        +'<div style="font-weight:400">'+esc(calc.matrah_kaynak==="ilam_acik_tazminat"?"İlamda yazılı TL tutarı aynen kullanıldı.":calc.matrah_kaynak==="odeme_emri"?"Ödeme emrindeki asıl alacaktan hesaplandı.":"İlamdaki tutarlardan hesaplandı; ödeme emri gerekli değildir.")+'</div></div>';
+      html+='<div id="v132TazSonuc" style="margin-top:6px;padding:8px;background:#ecfdf5;border:1px solid #16a34a;border-radius:8px;color:#14532d;font-weight:700">✅ '+esc(calc.kalem.ad)+' (UYAP Kod: '+esc(calc.kalem.kod)+'): '+paraFmt(calc.kalem.tutar)+' '+esc(pb)
+        +'<div style="font-weight:400">'+esc(calc.matrah_kaynak==="ilam_acik_tazminat"?"İlamda yazılı tutar aynen kullanıldı.":calc.matrah_kaynak==="odeme_emri"?"Ödeme emrindeki asıl alacaktan hesaplandı.":"İlamdaki tutarlardan hesaplandı; ödeme emri gerekli değildir.")+'</div></div>';
     }else if(calc.neden)html+='<div style="margin-top:6px;color:#92400e">'+esc(calc.neden)+'</div>';
     var labels={takip_asil_alacak:"İlamdaki asıl alacak",takip_cikisi:"İlamdaki takip çıkışı",iptal_edilen_tutar:"İtirazın iptal edildiği tutar",tazminat_tutar:"Açık tazminat tutarı",tazminat_orani:"Tazminat oranı",takip_dosya_no:"İcra dosya numarası"};
     if((d.itiraz_supheli_alanlar||[]).length)html+='<div style="margin-top:6px;padding:6px;background:#fce7f3;color:#9d174d;border-radius:6px;font-weight:700">'+d.itiraz_supheli_alanlar.map(function(k){return "Okunamadı / Doğrula: "+esc(labels[k]||k);}).join("<br>")+'</div>';
     html+='<div style="margin-top:5px;color:#7c2d12">Asıl alacak yeni takibe eklenmedi (tahsilde tekerrür koruması).</div>';
+    if(d.para_cezasi_bilgisi)html+='<div id="v1352ParaCezasi" style="margin-top:5px;color:#334155">'+esc(d.para_cezasi_bilgisi)+'</div>';
     info.innerHTML=html;
   }
 
@@ -1314,7 +1321,7 @@
       + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:8px">'
       + '<div><label style="font-weight:700;display:block">İcra Dairesi</label><input id="v129OeIcra" value="' + esc(oe.icra_dairesi || "") + '" style="width:100%;padding:5px;border-radius:6px;' + pembe("icra_dairesi") + '"/>' + dogrula("icra_dairesi") + '</div>'
       + '<div><label style="font-weight:700;display:block">İcra Dosya No</label><input id="v129OeDosyaNo" value="' + esc(oe.dosya_no || "") + '" style="width:100%;padding:5px;border-radius:6px;' + pembe("dosya_no") + '"/>' + dogrula("dosya_no") + '</div>'
-      + '<div><label style="font-weight:700;display:block">Ödeme Emri Asıl Alacak (TL)</label><input id="v129OeAsil" value="' + esc(oe.asil_alacak || "") + '" style="width:100%;padding:5px;border-radius:6px;' + pembe("asil_alacak") + '"/>' + dogrula("asil_alacak") + '</div>'
+      + '<div><label style="font-weight:700;display:block">Ödeme Emri Asıl Alacak (' + esc((sonIlamVerisi && sonIlamVerisi.takip_para_birimi) || 'TL') + ')</label><input id="v129OeAsil" value="' + esc(oe.asil_alacak || "") + '" style="width:100%;padding:5px;border-radius:6px;' + pembe("asil_alacak") + '"/>' + dogrula("asil_alacak") + '</div>'
       + '</div>'
       + '<div id="v129TazUyari" style="margin-bottom:8px"></div>'
       + '<button type="button" id="v129TazHesapBtn" style="padding:7px 14px;border-radius:8px;border:none;background:#0f766e;color:#fff;font-weight:700;cursor:pointer">%20 Tazminatı Hesapla</button>';
@@ -1354,7 +1361,7 @@
       }
       if (sonuc.kalem) {
         html += '<div style="padding:8px 10px;background:#ecfdf5;border:1.5px solid #16a34a;border-radius:8px;color:#14532d;font-weight:700">'
-          + '✅ Hesaplanan ' + esc(sonuc.kalem.ad) + ' (UYAP Kod: ' + esc(sonuc.kalem.kod) + '): <b>' + paraFmt(sonuc.kalem.tutar) + ' TL</b><br/>'
+          + '✅ Hesaplanan ' + esc(sonuc.kalem.ad) + ' (UYAP Kod: ' + esc(sonuc.kalem.kod) + '): <b>' + paraFmt(sonuc.kalem.tutar) + ' ' + esc((sonIlamVerisi && sonIlamVerisi.takip_para_birimi) || "TL") + '</b><br/>'
           + '<small>' + esc(sonuc.kalem.aciklama) + '</small><br/>'
           + '<small style="color:#7c2d12">ℹ️ ' + esc(sonuc.asil_alacak_eklenmedi_uyari || "") + '</small></div>';
       } else if (sonuc.neden) {
@@ -1457,7 +1464,7 @@
         '<div>'
         + '<div style="font-size:14px"><b style="color:#0f2a52">' + esc((k.alacakli && k.alacakli.ad) || "—") + '</b> → <b style="color:#7f1d1d">' + esc(boAd) + '</b>'
         + (k.ihtiyati_haciz_talebi ? ' <span style="background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:6px;font-size:11.5px;font-weight:800">İhtiyati Haciz İşaretli</span>' : '') + '</div>'
-        + '<div style="font-size:12.5px;color:#475569">' + esc(k.takip_turu || "Takip") + ' · ' + paraFmt(k.toplam_alacak) + ' ' + esc(k.para_birimi || "TL") + ' · ' + esc(k.tarih || "") + '</div>'
+        + '<div style="font-size:12.5px;color:#475569">' + esc(k.takip_turu || "Takip") + ' · ' + (k.para_toplamlari ? esc(k.para_toplamlari) : paraFmt(k.toplam_alacak) + ' ' + esc(k.para_birimi || "TL")) + ' · ' + esc(k.tarih || "") + '</div>'
         + '</div>'
         + '<div style="display:flex;gap:6px">'
         + '<button type="button" class="v129DilAc" style="padding:6px 10px;border-radius:8px;border:none;background:#0284c7;color:#fff;font-weight:700;cursor:pointer">📝 İhtiyati Haciz Dilekçesi Hazırla</button>'
@@ -1553,6 +1560,1095 @@
     setTimeout(baslat, 60);
   }
 
+
+  // v1.35.2: Masaüstü ile aynı ilam ayrıştırıcısı (ortak kurallardan üretildi).
+  var X32=(function(){
+  function T(x){
+    if(x===null||x===undefined||x===false||x===0||x==="")return false;
+    if(typeof x==="number"&&isNaN(x))return false;
+    if(Array.isArray(x))return x.length>0;
+    if(typeof x==="object"&&!(x instanceof RegExp)&&!x.__x)return Object.keys(x).length>0;
+    return true;
+  }
+  function AND(a){var v=null;for(var i=0;i<a.length;i++){v=a[i]();if(!T(v))return v;}return v;}
+function OR(a){var v=null;for(var i=0;i<a.length;i++){v=a[i]();if(T(v))return v;}return v;}
+function obj(x){return x!==null&&typeof x==="object"&&!Array.isArray(x);}
+  function I(x){if(x==null)throw new TypeError("none");if(Array.isArray(x))return x;if(typeof x==="string")return Array.from(x);return Object.keys(x);}
+  function E(a,b){
+    if(a==null&&b==null)return true;
+    if(a===b)return true;
+    if(Array.isArray(a)&&Array.isArray(b))return a.length===b.length&&a.every(function(v,i){return E(v,b[i]);});
+    return false;
+  }
+  function C(a,b){if(typeof b==="string")return b.indexOf(a)>=0;if(Array.isArray(b))return b.some(function(v){return E(v,a);});if(obj(b))return Object.prototype.hasOwnProperty.call(b,a);return false;}
+  function A(a,b){if(Array.isArray(a)&&Array.isArray(b))return a.concat(b);return a+b;}
+  function G(x,k){if(typeof x==="number"||typeof x==="boolean")return x;if(Array.isArray(x)||typeof x==="string"){if(k<0)k+=x.length;return x[k];}if(obj(x))return Object.prototype.hasOwnProperty.call(x,k)?x[k]:undefined;return x[k];}
+  function S(x,a,b){return x.slice(a===undefined?0:a,b===undefined?x.length:b);}
+  function D(x,extra){var o=Object.assign({},x||{});if(extra)Object.assign(o,extra);return o;}
+  function U(a){var o=[];a.forEach(function(x){if(!o.some(function(y){return E(x,y);}))o.push(x);});return o;}
+  function CMP(a,b){if(Array.isArray(a)&&Array.isArray(b)){for(var i=0;i<Math.min(a.length,b.length);i++){var c=CMP(a[i],b[i]);if(c)return c;}return a.length-b.length;}return a<b?-1:a>b?1:0;}
+  function SO(a,key,rev){var o=I(a).slice();if(key||rev||true){o.sort(function(x,y){var c=CMP(key?key(x):x,key?key(y):y);return rev?-c:c;});}return o;}
+  function MX(a,key){return a.reduce(function(b,x){return CMP(key?key(x):x,key?key(b):b)>0?x:b;},a[0]);}
+  function L(x){return obj(x)?Object.keys(x).length:x.length;}
+function len(x){return L(x);}
+  function ST(x){return x==null?"None":typeof x==="boolean"?(x?"True":"False"):String(x);}
+
+  function RX(p,fl){
+    if(obj(p)&&p.__re)return p;
+    fl=fl||0;p=String(p);
+    p=p.replace(/^\(\?([im]+)\)/,function(_,f){if(f.indexOf("i")>=0)fl|=2;if(f.indexOf("m")>=0)fl|=8;return "";});
+    var q="",cl=false;
+    for(var i=0;i<p.length;i++){
+      var c=p[i];
+      if(c==="\\"){
+        var n=p[++i];
+        if(n==="w")q+=cl?"\\w\\u00C0-\\u024F":"[\\w\\u00C0-\\u024F]";
+        else q+="\\"+n;
+      }else{
+        if(c==="[")cl=true;
+        else if(c==="]"&&cl)cl=false;
+        q+=c;
+      }
+    }
+    var flags="d"+(fl&2?"i":"")+(fl&8?"m":"");
+    return {__re:true,__x:true,p:q,flags:flags};
+  }
+  function M(m){return m?{__x:true,m:m}:null;}
+  function rx(p,fl,extra,prefix){var r=RX(p,fl);return new RegExp((prefix||"")+r.p,r.flags+(extra||""));}
+  var RE={
+    I:2,
+    compile:function(p,f){return RX(p,f);},
+    search:function(p,s,f){return M(rx(p,f).exec(s));},
+    match:function(p,s,f){return matchStart(p,s,f,false);},
+    fullmatch:function(p,s,f){return matchStart(p,s,f,true);},
+    finditer:function(p,s,f){return Array.from(String(s).matchAll(rx(p,f,"g"))).map(M);},
+    split:function(p,s,f){return String(s).split(rx(p,f));},
+    sub:function(p,r,s,count,f){return String(s).replace(rx(p,f,"g"),typeof r==="function"?r:function(){return r;});}
+  };
+  function matchStart(p,s,f,full){var r=RX(p,f);return M(new RegExp("^(?:"+r.p+")"+(full?"$":""),r.flags).exec(s));}
+
+  function strip(s,chars,right){
+    s=String(s);
+    if(chars===undefined)return right?s.trimEnd():s.trim();
+    var a=0,b=s.length;
+    if(!right)while(a<b&&chars.indexOf(s[a])>=0)a++;
+    while(b>a&&chars.indexOf(s[b-1])>=0)b--;
+    return s.slice(a,b);
+  }
+  function CALL(x,name,args,kw){
+    kw=kw||{};
+    if(obj(x)&&x.__re)return RE[name].apply(null,[x,...args]);
+    if(obj(x)&&x.__x&&Array.isArray(x.m)){
+      var m=x.m;
+      if(name==="group"){var i=args.length?args[0]:0;return m[i]===undefined?null:m[i];}
+      if(name==="start"||name==="end"){
+        var j=args.length?args[0]:0;
+        if(!j)return name==="start"?m.index:m.index+m[0].length;
+        if(m.indices&&m.indices[j])return m.indices[j][name==="start"?0:1];
+        throw new Error("capture index unavailable");
+      }
+    }
+    switch(name){
+      case "get":return obj(x)&&Object.prototype.hasOwnProperty.call(x,args[0])?x[args[0]]:(args.length>1?args[1]:null);
+      case "append":x.push(args[0]);return null;
+      case "extend":x.push.apply(x,I(args[0]));return null;
+      case "strip":return strip(x,args[0],false);
+      case "rstrip":return strip(x,args.length?args[0]:undefined,true);
+      case "replace":return x.split(args[0]).join(args[1]);
+      case "split":return args.length&&args[0]!=null?x.split(args[0]):(x.trim()?x.trim().split(/\s+/):[]);
+      case "update":Object.assign(x,args[0]);return null;
+      case "setdefault":if(!Object.prototype.hasOwnProperty.call(x,args[0]))x[args[0]]=args[1];return x[args[0]];
+      case "pop":var v=Object.prototype.hasOwnProperty.call(x,args[0])?x[args[0]]:(args.length>1?args[1]:null);delete x[args[0]];return v;
+      case "join":return I(args[0]).join(x);
+      case "isdigit":return /^[0-9]+$/.test(x);
+      case "startswith":return x.startsWith(args[0]);
+      case "lower":return x.toLowerCase();
+    }
+    throw new Error("Unsupported method "+name);
+  }
+
+var _x32_eski_matrah=v132Cikar;
+var _x32_eski_uygula=v132Uygula;
+var _x32_eski_hesapla=v132Hesapla;
+var V132_SAYISAL=NUM132;
+var _X32_NUM="(?:\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?|\\d+\\.\\d{1,2})";
+var _X32_CUR="(?:turk lirasi|abd dolari|avrupa euro|ingiliz sterlini|isvicre franki|euro|eur|avro|usd|dolar|gbp|sterlin|chf|tl|€|\\$|£|₺)";
+var _X32_MONEY=RE.compile(A(A(A(A(A(A("(?<![\\d.,])(",_X32_NUM),")\\s*("),_X32_CUR),")(?![a-z0-9])|(?<![a-z0-9])(€|\\$|£|₺|eur|euro|usd|gbp|chf)\\s*("),_X32_NUM),")(?![\\d.,])"));
+var _X32_DATE="(\\d{1,2}[./]\\d{1,2}[./]\\d{4})";
+function x32_para_norm(v){
+  var s;
+  s=CALL(f132(v),"strip",[]);
+  if(T((C(s,["tl","try","₺","turk lirasi","prbrmtl"])))){
+    return "TL";
+  }
+  if(T((C(s,["eur","euro","avro","€","avrupa euro","prbrmeur"])))){
+    return "EUR";
+  }
+  if(T((C(s,["usd","dolar","abd dolari","$","prbrmusd"])))){
+    return "USD";
+  }
+  if(T((C(s,["gbp","sterlin","ingiliz sterlini","£","prbrmgbp"])))){
+    return "GBP";
+  }
+  if(T((C(s,["chf","isvicre franki","prbrm chf","prbrmchf"])))){
+    return "CHF";
+  }
+  return "";
+}
+function _x32_sayi(s){
+  var p;
+  if(T((C(",",s)))){
+    return Number(CALL(CALL(s,"replace",[".",""]),"replace",[",","."]));
+  }
+  if(T((C(".",s)))){
+    p=CALL(s,"split",["."]);
+    if(T(OR([()=>(((L(p)>2))),()=>((E(L(G(p,(-1))),3)))]))){
+      return Number(CALL(s,"replace",[".",""]));
+    }
+  }
+  return Number(s);
+}
+function _x32_paralar(f){
+  var c,m,n,out;
+  out=[];
+  for(const _v1 of I(CALL(_X32_MONEY,"finditer",[f]))){
+    m=_v1;
+    n=OR([()=>(CALL(m,"group",[1])),()=>(CALL(m,"group",[4]))]);
+    c=OR([()=>(CALL(m,"group",[2])),()=>(CALL(m,"group",[3]))]);
+    CALL(out,"append",[{["v"]:_x32_sayi(n),["p"]:x32_para_norm(c),["s"]:CALL(m,"start",[]),["e"]:CALL(m,"end",[]),["n"]:n}]);
+  }
+  return out;
+}
+function _x32_tur(f){
+  var c,classify,head,m;
+  m=RE.search("(?m)^\\s*(?:dava(?:\\s+turu|\\s+konusu)?|konu)\\s*[:：]\\s*([^\\n]+)",f);
+  head=(T(m)?CALL(m,"group",[1]):"");
+  function classify(s){
+    if(T(RE.search("itirazin\\s+iptali",s))){
+      return "67";
+    }
+    if(T(RE.search("menfi\\s+tespit",s))){
+      return "72";
+    }
+    if(T(AND([()=>(RE.search("\\b68\\s*[/.\\-]?\\s*a\\b",s)),()=>(RE.search("imza|itiraz",s))]))){
+      return "68a";
+    }
+    if(T(RE.search("imzaya\\s+(?:itiraz|itiraz)|imza\\s+itiraz",s))){
+      return "170";
+    }
+    return "";
+  }
+  c=(T(head)?classify(head):"");
+  if(T(c)){
+    return c;
+  }
+  if(T(RE.search("itirazin\\s+iptali",f))){
+    return "67";
+  }
+  if(T(AND([()=>(RE.search("\\bmenfi\\s+tespit",f)),()=>(RE.search("dava\\w*\\s+menfi\\s+tespit|menfi\\s+tespit\\s+davasi",f))]))){
+    return "72";
+  }
+  if(T(AND([()=>(RE.search("kambiyo",f)),()=>(RE.search("imzaya\\s+itiraz",f))]))){
+    return "170";
+  }
+  if(T(AND([()=>(RE.search("\\b68\\s*/?\\s*a\\b",f)),()=>(RE.search("imzaya\\s+itiraz",f))]))){
+    return "68a";
+  }
+  if(T(RE.search("imzaya\\s+itiraz\\s*(?:davasi|in)|dava,?\\s*imzaya\\s+itiraz",f))){
+    return "170";
+  }
+  if(T(AND([()=>(head),()=>(RE.search("borca\\s+itiraz",head)),()=>(RE.search("169\\s*/?\\s*a\\b",f))]))){
+    return "169a";
+  }
+  if(T(AND([()=>(head),()=>(RE.search("imza",head))]))){
+    return "170";
+  }
+  return "";
+}
+function _x32_hukum(metin){
+  var f,hits;
+  f=f132(metin);
+  hits=I(RE.finditer("(?m)^\\s*(?:h\\s*u\\s*k\\s*u\\s*m|s\\s*o\\s*n\\s*u\\s*c)\\s*(?:[:\\-]|$)|\\bh\\s*u\\s*k\\s*u\\s*m\\s*:",f)).slice();
+  if(T(AND([()=>(hits),()=>((E(L(f),L(metin))))]))){
+    return [S(metin,CALL(G(hits,(-1)),"end",[]),undefined),true];
+  }
+  if(T(hits)){
+    return [S(f,CALL(G(hits,(-1)),"end",[]),undefined),true];
+  }
+  return ["",false];
+}
+function _x32_parcala(text){
+  var out,p,parts,q,t;
+  t=CALL(ST(OR([()=>(text),()=>("")])),"replace",["\r",""]);
+  t=CALL(RE.sub("\\s+"," ",t),"strip",[]);
+  parts=RE.split("\\s+(?=\\d{1,2}\\s*[-)]\\s+)|(?<=[;])\\s+|(?<=[.!?])\\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü])",t);
+  out=[];
+  for(const _v2 of I(parts)){
+    p=_v2;
+    for(const _v3 of I(RE.split("(?<=,)\\s+(?=(?:davali|davalidan|davaci|davacidan|vekalet|yargilama)\\b)",p,0,RE.I))){
+      q=_v3;
+      if(T(CALL(q,"strip",[]))){
+        CALL(out,"append",[CALL(q,"strip",[])]);
+      }
+    }
+  }
+  return out;
+}
+var _X32_WORDS={["on"]:10,["yirmi"]:20,["otuz"]:30,["kirk"]:40,["elli"]:50,["yirmi bes"]:25,["on bes"]:15};
+var _X32_RATE=RE.compile("(?:%|\\byuzde\\s*)\\s*(\\d{1,3}(?:[.,]\\d+)?|yirmi\\s+bes|on\\s+bes|yirmi\\w*|otuz\\w*|kirk\\w*|elli\\w*|on(?:u|un|u\\w*)?\\b)|(?<![\\d.,])(\\d{1,3}(?:[.,]\\d+)?)\\s*%");
+function _x32_oranlar(c){
+  var a,after,before,ceza,e,end,i,m,pc,pt,rates,s,taz,v,w;
+  rates=[];
+  for(const _v4 of I(CALL(_X32_RATE,"finditer",[c]))){
+    m=_v4;
+    a=OR([()=>(CALL(m,"group",[1])),()=>(CALL(m,"group",[2]))]);
+    if(T(CALL(G(a,0),"isdigit",[]))){
+      v=Number(CALL(a,"replace",[",","."]));
+    }else{
+      a=RE.sub("\\s+"," ",a);
+      v=0;
+      for(const _v5 of I(SO(_X32_WORDS,len,true))){
+        w=_v5;
+        if(T(CALL(a,"startswith",[w]))){
+          v=G(_X32_WORDS,w);
+          break;
+        }
+      }
+    }
+    CALL(rates,"append",[[CALL(m,"start",[]),CALL(m,"end",[]),Number(v)]]);
+  }
+  [taz,ceza]=[[],[]];
+  for(const _v6 of I(I(rates).map((x,i)=>[i,x]))){
+    [i,[s,e,v]]=_v6;
+    end=(T(((A(i,1)<L(rates))))?G(G(rates,A(i,1)),0):L(c));
+    after=S(c,e,end);
+    pt=RE.search("tazminat",after);
+    pc=RE.search("para\\s*ceza|idari\\s+para|hazine",after);
+    if(T(AND([()=>(pc),()=>(OR([()=>((!T(pt))),()=>(((CALL(pc,"start",[])<CALL(pt,"start",[]))))]))]))){
+      CALL(ceza,"append",[v]);
+    }else{
+      if(T(pt)){
+        CALL(taz,"append",[v]);
+      }else{
+        before=S(c,(T(i)?G(G(rates,(i-1)),1):0),s);
+        if(T(RE.search("tazminat\\w*\\s*(?:olarak|:)?\\s*$",before))){
+          CALL(taz,"append",[v]);
+        }else{
+          if(T(RE.search("para\\s*cezas\\w*\\s*(?:olarak|:)?\\s*$",before))){
+            CALL(ceza,"append",[v]);
+          }
+        }
+      }
+    }
+  }
+  return [taz,ceza];
+}
+function _x32_ozellik(d){
+  return AND([()=>((obj(d))),()=>(T(CALL(d,"get",["tazminat_ilam_turu"])))]);
+}
+function _x32_taraf(name){
+  name=CALL(RE.sub("\\s+"," ",OR([()=>(name),()=>("")])),"strip",[" ,;:-"]);
+  return {["ad"]:name,["tip"]:(T(RE.search("sirket|ltd|limited|anonim|a\\.s|banka|kooperatif",f132(name)))?"kurum":"kisi"),["kimlik"]:"",["adres"]:""};
+}
+function _x32_detay(metin){
+  var al,bo,d,dn,dt,f,idx,m,office,office_end,pm,pre,si,stop,t,tok;
+  t=CALL(RE.sub("\\s+"," ",ST(OR([()=>(metin),()=>("")]))),"strip",[]);
+  f=f132(t);
+  if(T(((!E(L(f),L(t)))))){
+    t=f;
+  }
+  d={};
+  for(const _v7 of I(RE.finditer("\\bicra\\s+(?:mudurlugu|dairesi|mud\\.)(?:['’]?(?:nin|nun|in|un))?",f))){
+    m=_v7;
+    dn=RE.match("[\\s:,]*(?:(?:dosya|esas)\\s*(?:no|numarasi)?\\s*[:.]?\\s*)?(\\d{4}\\s*/\\s*\\d+)",S(f,CALL(m,"end",[]),A(CALL(m,"end",[]),100)));
+    if(T((!T(dn)))){
+      continue;
+    }
+    pre=I(RE.finditer("\\S+",S(t,undefined,CALL(m,"start",[])))).slice();
+    if(T((!T(pre)))){
+      continue;
+    }
+    idx=(L(pre)-1);
+    si=A(idx,1);
+    if(T(RE.fullmatch("\\d{1,2}\\.?",CALL(G(pre,idx),"group",[])))){
+      si=idx;
+      idx=(idx-1);
+    }
+    if(T(((idx<0)))){
+      continue;
+    }
+    tok=CALL(CALL(G(pre,idx),"group",[]),"rstrip",[":,"]);
+    stop=U(["davaci","davacinin","davali","davalinin","alacakli","alacaklinin","borclu","borclunun","ve","ile","ilgili","bu","soz","konusu","uyarinca","ayrica","davalinin"]);
+    if(T(OR([()=>((!T(RE.fullmatch("[A-Za-zÇĞİÖŞÜçğıöşüâîûÂÎÛ]+",tok)))),()=>((C(f132(tok),stop)))]))){
+      continue;
+    }
+    si=idx;
+    if(T(AND([()=>(((idx>0))),()=>((C(f132(CALL(G(pre,(idx-1)),"group",[])),["istanbul","ankara","izmir","konya","bursa","antalya","adana","mersin","kocaeli","diyarbakir"])))]))){
+      si=(idx-1);
+    }
+    office_end=A(CALL(m,"start",[]),CALL(RE.match("icra\\s+(?:mudurlugu|dairesi|mud\\.)",S(f,CALL(m,"start",[]),undefined)),"end",[]));
+    office=CALL(S(t,CALL(G(pre,si),"start",[]),office_end),"strip",[]);
+    d["takip_icra_dairesi"]=office;
+    d["takip_dosya_no"]=A(RE.sub("\\s+","",CALL(dn,"group",[1]))," E.");
+    break;
+  }
+  pm=RE.search("\\balacakli\\s+(?:olan\\s+)?(.{2,220}?)\\s+tarafindan\\s+borclu(?:lar)?\\s+(?:olan\\s+)?(.{2,260}?)\\s+(?:hakkinda|aleyhine|aleyhinde)\\b",f);
+  if(T(pm)){
+    al=S(t,CALL(pm,"start",[1]),CALL(pm,"end",[1]));
+    bo=S(t,CALL(pm,"start",[2]),CALL(pm,"end",[2]));
+    al=G(RE.split("[,;]",al),0);
+    d["takip_alacakli"]=CALL(al,"strip",[]);
+    d["takip_borclular"]=(()=>{const _out=[];for(const _v8 of I(RE.split("\\s+ve\\s+|\\s*,\\s*",bo,0,RE.I))){const x=_v8;if(T(CALL(x,"strip",[]))){_out.push(CALL(x,"strip",[]));}}return _out;})();
+  }
+  function dt(labels,before){
+    var lab,m;
+    for(const _v9 of I(labels)){
+      lab=_v9;
+
+    }
+    lab=A(A("(?:",CALL("|","join",[labels])),")");
+    m=RE.search(A(A(A(A(A(A(_X32_DATE,"\\s*(?:tarihli\\s+)?"),lab),"|(?:"),lab),")\\s*(?:tarihi)?\\s*[:：]?\\s*"),_X32_DATE),f);
+    if(T(m)){
+      return CALL(OR([()=>(CALL(m,"group",[1])),()=>(CALL(m,"group",[2]))]),"replace",[".","/"]);
+    }
+    return "";
+  }
+  d["senet_tanzim_tarihi"]=dt(["tanzim(?:\\s+tarihli|\\s+tarihi)?","duzenleme(?:\\s+tarihli|\\s+tarihi)?","keside(?:\\s+tarihli|\\s+tarihi)?"],true);
+  d["senet_vade_tarihi"]=dt(["vade(?:\\s+tarihli|\\s+tarihi|li)?","vadeli"],true);
+  if(T((!T(G(d,"senet_tanzim_tarihi"))))){
+    CALL(d,"pop",["senet_tanzim_tarihi"]);
+  }
+  if(T((!T(G(d,"senet_vade_tarihi"))))){
+    CALL(d,"pop",["senet_vade_tarihi"]);
+  }
+  return d;
+}
+function _x32_red(c){
+  return T(RE.search("tazminat\\w*.{0,100}(?:reddine|reddedilmesine|yer olmadigina|hukum kurulmasina yer olmadigina)|tazminat\\w*\\s+(?:talebinin|isteginin)\\s+red",c));
+}
+function _x32_ozel(metin,tur){
+  var _,a70,ad,after,aj,asil,award,b,b0,b35,bases,before,best,c,c0,candidates,ceza_var,cezalar,chosen,chosen_list,cikis,clauses,cr,d,dayan,f,flat_parts,hf,hukum,iptal,j,k,kalemler,karar,kind,kismi,kod,lehine,m,matrah_turu,md,ms,open_taz,oran,para,part,pays,prio,rc,red,ret,rol_ayir,rt,same,side,sup,tazcl,totals,unique,usable,var_x;
+  [hukum,var_x]=_x32_hukum(metin);
+  f=f132(metin);
+  if(T(var_x)){
+    clauses=_x32_parcala(hukum);
+  }else{
+    clauses=(()=>{const _out=[];for(const _v10 of I(_x32_parcala(metin))){const c=_v10;if(T(AND([()=>(RE.search("(?:odenmesine|verilmesine|alinmasina|mahkum edilmesine|hukmedilmesine|tahsiline)",f132(c))),()=>((!T(RE.search("talep|maddesine gore|kanun|mahkum eder",f132(c)))))]))){_out.push(c);}}return _out;})();
+  }
+  hf=(T(var_x)?f132(hukum):f);
+  kismi=T(RE.search("kismen\\s+kabul|kismen\\s+kabulune",hf));
+  ret=AND([()=>(T(RE.search("(?:davanin|davasinin|itirazin|itirazinin)\\s+(?:reddine|reddi)",hf))),()=>((!T(RE.search("(?:davanin|davasinin|itirazin|itirazinin)\\s+(?:kismen\\s+)?kabulune",hf)))),()=>((!T(kismi)))]);
+  tazcl=[];
+  red=false;
+  cezalar=[];
+  ceza_var=false;
+  for(const _v11 of I(clauses)){
+    b=_v11;
+    c=f132(b);
+    [rt,rc]=_x32_oranlar(c);
+    if(T(RE.search("para\\s*ceza",c))){
+      ceza_var=true;
+      CALL(cezalar,"extend",[rc]);
+    }
+    if(T(((!C("tazminat",c))))){
+      continue;
+    }
+    if(T(AND([()=>(RE.search("\\b(?:maddi|manevi)\\s+tazminat",c)),()=>((!T(RE.search("kotu\\s*niyet|inkar|%",c))))]))){
+      continue;
+    }
+    if(T(AND([()=>(RE.search("vekalet\\s+ucret|yargilama\\s+gider",c)),()=>((!T(RE.search("%|yuzde",c))))]))){
+      continue;
+    }
+    if(T(_x32_red(c))){
+      red=true;
+      continue;
+    }
+    if(T((!T(RE.search("tazminat|",c))))){
+      continue;
+    }
+    award=RE.search("odenmesine|verilmesine|alinmasina|mahkum|hukmedil|tahsiline|tazminata|tazminati.{0,80}(?:ode|veril)",c);
+    if(T((!T(award)))){
+      continue;
+    }
+    CALL(tazcl,"append",[b]);
+  }
+  if(T((!T(tazcl)))){
+    return {};
+  }
+  b0=G(tazcl,0);
+  c0=f132(b0);
+  [rt,_]=_x32_oranlar(c0);
+  oran=(T(rt)?G(rt,0):20.0);
+  if(T(ret)){
+    lehine="davali";
+  }else{
+    lehine="davaci";
+  }
+  if(T(RE.search("davaci(?:lar)?dan\\s+alinarak\\s+davali|davali(?:lar)?\\s+lehine|davali(?:lar)?ya\\s+(?:verilmesine|odenmesine)|borclu(?:lar)?dan\\s+alinarak\\s+alacakli|alacakliya\\s+(?:verilmesine|odenmesine)",c0))){
+    lehine="davali";
+  }else{
+    if(T(RE.search("davali(?:lar)?dan\\s+alinarak\\s+davaci|davaci(?:lar)?\\s+lehine|davaci(?:lar)?ya\\s+(?:verilmesine|odenmesine|odeme)|alacakli(?:lar)?dan\\s+alinarak\\s+borclu|borclu(?:lar)?ya\\s+(?:verilmesine|odenmesine)",c0))){
+      lehine="davaci";
+    }else{
+      if(T(OR([()=>(RE.search("\\bdavaci(?:nin|larin)\\b.{0,120}(?:tazminat.{0,50}(?:mahkum|odeme)|odemesine)",c0)),()=>(RE.search("\\bborclu(?:nun|larin)\\b.{0,140}tazminata",c0))]))){
+        lehine="davali";
+      }else{
+        if(T(RE.search("\\balacakli(?:nin|larin)\\b|\\bdavali(?:nin|larin)\\b",c0))){
+          lehine="davaci";
+        }
+      }
+    }
+  }
+  function rol_ayir(c){
+    var after,after0,bases,before,end,ex,j,m,ms,pays,st;
+    ms=_x32_paralar(c);
+    [bases,pays]=[[],[]];
+    for(const _v12 of I(I(ms).map((x,i)=>[i,x]))){
+      [j,m]=_v12;
+      end=(T(((A(j,1)<L(ms))))?G(G(ms,A(j,1)),"s"):L(c));
+      st=(T(j)?G(G(ms,(j-1)),"e"):0);
+      after=S(c,G(m,"e"),end);
+      before=S(c,st,G(m,"s"));
+      ex=CALL(RE.sub("^\\s*['’]?\\s*(?:lik|luk|nin|nun|in|un|yi|yu|i|u)?\\b","",after),"strip",[]);
+      after0=CALL(after,"strip",[]);
+      if(T(OR([()=>(RE.match("(?:['’][a-z]+\\s*)?(?:oraninda\\s+)?para\\s*ceza",after0)),()=>(RE.search("para\\s*cezas\\w*\\s*(?:olarak|:)?\\s*$",before))]))){
+        continue;
+      }
+      if(T(OR([()=>(RE.search("(?:vekalet|yargilama|harc)\\w*\\s*$",before)),()=>(RE.match("\\s*(?:vekalet|yargilama|harc)",after0))]))){
+        continue;
+      }
+      if(T(AND([()=>(RE.match("(?:\\s*['’]?\\s*[a-z]+)?\\s*(?:(?:icra|kotu\\s*niyet|inkar)\\s+)*tazminat",after0)),()=>((!T(RE.match("\\s*(?:uzerinden|un\\s)",after0))))]))){
+        CALL(pays,"append",[m]);
+      }else{
+        if(T(OR([()=>(RE.search("(?:%|yuzde).{0,65}(?:olan|karsiligi|tekabul eden|esdegeri|hesaplanan)\\s*$",before)),()=>(RE.search("tazminat\\w*\\s*(?:olarak|:|=)\\s*$",before))]))){
+          CALL(pays,"append",[m]);
+        }else{
+          if(T(AND([()=>((!T(rt))),()=>((!T(RE.match("\\s*(?:['’][a-z]+)?\\s*(?:uzerinden|asil|alacag)",after0))))]))){
+            CALL(pays,"append",[m]);
+          }else{
+            CALL(bases,"append",[m]);
+          }
+        }
+      }
+    }
+    return [bases,pays];
+  }
+  [bases,pays]=rol_ayir(c0);
+  sup=[];
+  candidates=[];
+  flat_parts=_x32_parcala(metin);
+  for(const _v13 of I(flat_parts)){
+    part=_v13;
+    c=f132(part);
+    ms=_x32_paralar(c);
+    for(const _v14 of I(I(ms).map((x,i)=>[i,x]))){
+      [j,m]=_v14;
+      before=S(c,(T(j)?G(G(ms,(j-1)),"e"):0),G(m,"s"));
+      after=S(c,G(m,"e"),(T(((A(j,1)<L(ms))))?G(G(ms,A(j,1)),"s"):L(c)));
+      b35=S(before,(-45),undefined);
+      a70=S(after,undefined,90);
+      aj=CALL(RE.sub("^\\s*['’][a-z]+","",a70),"strip",[]);
+      if(T(RE.match("(?:(?:oraninda|tutarinda)\\s+)?(?:vekalet|yargilama|harc|para\\s*ceza|islemis\\s+faiz|faiz|manevi|maddi)",aj))){
+        continue;
+      }
+      if(T(RE.search("(?:vekalet\\s+ucreti|yargilama\\s+gideri|islemis\\s+faiz|faiz|harc)\\s*[:=]?\\s*$",b35))){
+        continue;
+      }
+      if(T(RE.match("(?:\\s*\\w+\\s+){0,2}",""))){
+
+      }
+      prio=0;
+      kind="asil";
+      if(T(RE.match("(?:lik|luk|liklik)?\\s*(?:(?:miktarli|bedelli|tutarli|degerinde|tutarinda|bedelinde|miktarinda|bedelindeki|miktarindaki|tutarindaki)\\s+)?(?:\\w+\\s+){0,2}?(?:senet|sened|bono|cek)",aj))){
+        prio=90;
+      }else{
+        if(T(RE.match("(?:lik|luk)?\\s*(?:asil\\s+alacak|asil\\s+alacag|ana\\s*para|asil\\s+borc)",aj))){
+          prio=80;
+        }else{
+          if(T(RE.search("(?:asil\\s+alacak|asil\\s+borc|ana\\s*para)\\w*\\s*(?:olan|tutari|miktari|:|=)?\\s*[:=]?\\s*$",b35))){
+            prio=80;
+          }else{
+            if(T(OR([()=>(RE.match("(?:lik|luk)?\\s*(?:takip\\s+cikisi|toplam\\s+takip|toplam\\s+alacak)",aj)),()=>(RE.search("(?:takip\\s+cikisi|takip\\s+toplami)\\s*[:=]?\\s*$",b35))]))){
+              prio=60;
+              kind="cikis";
+            }else{
+              if(T(RE.search("(?:borclu\\s+olmadig|borclu\\s+degil)",a70))){
+                prio=50;
+              }else{
+                if(T(RE.search("icra\\s+takib|takip\\s+basla|takibe\\s+gec|takip\\s+yap|takibe\\s+konu|takip\\s+baslat",c))){
+                  if(T((!T(RE.search("tazminat|para\\s*ceza|vekalet|yargilama|harc",S(aj,undefined,35)))))){
+                    prio=40;
+                    if(T(RE.search("toplam\\s*$",b35))){
+                      kind="cikis";
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if(T(prio)){
+        CALL(candidates,"append",[D(m,{["prio"]:prio,["kind"]:kind})]);
+      }
+    }
+  }
+  asil=0.0;
+  cikis=0.0;
+  iptal=0.0;
+  open_taz=0.0;
+  para="";
+  matrah_turu="";
+  if(T(pays)){
+    open_taz=G(G(pays,0),"v");
+    para=G(G(pays,0),"p");
+  }
+  if(T(bases)){
+    chosen=G(bases,0);
+    if(T((!T(para)))){
+      para=G(chosen,"p");
+    }
+    if(T((E(G(chosen,"p"),para)))){
+      if(T(kismi)){
+        iptal=G(chosen,"v");
+      }else{
+        asil=G(chosen,"v");
+        matrah_turu="asil_alacak";
+      }
+    }else{
+      CALL(sup,"append",["tazminat_tutar"]);
+    }
+  }
+  if(T(AND([()=>(kismi),()=>((!T(bases)))]))){
+    for(const _v15 of I(clauses)){
+      part=_v15;
+      c=f132(part);
+      if(T(AND([()=>(RE.search("borclu\\s+olmadig|iptaline|durdurulmasina",c)),()=>(((!C("tazminat",c))))]))){
+        ms=(()=>{const _out=[];for(const _v16 of I(_x32_paralar(c))){const m=_v16;if(T(OR([()=>((!T(para))),()=>((E(G(m,"p"),para)))]))){_out.push(m);}}return _out;})();
+        if(T(ms)){
+          iptal=G(G(ms,0),"v");
+          para=OR([()=>(para),()=>(G(G(ms,0),"p"))]);
+          break;
+        }
+      }
+    }
+  }
+  usable=(()=>{const _out=[];for(const _v17 of I(candidates)){const m=_v17;if(T((E(G(m,"kind"),"asil")))){_out.push(m);}}return _out;})();
+  if(T(usable)){
+    best=MX((()=>{const _out=[];for(const _v18 of I(usable)){const m=_v18;_out.push(G(m,"prio"));}return _out;})(),null);
+    chosen_list=(()=>{const _out=[];for(const _v19 of I(usable)){const m=_v19;if(T((E(G(m,"prio"),best)))){_out.push(m);}}return _out;})();
+    if(T(para)){
+      same=(()=>{const _out=[];for(const _v20 of I(chosen_list)){const m=_v20;if(T((E(G(m,"p"),para)))){_out.push(m);}}return _out;})();
+      if(T(same)){
+        chosen_list=same;
+      }else{
+        CALL(sup,"append",["takip_asil_alacak"]);
+        chosen_list=[];
+      }
+    }
+    if(T(chosen_list)){
+      chosen=G(chosen_list,0);
+      para=OR([()=>(para),()=>(G(chosen,"p"))]);
+      unique=U((()=>{const _out=[];for(const _v21 of I(chosen_list)){const m=_v21;_out.push([G(m,"v"),G(m,"p")]);}return _out;})());
+      if(T(AND([()=>(((L(unique)>1))),()=>((!T(bases)))]))){
+        CALL(sup,"append",["takip_asil_alacak"]);
+      }
+      if(T((!T(asil)))){
+        asil=G(chosen,"v");
+      }
+      if(T(AND([()=>((!T(matrah_turu))),()=>((!T(iptal)))]))){
+        matrah_turu="asil_alacak";
+      }
+    }
+  }
+  totals=(()=>{const _out=[];for(const _v22 of I(candidates)){const m=_v22;if(T((E(G(m,"kind"),"cikis")))){_out.push(m);}}return _out;})();
+  if(T(totals)){
+    if(T((!T(para)))){
+      para=G(G(totals,0),"p");
+    }
+    if(T((E(G(G(totals,0),"p"),para)))){
+      cikis=G(G(totals,0),"v");
+    }
+  }
+  if(T(AND([()=>(RE.search("takip\\s+cikisi",c0)),()=>(cikis),()=>((!T(iptal)))]))){
+    matrah_turu="takip_cikisi";
+  }
+  if(T((!T(para)))){
+    para="TL";
+  }
+  d=_x32_detay(metin);
+  CALL(d,"update",[{["itirazin_iptali_mi"]:true,["tazminat_ilam_turu"]:tur,["takip_para_birimi"]:para,["takip_asil_alacak"]:asil,["takip_cikisi"]:cikis,["iptal_edilen_tutar"]:iptal,["tazminat_tutar"]:open_taz,["tazminat_orani"]:oran,["_v132_oran_acik"]:true,["tazminat_turu"]:(T((E(lehine,"davaci")))?"kotu_niyet":"icra_inkar"),["tazminat_lehine"]:lehine,["tazminat_matrah_turu"]:matrah_turu,["tazminat_reddedildi"]:false,["itiraz_supheli_alanlar"]:SO(U(I(sup)),null,false),["_v132_diger_tazminatlar"]:[],["hukum_sonucu"]:(T(kismi)?"kismen_kabul":(T(ret)?"ret":"tam_kabul"))}]);
+  CALL(d,"setdefault",["takip_icra_dairesi",""]);
+  CALL(d,"setdefault",["takip_dosya_no",""]);
+  d["_x32_asgari"]=T(RE.search("asagi\\s+olmamak|az\\s+olmamak|en\\s+az|altinda\\s+olmamak",c0));
+  if(T(ceza_var)){
+    cr=(T(cezalar)?G(cezalar,0):0);
+    if(T(cr)){
+      d["para_cezasi_bilgisi"]=A(A("Bilgi: İlamdaki %",String(cr))," para cezası Hazineye aittir; müvekkilin alacağına eklenmedi.");
+    }else{
+      d["para_cezasi_bilgisi"]="Bilgi: İlamdaki para cezası Hazineye aittir; müvekkilin alacağına eklenmedi.";
+    }
+  }
+  dayan=CALL({["170"]:"İİK m. 170",["68a"]:"İİK m. 68/a",["169a"]:"İİK m. 169/a",["72"]:"İİK m. 72"},"get",[tur,""]);
+  if(T(AND([()=>(dayan),()=>((E(lehine,"davaci"))),()=>((E(tur,"170")))]))){
+    dayan="İİK m. 170/3";
+  }
+  d["tazminat_dayanak"]=dayan;
+  kalemler=[];
+  md=RE.search("(?m)^\\s*karar\\s+tarihi\\s*:\\s*(\\d{2}[./]\\d{2}[./]\\d{4})",f);
+  karar=(T(md)?CALL(CALL(md,"group",[1]),"replace",[".","/"]):"");
+  for(const _v23 of I(clauses)){
+    part=_v23;
+    c=f132(part);
+    if(T(RE.search("hazine|para\\s*ceza|reddine|yer olmadigina",c))){
+      continue;
+    }
+    kod="";
+    ad="";
+    if(T(RE.search("vekalet\\s+ucret",c))){
+      [kod,ad]=["7188","Mahkeme Vekalet Ücreti"];
+    }else{
+      if(T(RE.search("yargilama\\s+gider",c))){
+        [kod,ad]=["8709","Yargılama Gideri"];
+      }
+    }
+    if(T((!T(kod)))){
+      continue;
+    }
+    side="";
+    if(T(RE.search("davaci(?:lar)?dan\\s+alinarak\\s+davali|davali(?:lar)?\\s+lehine|davaliya\\s+(?:veril|oden)|davali\\s+kendisini\\s+vekille",c))){
+      side="davali";
+    }else{
+      if(T(RE.search("davali(?:lar)?dan\\s+alinarak\\s+davaci|davaci(?:lar)?\\s+lehine|davaciya\\s+(?:veril|oden)|davaci\\s+kendisini\\s+vekille",c))){
+        side="davaci";
+      }
+    }
+    ms=_x32_paralar(c);
+    if(T(AND([()=>(side),()=>(ms)]))){
+      if(T(AND([()=>((E(kod,"7188"))),()=>((E(side,"davali")))]))){
+        ad="Karşı Vekalet Ücreti";
+      }
+      k={["tur_kodu"]:kod,["kod"]:kod,["ad"]:ad,["tutar"]:G(G(ms,0),"v"),["taraf"]:side,["lehine"]:side,["aleyhine"]:(T((E(side,"davali")))?"davaci":"davali"),["brut_mu"]:false,["faiz_turu"]:"yasal",["faiz_baslangic"]:karar,["aciklama"]:S(part,undefined,240)};
+      if(T(((!E(G(G(ms,0),"p"),"TL"))))){
+        k["para_birimi"]=G(G(ms,0),"p");
+      }
+      if(T((!T(I((()=>{const _out=[];for(const _v24 of I(kalemler)){const x=_v24;_out.push(AND([()=>((E(G(x,"tur_kodu"),kod))),()=>((E(G(x,"taraf"),side))),()=>((E(G(x,"tutar"),G(k,"tutar"))))]));}return _out;})()).some(T))))){
+        CALL(kalemler,"append",[k]);
+      }
+    }
+  }
+  d["kalemler"]=kalemler;
+  return d;
+}
+function _x32_doviz_metin(metin){
+  var amounts_only,converted,counts,currencies,f,foreign,m,ms,num,para,pos,repl;
+  "Dövizli itirazın iptali için mevcut ayrıştırıcıyı kullanır; TL giderleri ayırır.";
+  f=f132(metin);
+  if(T(((!E(L(f),L(metin)))))){
+    return null;
+  }
+  ms=_x32_paralar(f);
+  foreign=(()=>{const _out=[];for(const _v25 of I(ms)){const m=_v25;if(T(((!E(G(m,"p"),"TL"))))){_out.push(m);}}return _out;})();
+  if(T((!T(foreign)))){
+    return null;
+  }
+  currencies=SO(U(I((()=>{const _out=[];for(const _v26 of I(foreign)){const m=_v26;_out.push(G(m,"p"));}return _out;})())),null,false);
+  counts=(()=>{const _out={};for(const _v28 of I(currencies)){const c=_v28;_out[['c', 'I((()=>{const _out=[];for(const _v27 of I(foreign)){const m=_v27;if(T((E(G(m,"p"),c)))){_out.push(1);}}return _out;})()).reduce((a,b)=>a+b,0)'][0]]=I((()=>{const _out=[];for(const _v27 of I(foreign)){const m=_v27;if(T((E(G(m,"p"),c)))){_out.push(1);}}return _out;})()).reduce((a,b)=>a+b,0);}return _out;})();
+  para=(T((E(L(currencies),1)))?G(G(foreign,0),"p"):MX(currencies,((c)=>(G(counts,c)))));
+  [converted,amounts_only]=[[],[]];
+  pos=0;
+  for(const _v29 of I(ms)){
+    m=_v29;
+    CALL(converted,"append",[S(metin,pos,G(m,"s"))]);
+    CALL(amounts_only,"append",[S(metin,pos,G(m,"s"))]);
+    num=S(metin,G(m,"s"),G(m,"e"));
+    if(T((E(G(m,"p"),para)))){
+      repl=A(G(m,"n")," TL");
+    }else{
+      repl="ilgisiz tutar";
+    }
+    CALL(converted,"append",[repl]);
+    pos=G(m,"e");
+  }
+  CALL(converted,"append",[S(metin,pos,undefined)]);
+  return [CALL("","join",[converted]),para,((L(currencies)>1))];
+}
+function _x32_giderler(metin){
+  var ad,c,hukum,k,kod,ms,out,part,side,var_x;
+  [hukum,var_x]=_x32_hukum(metin);
+  if(T((!T(var_x)))){
+    return [];
+  }
+  out=[];
+  for(const _v30 of I(_x32_parcala(hukum))){
+    part=_v30;
+    c=f132(part);
+    if(T(RE.search("hazine|para\\s*ceza|reddine|yer olmadigina",c))){
+      continue;
+    }
+    kod="";
+    if(T(RE.search("vekalet\\s+ucret",c))){
+      kod="7188";
+    }else{
+      if(T(RE.search("yargilama\\s+gider",c))){
+        kod="8709";
+      }
+    }
+    if(T((!T(kod)))){
+      continue;
+    }
+    side="";
+    if(T(RE.search("davaci(?:lar)?dan\\s+alinarak\\s+davali|davali(?:lar)?\\s+lehine",c))){
+      side="davali";
+    }else{
+      if(T(RE.search("davali(?:lar)?dan\\s+alinarak\\s+davaci|davaci(?:lar)?\\s+lehine",c))){
+        side="davaci";
+      }
+    }
+    ms=_x32_paralar(c);
+    if(T(AND([()=>(side),()=>(ms)]))){
+      ad=(T((E(kod,"8709")))?"Yargılama Gideri":(T((E(side,"davali")))?"Karşı Vekalet Ücreti":"Mahkeme Vekalet Ücreti"));
+      k={["tur_kodu"]:kod,["kod"]:kod,["ad"]:ad,["tutar"]:G(G(ms,0),"v"),["taraf"]:side,["lehine"]:side,["aleyhine"]:(T((E(side,"davali")))?"davaci":"davali"),["brut_mu"]:false,["faiz_turu"]:"yasal",["faiz_baslangic"]:"",["aciklama"]:S(part,undefined,240)};
+      if(T(((!E(G(G(ms,0),"p"),"TL"))))){
+        k["para_birimi"]=G(G(ms,0),"p");
+      }
+      CALL(out,"append",[k]);
+    }
+  }
+  return out;
+}
+var X32_ALANLAR=["tazminat_ilam_turu","takip_para_birimi","takip_alacakli","takip_borclular","senet_tanzim_tarihi","senet_vade_tarihi","para_cezasi_bilgisi","tazminat_dayanak","_x32_asgari"];
+function v132_ilam_matrah_cikar(metin){
+  var after,before,cevrilmis,coklu,det,dv,eski,ev,f,f2,foreign_principal,gk,m,ozel,para,tl_principal,tur,yeni,yv;
+  eski=_x32_eski_matrah(metin);
+  if(T((!T(metin)))){
+    return eski;
+  }
+  f=f132(metin);
+  tur=_x32_tur(f);
+  if(T((C(tur,["170","68a","169a","72"])))){
+    ozel=_x32_ozel(metin,tur);
+    if(T(ozel)){
+      return ozel;
+    }
+    return eski;
+  }
+  if(T(AND([()=>(eski),()=>((E(tur,"67")))]))){
+    dv=_x32_doviz_metin(metin);
+    if(T(dv)){
+      [cevrilmis,para,coklu]=dv;
+      det=_x32_detay(metin);
+      yeni=_x32_eski_matrah(cevrilmis);
+      yv=I((()=>{const _out=[];for(const _v1 of I(V132_SAYISAL)){const k=_v1;_out.push(((n132(CALL(yeni,"get",[k]))>0)));}return _out;})()).some(T);
+      ev=I((()=>{const _out=[];for(const _v2 of I(V132_SAYISAL)){const k=_v2;_out.push(((n132(CALL(eski,"get",[k]))>0)));}return _out;})()).some(T);
+      foreign_principal=false;
+      f2=f132(metin);
+      for(const _v3 of I(_x32_paralar(f2))){
+        m=_v3;
+        if(T((E(G(m,"p"),"TL")))){
+          continue;
+        }
+        after=CALL(RE.sub("^\\s*['’][a-z]+","",S(f2,G(m,"e"),A(G(m,"e"),100))),"strip",[]);
+        before=S(f2,Math.max(0,(G(m,"s")-45)),G(m,"s"));
+        if(T(OR([()=>(RE.match("(?:(?:miktarli|bedelli|tutarli|tutarinda|bedelinde|miktarinda|degerinde)\\s+)?(?:\\w+\\s+){0,2}?(?:senet|sened|bono|cek|asil\\s+alac|ana\\s*para|takip\\s+cikis)",after)),()=>(RE.search("(?:asil\\s+alacak|takip\\s+cikisi)\\s*[:=]?\\s*$",before))]))){
+          foreign_principal=true;
+        }
+      }
+      tl_principal=false;
+      for(const _v4 of I(_x32_paralar(f2))){
+        m=_v4;
+        if(T(((!E(G(m,"p"),"TL"))))){
+          continue;
+        }
+        after=CALL(S(f2,G(m,"e"),A(G(m,"e"),70)),"strip",[]);
+        before=S(f2,Math.max(0,(G(m,"s")-45)),G(m,"s"));
+        if(T(OR([()=>(RE.match("(?:asil\\s+alac|ana\\s*para|takip\\s+cikis)",after)),()=>(RE.search("(?:asil\\s+alacak|takip\\s+cikisi)\\s*[:=]?\\s*$",before))]))){
+          tl_principal=true;
+        }
+      }
+      if(T(AND([()=>(yv),()=>(OR([()=>((!T(ev))),()=>(AND([()=>(foreign_principal),()=>((!T(tl_principal)))])),()=>(AND([()=>(foreign_principal),()=>(tl_principal),()=>((!T(CALL(eski,"get",["takip_asil_alacak"])))),()=>(false)]))]))]))){
+        CALL(yeni,"update",[det]);
+        CALL(yeni,"update",[{["tazminat_ilam_turu"]:"67",["takip_para_birimi"]:para}]);
+        yeni["kalemler"]=I(OR([()=>(CALL(eski,"get",["kalemler"])),()=>([])])).slice();
+        for(const _v5 of I(_x32_giderler(metin))){
+          gk=_v5;
+          if(T((!T(I((()=>{const _out=[];for(const _v6 of I(G(yeni,"kalemler"))){const x=_v6;_out.push(AND([()=>((E(code132(x),code132(gk)))),()=>((E(OR([()=>(CALL(x,"get",["lehine"])),()=>(CALL(x,"get",["taraf"]))]),G(gk,"taraf"))))]));}return _out;})()).some(T))))){
+            CALL(G(yeni,"kalemler"),"append",[gk]);
+          }
+        }
+        if(T(coklu)){
+          yeni["itiraz_supheli_alanlar"]=SO(U(I(A(I(OR([()=>(CALL(yeni,"get",["itiraz_supheli_alanlar"])),()=>([])])).slice(),["takip_asil_alacak"]))),null,false);
+        }
+        return yeni;
+      }
+    }
+  }
+  return eski;
+}
+function yerel_ilam_cikar(metin){
+  return v132_ilam_matrah_cikar(metin);
+}
+function _x32_bos(t){
+  return OR([()=>((!T((obj(t))))),()=>((!T(CALL(ST(OR([()=>(CALL(t,"get",["ad"])),()=>("")])),"strip",[]))))]);
+}
+function _x32_taraflari_tamamla(d,v){
+  var borclar;
+  if(T(((!C(CALL(v,"get",["tazminat_ilam_turu"]),["170","68a","169a","72"]))))){
+    return ;
+  }
+  borclar=OR([()=>(CALL(v,"get",["takip_borclular"])),()=>([])]);
+  if(T(AND([()=>(_x32_bos(CALL(d,"get",["davaci"]))),()=>(borclar)]))){
+    d["davaci"]=_x32_taraf(G(borclar,0));
+    if(T((C("davacilar",d)))){
+      d["davacilar"]=(()=>{const _out=[];for(const _v7 of I(borclar)){const x=_v7;_out.push(_x32_taraf(x));}return _out;})();
+    }
+  }
+  if(T(AND([()=>(_x32_bos(CALL(d,"get",["davali"]))),()=>(CALL(v,"get",["takip_alacakli"]))]))){
+    d["davali"]=_x32_taraf(G(v,"takip_alacakli"));
+    if(T((C("davalilar",d)))){
+      d["davalilar"]=[_x32_taraf(G(v,"takip_alacakli"))];
+    }
+  }
+}
+function x32_ceza_mi(k){
+  var ad;
+  if(T((!T((obj(k)))))){
+    return false;
+  }
+  ad=f132(CALL(k,"get",["ad"]));
+  return T(RE.search("para\\s*ceza|idari\\s+para",ad));
+}
+function v132_ilam_uygula(sonuc,yerel=null){
+  var ad,cleaned,d,expected,k,key,para,tur;
+  yerel=OR([()=>(yerel),()=>({})]);
+  if(T((!T(sonuc)))){
+    return sonuc;
+  }
+  if(T((!T(OR([()=>(CALL(yerel,"get",["tazminat_ilam_turu"])),()=>(CALL(sonuc,"get",["tazminat_ilam_turu"]))]))))){
+    return _x32_eski_uygula(sonuc,yerel);
+  }
+  d=sonuc;
+  if(T(CALL(yerel,"get",["tazminat_ilam_turu"]))){
+    d["itirazin_iptali_mi"]=true;
+    for(const _v8 of I(X32_ALANLAR)){
+      k=_v8;
+      if(T((C(k,yerel)))){
+        d[k]=JSON.parse(JSON.stringify(G(yerel,k)));
+      }
+    }
+    _x32_taraflari_tamamla(d,yerel);
+    if(T(OR([()=>(CALL(yerel,"get",["takip_asil_alacak"])),()=>(CALL(yerel,"get",["takip_cikisi"])),()=>(CALL(yerel,"get",["iptal_edilen_tutar"])),()=>(CALL(yerel,"get",["tazminat_tutar"]))]))){
+      for(const _v9 of I(V132_SAYISAL)){
+        k=_v9;
+        d[k]=n132(CALL(yerel,"get",[k]));
+      }
+    }
+    if(T(AND([()=>(CALL(yerel,"get",["hukum_sonucu"])),()=>(((!E(CALL(yerel,"get",["tazminat_ilam_turu"]),"67"))))]))){
+      d["hukum_sonucu"]=G(yerel,"hukum_sonucu");
+    }
+    if(T(((!E(CALL(yerel,"get",["tazminat_ilam_turu"]),"67"))))){
+      d["dava_turu"]=OR([()=>(CALL(yerel,"get",["dava_turu"])),()=>(CALL(d,"get",["dava_turu"])),()=>("")]);
+      d["tazminat_reddedildi"]=false;
+    }
+  }else{
+    if(T(CALL(d,"get",["tazminat_ilam_turu"]))){
+      d["takip_para_birimi"]=OR([()=>(x32_para_norm(CALL(d,"get",["takip_para_birimi"]))),()=>("TL")]);
+    }
+  }
+  tur=ST(OR([()=>(CALL(d,"get",["tazminat_ilam_turu"])),()=>("")]));
+  if(T((C(tur,["170","68a","169a","72","67"])))){
+    if(T(AND([()=>(((!E(tur,"67")))),()=>((!T(yerel)))]))){
+      expected=OR([()=>(CALL(d,"get",["tazminat_lehine"])),()=>((T((E(CALL(d,"get",["hukum_sonucu"]),"ret")))?"davali":"davaci"))]);
+      d["tazminat_lehine"]=expected;
+      d["tazminat_turu"]=(T((E(expected,"davaci")))?"kotu_niyet":"icra_inkar");
+      CALL(d,"setdefault",["tazminat_dayanak",G({["170"]:(T((E(expected,"davaci")))?"İİK m. 170/3":"İİK m. 170"),["68a"]:"İİK m. 68/a",["169a"]:"İİK m. 169/a",["72"]:"İİK m. 72"},tur)]);
+    }
+    para=OR([()=>(CALL(d,"get",["takip_para_birimi"])),()=>("TL")]);
+    for(const _v10 of I(["kalemler","tum_kalemler"])){
+      key=_v10;
+      if(T(Array.isArray(CALL(d,"get",[key])))){
+        cleaned=[];
+        for(const _v11 of I(G(d,key))){
+          k=_v11;
+          if(T(OR([()=>((!T((obj(k))))),()=>(x32_ceza_mi(k))]))){
+            continue;
+          }
+          k=D(k,{});
+          ad=f132(CALL(k,"get",["ad"]));
+          if(T(AND([()=>(((!E(tur,"67")))),()=>((C("tazminat",ad))),()=>((!T(RE.search("maddi|manevi|kidem|ihbar",ad))))]))){
+            k["tur_kodu"]="9227";
+            if(T((C("kod",k)))){
+              k["kod"]="9227";
+            }
+          }
+          CALL(cleaned,"append",[k]);
+        }
+        d[key]=cleaned;
+      }
+    }
+    d["takip_para_birimi"]=OR([()=>(x32_para_norm(para)),()=>("TL")]);
+  }
+  return _x32_eski_uygula(d,yerel);
+}
+function itirazin_iptali_tazminat_hesapla(ilam,odeme_emri,muvekkil_taraf=""){
+  var adlar,borclu_lehine,dayanak,icra,k,key,no,oran,para,r,tur;
+  r=_x32_eski_hesapla(ilam,odeme_emri,muvekkil_taraf);
+  if(T(OR([()=>((!T(ilam))),()=>((!T(CALL(ilam,"get",["tazminat_ilam_turu"]))))]))){
+    return r;
+  }
+  para=OR([()=>(x32_para_norm(CALL(ilam,"get",["takip_para_birimi"]))),()=>("TL")]);
+  for(const _v12 of I(["tutar_uyari"])){
+    key=_v12;
+    if(T(AND([()=>(CALL(r,"get",[key])),()=>(((!E(para,"TL"))))]))){
+      r[key]=RE.sub("\\bTL\\b",para,G(r,key));
+    }
+  }
+  k=CALL(r,"get",["kalem"]);
+  if(T(k)){
+    tur=ST(CALL(ilam,"get",["tazminat_ilam_turu"]));
+    oran=OR([()=>(CALL(r,"get",["oran"])),()=>(20)]);
+    if(T(((!E(tur,"67"))))){
+      adlar={["170"]:"İmzaya İtiraz",["68a"]:"İmzaya İtiraz",["169a"]:"Borca İtiraz",["72"]:"Menfi Tespit"};
+      borclu_lehine=(E(CALL(r,"get",["tazminat_lehine"]),"davaci"));
+      k["kod"]=(T(borclu_lehine)?"9227":"9472");
+      if(T((C("tur_kodu",k)))){
+        k["tur_kodu"]=G(k,"kod");
+      }
+      k["ad"]=A(A(A((T(borclu_lehine)?"Kötü Niyet Tazminatı":"İcra İnkâr Tazminatı")," ("),CALL(adlar,"get",[tur,""])),")");
+      icra=OR([()=>(CALL(ilam,"get",["takip_icra_dairesi"])),()=>(CALL(OR([()=>(odeme_emri),()=>({})]),"get",["icra_dairesi"])),()=>("İcra Müdürlüğü")]);
+      no=OR([()=>(CALL(ilam,"get",["takip_dosya_no"])),()=>(CALL(OR([()=>(odeme_emri),()=>({})]),"get",["dosya_no"])),()=>("—/— E.")]);
+      dayanak=OR([()=>(CALL(ilam,"get",["tazminat_dayanak"])),()=>(CALL({["170"]:"İİK m. 170/3",["68a"]:"İİK m. 68/a",["169a"]:"İİK m. 169/a",["72"]:"İİK m. 72"},"get",[tur,""]))]);
+      k["aciklama"]=(ST(icra)+" "+ST(no)+" sayılı dosyada "+ST(CALL(CALL(CALL(adlar,"get",[tur,""]),"lower",[]),"replace",["i̇","i"]))+" ilamı uyarınca %"+String(oran)+" tazminat ("+ST(dayanak)+", matrah: "+ST(paraFmt(OR([()=>(CALL(r,"get",["matrah"])),()=>(0)])))+" "+ST(para)+")");
+    }else{
+      if(T(((!E(para,"TL"))))){
+        k["aciklama"]=RE.sub("\\bTL\\b",para,OR([()=>(CALL(k,"get",["aciklama"])),()=>("")]));
+      }
+    }
+    if(T(((!E(para,"TL"))))){
+      k["para_birimi"]=para;
+    }
+  }
+  return r;
+}
+
+function mobilCikar(text){
+ var v=v132_ilam_matrah_cikar(text);
+ if(!v||!v.tazminat_ilam_turu)return v;
+ var meta={};
+ if(v.tazminat_ilam_turu==="67")meta=_x32_eski_matrah(text)||{};
+ else {
+   // Başlık ve taraf bilgileri mevcut okuyucudan alınır; hüküm gövdesi değiştirilmez.
+   var head=String(text||"");
+   var hm=/(?:^|\n)\s*(?:H\s*[ÜUüu]\s*K\s*[ÜUüu]\s*M|SONUÇ)\s*[:\-]?/i.exec(head);
+   if(hm)head=head.slice(0,hm.index);
+   meta=_x32_eski_matrah(head+"\nİtirazın iptali")||{};
+ }
+ var out=Object.assign({},meta,v);
+ if(v.tazminat_ilam_turu!=="67"){
+   out.dava_turu={ "170":"İmzaya İtiraz","68a":"İmzaya İtiraz","169a":"Borca İtiraz","72":"Menfi Tespit" }[v.tazminat_ilam_turu];
+   _x32_taraflari_tamamla(out,v);
+ }else{
+   var old=(meta.kalemler||[]).filter(function(k){return ["7172","9472","9227"].indexOf(code132(k))<0;});
+   out.kalemler=old;
+   out.dava_turu="İtirazın İptali";
+ }
+ return out;
+}
+function mobilUygula(d,l){
+ var r=v132_ilam_uygula(d,l);
+ if(r&&r.tazminat_ilam_turu){
+   r.kalemler=(r.kalemler||[]).filter(function(k){return !x32_ceza_mi(k);});
+ }
+ return r;
+}
+var genelYardim={
+ paralar:_x32_paralar,hukum:_x32_hukum,parcala:_x32_parcala,
+ meta:function(t){return _x32_eski_matrah(t+"\nİtirazın iptali")||{};}
+};
+return {cikar:mobilCikar,uygula:mobilUygula,hesapla:itirazin_iptali_tazminat_hesapla,ceza:x32_ceza_mi,para:x32_para_norm,g:genelYardim};
+})();
+
+  X32.genel=function(){};
+  function genelDovizVar(t){return X32.g.paralar(f132(t||"")).some(function(m){return m.p!=="TL";});}
+  function genelKalemPara(k0,hukum,metin){
+    var k=Object.assign({},k0),tutar=n132(k.tutar),mevcut=X32.para(k.para_birimi||k.para||""),sec="";
+    var kaynaklar=[f132(String(k.aciklama||"")+" ; "+String(k.ad||"")),f132(hukum),f132(metin)];
+    for(var i=0;i<kaynaklar.length;i++){
+      var bulunan=Array.from(new Set(X32.g.paralar(kaynaklar[i]).filter(function(m){return Math.abs(m.v-tutar)<.01;}).map(function(m){return m.p;})));
+      if(bulunan.length===1){sec=bulunan[0];break;}
+      if(bulunan.length>1){sec=mevcut;break;}
+    }
+    sec=sec||mevcut;
+    if(sec&&sec!=="TL")k.para_birimi=sec;
+    else if(sec==="TL")delete k.para_birimi;
+    return k;
+  }
+  X32.genel=function(d,metin){
+    if(!d)return d;
+    metin=metin||"";
+    var hv=X32.g.hukum(metin),hukum=hv[1]?hv[0]:metin;
+    var dv=genelDovizVar(metin);
+    if(d.tazminat_ilam_turu||(d.itirazin_iptali_mi&&!dv))return d;
+    if(Array.isArray(d.kalemler))d.kalemler=d.kalemler.map(function(k){
+      if(!k||typeof k!=="object")return k;
+      if(d.itirazin_iptali_mi&&(k.v132_tazminat||["9472","9227"].indexOf(code132(k))>=0))return k;
+      return (dv||k.para_birimi||k.para)?genelKalemPara(k,hukum,metin):k;
+    });
+    return d;
+  };
+  X32.genelYerel=function(text){
+    if(!genelDovizVar(text))return null;
+    var hv=X32.g.hukum(text);if(!hv[1])return null;
+    var head=String(text).slice(0,String(text).length-hv[0].length);
+    var d=X32.g.meta(head);
+    d=Object.assign({mahkeme:d.mahkeme||"",esas_no:d.esas_no||"",karar_no:d.karar_no||"",karar_tarihi:d.karar_tarihi||"",dava_tarihi:d.dava_tarihi||"",
+      davaci:d.davaci||{},davali:d.davali||{},davaci_vekilleri:d.davaci_vekilleri||[],davali_vekilleri:d.davali_vekilleri||[]});
+    var m=/^\s*(?:DAVA|DAVA TÜRÜ)\s*:\s*(.+)$/im.exec(head);
+    d.dava_turu=m?m[1].trim():"";d.itirazin_iptali_mi=false;d.kalemler=[];
+    X32.g.parcala(hv[0]).forEach(function(b){
+      var c=f132(b);
+      if(/reddine|yer olmadigina|hazine|para\s*ceza/.test(c))return;
+      var side="";
+      if(/davaci(?:lar)?dan\s+alinarak\s+davali|davali\s+lehine/.test(c))side="davali";
+      else if(/davali(?:lar)?dan\s+alinarak\s+davaci|davaci\s+lehine/.test(c))side="davaci";
+      if(!side)return;
+      var ms=X32.g.paralar(c);if(!ms.length)return;
+      var kod="7172",ad="Asıl Alacak";
+      if(/vekalet\s+ucret/.test(c)){kod="7188";ad=side==="davali"?"Karşı Vekalet Ücreti":"Mahkeme Vekalet Ücreti";}
+      else if(/yargilama\s+gider/.test(c)){kod="8709";ad="Yargılama Gideri";}
+      else if(/manevi/.test(c)){kod="12032";ad="Manevi Tazminat";}
+      else if(/maddi/.test(c)){kod="12800";ad="Maddi Tazminat";}
+      else if(/harc/.test(c))return;
+      var k={tur_kodu:kod,ad:ad,tutar:ms[0].v,taraf:side,lehine:side,aleyhine:side==="davali"?"davaci":"davali",brut_mu:false,faiz_turu:"yasal",faiz_baslangic:d.karar_tarihi,aciklama:b.slice(0,240)};
+      if(ms[0].p!=="TL")k.para_birimi=ms[0].p;
+      d.kalemler.push(k);
+    });
+    return d.kalemler.length?d:null;
+  };
+
+v132Cikar=X32.cikar;
+v132Uygula=X32.uygula;
+v132Hesapla=X32.hesapla;
+
+  window.UYAP_ILAM_PARA = {
+    varMi: function(h){return !!(h&&(h.kalemler||[]).some(function(k){return ["EUR","USD","GBP","CHF"].indexOf(k.para_birimi)>=0;}));},
+    metin: function(h,mod){
+      mod=mod||h.hesap_modu||"brut";
+      var g={};
+      (h.kalemler||[]).forEach(function(k){
+        var p=["EUR","USD","GBP","CHF"].indexOf(k.para_birimi)>=0?k.para_birimi:"TL";
+        if(!g[p])g[p]={ana:0,faiz:0};
+        g[p].ana+=Number(mod==="net"?k.net_tutar:k.brut_tutar)||0;
+        g[p].faiz+=Number(mod==="net"?k.net_faiz:k.brut_faiz)||0;
+      });
+      var ks=Object.keys(g),sum=function(a){return ks.map(function(p){return paraFmt(a==="toplam"?g[p].ana+g[p].faiz:g[p][a])+" "+p;}).join(" + ");};
+      return {ana:sum("ana"),faiz:sum("faiz"),toplam:sum("toplam")};
+    }
+  };
+
+
+
+
   window.UYAP_V129 = {
     udfOku: udfOku,
     maskele: maskele,
@@ -1567,6 +2663,8 @@
     arsivSil: arsivSil,
     arsivTemizle: arsivTemizle,
     ilamTarafGoster: ilamTarafGoster,
+    genelDovizUygula: X32.genel,
+    genelDovizYerel: X32.genelYerel,
     v132Cikar: v132Cikar,
     v132Hesapla: v132Hesapla,
     v132Uygula: v132Uygula,

@@ -482,8 +482,13 @@ def ilam_hesapla(
         bn = brut_net_hesapla(tutar, bn_tur) if bn_tur else None
         net_tutar = bn["net"] if bn else tutar
 
-        f_brut = _faiz_hesap(tutar, faiz_turu, bas_d, _sabit)
-        f_net = _faiz_hesap(net_tutar, faiz_turu, bas_d, _sabit) if bn else f_brut
+        _doviz_faizi = k.get("para_birimi") in ("EUR", "USD", "GBP", "CHF") and faiz_turu != "yok" and _m["secim"] not in ("ticari", "ticari_avans", "yasal", "mevduat", "yok")
+        _hesap_sabit = _sabit
+        if _doviz_faizi and not _sabit:
+            import uyap_xml_uretici as _U
+            _hesap_sabit = _U.VARSAYILAN_MEVDUAT_FAIZ.get(k["para_birimi"], _U.VARSAYILAN_MEVDUAT_FAIZ["EUR"])
+        f_brut = _faiz_hesap(tutar, faiz_turu, bas_d, _hesap_sabit)
+        f_net = _faiz_hesap(net_tutar, faiz_turu, bas_d, _hesap_sabit) if bn else f_brut
         if _m["tutar"] is not None and _m["tutar"] >= 0 and faiz_turu != "yok" and bas_d:
             _hedef = _yuvarla(float(_m["tutar"]))
             def _uygula(f):
@@ -525,6 +530,8 @@ def ilam_hesapla(
             "toplam": _yuvarla(esas_tutar + esas_faiz),
             "dokum": esas_dokum,
             "aciklama": str(k.get("aciklama") or "").strip(),
+            **({"doviz_faizi": True} if _doviz_faizi else {}),
+            **({"para_birimi": k["para_birimi"]} if k.get("para_birimi") in ("EUR", "USD", "GBP", "CHF") else {}),
         })
 
     genel_brut = _yuvarla(top_brut_ana + top_brut_faiz)
@@ -693,6 +700,20 @@ def net_hesap_notu_ekle(metin: Any, sinir: int = 300) -> str:
     return (s + " " + NET_HESAP_NOTU).strip()
 
 
+def ilam_doviz_gruplari(hesap: Dict[str, Any], mod: Optional[str] = None) -> Dict[str, Dict[str, float]]:
+    gruplar: Dict[str, Dict[str, float]] = {}
+    mod = mod or hesap.get("hesap_modu") or "brut"
+    for k in hesap.get("kalemler", []) or []:
+        p = k.get("para_birimi") if k.get("para_birimi") in ("EUR", "USD", "GBP", "CHF") else "TL"
+        a = float(k.get("net_tutar" if mod == "net" else "brut_tutar") or 0)
+        f = float(k.get("net_faiz" if mod == "net" else "brut_faiz") or 0)
+        g = gruplar.setdefault(p, {"ana": 0.0, "faiz": 0.0, "toplam": 0.0})
+        g["ana"] += a
+        g["faiz"] += f
+        g["toplam"] += a + f
+    return gruplar
+
+
 def ilam_xml_uret(
     vekil: Any,
     alacakli: Any,
@@ -724,6 +745,12 @@ def ilam_xml_uret(
         f"toplam {_tr_sayi(hesap['secili_anapara'])} TL asıl/fer'i alacak ve {_tr_sayi(hesap['secili_faiz'])} TL işlemiş faiz olmak üzere",
         f"toplam {_tr_sayi(hesap['secili_toplam'])} TL'nin takip tarihinden itibaren işleyecek faizleri, icra giderleri ve vekâlet ücreti ile birlikte tahsili talebidir.",
     ]
+    if any(k.get("para_birimi") in ("EUR", "USD", "GBP", "CHF") for k in hesap.get("kalemler", []) or []):
+        gruplar = ilam_doviz_gruplari(hesap)
+        parcalar = []
+        for p, g in gruplar.items():
+            parcalar.append(f"{_tr_sayi(g['ana'])} {p} asıl/fer'i alacak ve {_tr_sayi(g['faiz'])} {p} işlemiş faiz olmak üzere toplam {_tr_sayi(g['toplam'])} {p}")
+        talep_parcalar[1:] = ["; ".join(parcalar) + " tutarlarının takip tarihinden itibaren işleyecek faizleri, icra giderleri ve vekâlet ücreti ile birlikte tahsili talebidir."]
     if bv_list:
         bv_adlar = ", ".join(str(x.get("ad_soyad") or x.get("ad")).strip() for x in bv_list)
         talep_parcalar.append(f"(Tebligat K. m. 11 gereğince borçlu vekili Av. {bv_adlar} adına tebligat çıkarılması talep olunur.)")
@@ -839,6 +866,11 @@ def ilam_xml_uret(
         ak.set("alacakKalemIlkTutar", f"{tutar:.2f}")
         ak.set("tutarTur", "PRBRMTL")
         ak.set("tutarAdi", "TL - Türk Lirası")
+        if k.get("para_birimi") in ("EUR", "USD", "GBP", "CHF"):
+            _pb = U.PARA_BIRIMLERI[k["para_birimi"]]
+            ak.set("tutarTur", _pb["kod"])
+            ak.set("tutarAdi", _pb["adi"])
+            ak.set("dovizKurCevrimi", "0")
         if _netten:
             ak.set("aciklama", net_hesap_notu_ekle(k.get("aciklama") or k.get("ad") or uyap_ad))
         elif k.get("aciklama"):
@@ -848,6 +880,8 @@ def ilam_xml_uret(
         if ft in FAIZ_UYAP_KODLARI:
             f_sayac += 1
             f_kod, f_acik = FAIZ_UYAP_KODLARI[ft]
+            if k.get("doviz_faizi"):
+                f_kod, f_acik = "FAIZT00003", "Diğer"
             fz = ET.SubElement(ak, "faiz")
             fz.set("id", f"faiz_{f_sayac}")
             fz.set("baslangicTarihi", takip_tarihi)
@@ -881,6 +915,11 @@ def ilam_xml_uret(
                 fk.set("alacakKalemIlkTutar", f"{float(d['faiz']):.2f}")
                 fk.set("tutarTur", "PRBRMTL")
                 fk.set("tutarAdi", "TL - Türk Lirası")
+                if k.get("para_birimi") in ("EUR", "USD", "GBP", "CHF"):
+                    _pb = U.PARA_BIRIMLERI[k["para_birimi"]]
+                    fk.set("tutarTur", _pb["kod"])
+                    fk.set("tutarAdi", _pb["adi"])
+                    fk.set("dovizKurCevrimi", "0")
                 fk.set("aciklama", net_hesap_notu_ekle(ack + f", {ft}") if _netten else (ack + f", {ft}")[:300])
                 for tid in taraf_idleri:
                     r = ET.SubElement(fk, "ref")
@@ -912,6 +951,7 @@ KURALLAR:
 5. UYAP KALEM KODLARI:
    7172=Asıl Alacak, 8719=Kıdem Tazminatı, 6664=İhbar Tazminatı, 8723=Fazla Mesai, 9220=UBGT Ücreti, 8721=Yıllık İzin Ücreti, 9984=İşçi Ücret Alacağı, 12800=Maddi Tazminat, 12032=Manevi Tazminat, 7188=Mahkeme Vekalet Ücreti, 8709=Yargı Giderleri, 8732=Harç.
 6. Tarihler GG/AA/YYYY biçiminde, tutarlar noktalı ondalık sayı (örn: 22709.00) olsun.
+   TÜM İLAM TÜRLERİNDE PARA BİRİMİ: Hükmedilen her kaleme "para_birimi" alanını TL, EUR, USD, GBP veya CHF olarak ekleyin. EURO/EUR/€ = EUR; USD/Dolar/ABD Doları/$ = USD; GBP/Sterlin/£ = GBP; CHF/İsviçre Frangı = CHF. Döviz tutarını TL'ye çevirmeyin; ilamda yazan tutarı ve para birimini aynen koruyun.
 
 7. DAVA / TEMERRÜT TARİHİ ile ISLAH TARİHİ FAİZ AYRIMI (ÇOK ÖNEMLİ — TÜM İLAMLARDA):
    - Gerekçe, dilekçe özeti ve hüküm metninin tamamında "ıslah" / "bedel artırım" tarihini ara ve "islah_tarihi" alanına GG/AA/YYYY olarak yaz (yoksa boş bırak; ASLA tahmin etme).
@@ -1163,6 +1203,8 @@ def _vekil_listesi_norm(lst: Any) -> List[Dict[str, str]]:
 
 
 def _v132_norm(ham: Dict[str, Any]) -> Dict[str, Any]:
+    if str(ham.get("tazminat_ilam_turu") or "") in ("67", "170", "68a", "169a", "72"):
+        ham = dict(ham, itirazin_iptali_mi=True)
     if not ham.get("itirazin_iptali_mi"):
         return {
             "tazminat_orani": float(ham.get("tazminat_orani") or 20.0),
@@ -1183,6 +1225,18 @@ def _v132_norm(ham: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
+    x = _ilam_sonuc_normalize_1351(ham)
+    if str(ham.get("tazminat_ilam_turu") or "") in ("67", "170", "68a", "169a", "72"):
+        import uyap_v129 as V
+        for k in V.X32_ALANLAR:
+            if ham.get(k) not in (None, "", []):
+                x[k] = ham[k]
+        x["tazminat_ilam_turu"] = str(ham["tazminat_ilam_turu"])
+        x["takip_para_birimi"] = V.x32_para_norm(ham.get("takip_para_birimi")) or "TL"
+    return x
+
+
+def _ilam_sonuc_normalize_1351(ham: Dict[str, Any]) -> Dict[str, Any]:
     import uyap_xml_uretici as U
     mahkeme = str(ham.get("mahkeme") or "").strip()
     esas_no = str(ham.get("esas_no") or "").strip()
@@ -1255,7 +1309,10 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
         fb = tarih_tr(tarih_coz(k.get("faiz_baslangic"))) or ""
         if not fb and kod in ("7188", "8709", "8732", "8960") and karar_tarihi and ft != "yok":
             fb = karar_tarihi
+        import uyap_v129 as _VP
+        _kp = _VP.x32_para_norm(k.get("para_birimi") or k.get("para") or "")
         kalemler.append({
+            **({"para_birimi": _kp} if _kp and _kp != "TL" else {}),
             "taraf": taraf, "tur_kodu": kod, "ad": ad, "tutar": tutar,
             "brut_mu": bool(k.get("brut_mu")), "faiz_turu": ft,
             "faiz_baslangic": fb, "aciklama": str(k.get("aciklama") or "").strip(),
@@ -1278,7 +1335,7 @@ def ilam_sonuc_normalize(ham: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "hukum_sonucu": str(ham.get("hukum_sonucu") or "").strip(),
-        "itirazin_iptali_mi": bool(ham.get("itirazin_iptali_mi")),
+        "itirazin_iptali_mi": bool(ham.get("itirazin_iptali_mi") or str(ham.get("tazminat_ilam_turu") or "") in ("67", "170", "68a", "169a", "72")),
         "takip_icra_dairesi": str(ham.get("takip_icra_dairesi") or "").strip(),
         "takip_dosya_no": str(ham.get("takip_dosya_no") or "").strip(),
         **_v132_norm(ham),
@@ -1677,6 +1734,7 @@ def ilam_belge_oku(
         sonuc = _V129.ilam_taraf_tespit_ve_filtrele(sonuc, kayitli_avukatlar)
     if sonuc.get("itirazin_iptali_mi"):
         sonuc = _V129.v132_ilam_uygula(sonuc, yerel_v129)
+    sonuc = _V129.x32_genel_sonuc(sonuc, metin)
     try:
         import uyap_v135 as _V135
         sonuc["v135_uets"] = _V135.uets_eslestir(metin or "", sonuc)

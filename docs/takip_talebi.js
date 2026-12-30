@@ -87,6 +87,26 @@
         faizOran: attr(f, "faizOran"), faizTip: attr(f, "faizTipKodAciklama"), faizBaslangic: attr(f, "baslangicTarihi") });
     });
     v.toplam = v.kalemler.reduce(function (s, k) { return s + k.tutar; }, 0);
+    if (d.querySelector("ilam")) {
+      var paraKodlari132 = {PRBRMTL:"TL",PRBRMEUR:"EUR",PRBRMUSD:"USD",PRBRMGBP:"GBP",PRBRMCHF:"CHF"};
+      var xmlKalem132 = d.querySelectorAll("alacakKalemi");
+      var grup132 = {}, varDoviz132 = false;
+      Array.prototype.forEach.call(xmlKalem132, function (k, i) {
+        var p = paraKodlari132[attr(k,"tutarTur")] || (attr(k,"tutarAdi") || "TL").split(" ")[0];
+        if (["EUR","USD","GBP","CHF"].indexOf(p)>=0) varDoviz132 = true;
+        if (!grup132[p]) grup132[p] = {ana:0,faiz:0,toplam:0};
+        var miktar = parseFloat(attr(k,"alacakKalemTutar")) || 0;
+        grup132[p][attr(k,"alacakKalemKod")==="7182" ? "faiz" : "ana"] += miktar;
+        grup132[p].toplam += miktar;
+        v.kalemler[i].para = attr(k,"tutarAdi") || p;
+      });
+      if (varDoviz132) {
+        v.paraGruplari = grup132;
+        var anahtar132 = Object.keys(grup132);
+        var yaz132 = function(alan){return anahtar132.map(function(p){return tl(grup132[p][alan])+" "+p;}).join(" + ");};
+        v.paraToplamlari = {ana:yaz132("ana"),faiz:yaz132("faiz"),toplam:yaz132("toplam")};
+      }
+    }
     var dayanak = [], senet = ilk(d, "senet"), cekEl = ilk(d, "cek"), ilam = ilk(d, "ilam"), kontrat = ilk(d, "kontrat"), diger = ilk(d, "digerAlacak");
     v.dayanakTuru = "";
     if (cekEl) {
@@ -149,8 +169,7 @@
         }
         return ac && ac !== k.ad ? " <small>(" + esc(ac) + ")</small>" : "";
       })() + "</td><td>" + esc(k.kod) + "</td><td class=\"ttSag\">" + tl(k.tutar) + " " + esc((k.para || "TL").split(" ")[0]) + "</td><td>" + esc([k.faizTip, k.faizOran ? "%" + k.faizOran : "", k.faizBaslangic].filter(Boolean).join(" · ") || "—") + "</td></tr>"; }).join("")
-      + "</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı (Anapara + İşlemiş Faiz)</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr>"
-      + (function () { var fz = v.kalemler.filter(function (k) { return k.kod === "7182"; }).reduce(function (s, k) { return s + k.tutar; }, 0); return "<tr><td colspan=\"2\">Anapara: " + tl(v.toplam - fz) + " TL · İşlemiş Faiz: " + tl(fz) + " TL</td><td class=\"ttSag\"><b>Genel Toplam: " + tl(v.toplam) + " TL</b></td><td></td></tr>"; })()
+      + (v.paraToplamlari ? ('</tbody><tfoot>' + Object.keys(v.paraGruplari).map(function(p){var g=v.paraGruplari[p];return '<tr data-para="'+esc(p)+'"><td colspan="2"><b>'+esc(p)+' toplamı</b> · Anapara: '+tl(g.ana)+' '+esc(p)+' · İşlemiş Faiz: '+tl(g.faiz)+' '+esc(p)+'</td><td class="ttSag"><b>'+tl(g.toplam)+' '+esc(p)+'</b></td><td></td></tr>';}).join('')) : ("</tbody><tfoot><tr><td colspan=\"2\"><b>Kalemler Toplamı (Anapara + İşlemiş Faiz)</b></td><td class=\"ttSag\"><b>" + tl(v.toplam) + "</b></td><td></td></tr>" + (function () { var fz = v.kalemler.filter(function (k) { return k.kod === "7182"; }).reduce(function (s, k) { return s + k.tutar; }, 0); return "<tr><td colspan=\"2\">Anapara: " + tl(v.toplam - fz) + " TL · İşlemiş Faiz: " + tl(fz) + " TL</td><td class=\"ttSag\"><b>Genel Toplam: " + tl(v.toplam) + " TL</b></td><td></td></tr>"; })()))
       + "</tfoot></table>"
       : "<div>Para alacağı kalemi bulunmamaktadır" + (v.ornek === "14" ? " (yalnızca tahliye talebi)." : ".") + "</div>";
     var ibanlar = v.alacaklilar.map(function (b) { return b.iban; }).filter(Boolean);
@@ -220,8 +239,9 @@
             alacakli_vekili: (v.vekiller && v.vekiller[0] && v.vekiller[0].ad) || "",
             borclular: (v.borclular || []).map(function (b) { return { ad: b.ad || "", tc_vkn: b.kimlik || "", adres: b.adres || "" }; }),
             borclu_vekili: (v.borcluVekilleri && v.borcluVekilleri[0] && v.borcluVekilleri[0].ad) || "",
-            toplam_alacak: v.toplam || 0,
-            para_birimi: "TL",
+            toplam_alacak: v.paraToplamlari ? v.paraGruplari[Object.keys(v.paraGruplari)[0]].toplam : (v.toplam || 0),
+            para_birimi: v.paraToplamlari ? Object.keys(v.paraGruplari)[0] : "TL",
+            para_toplamlari: v.paraToplamlari ? v.paraToplamlari.toplam : "",
             ilama_dayali: /ilam/i.test(String(tur || "")),
             ihtiyati_haciz_talebi: window.UYAP_V129.ihtiyatiHacizSecimi()
           });
@@ -243,7 +263,7 @@
     var ozet = {
       secilen_ornek: "Örnek " + v.ornek, resmi_baslik: v.ornekBaslik, alt_tur: v.altTur || "", aktif_sekme: v.tur, uyap_kodlari: v.kodlar,
       alacaklilar: v.alacaklilar, vekiller: v.vekiller, borclular: v.borclular, borclu_vekilleri: v.borcluVekilleri,
-      alacak_kalemleri: v.kalemler, kalemler_toplami: v.toplam, dayanak: v.dayanak, talep_metni: v.talep, aciklama48e9: v.aciklama48
+      alacak_kalemleri: v.kalemler, kalemler_toplami: v.paraToplamlari ? v.paraToplamlari.toplam : v.toplam, dayanak: v.dayanak, talep_metni: v.talep, aciklama48e9: v.aciklama48
     };
     return "Sen Türk icra hukuku (İİK) ve UYAP XML konusunda uzman bir denetçisin. Aşağıda bir icra takibinin 'Takip Talebi Önizlemesi' (yapılandırılmış) ve oluşturulan UYAP XML verilmiştir.\n"
       + "GÖREV 1 — TAKİP TALEBİ ŞABLONU / ÖRNEK NUMARASI KONTROLÜ (EN ÖNEMLİ): Seçilen Örnek şablonunun dayanak belgeye ve alacağa hukuken uygun olup olmadığını denetle; yanlış takip talebi şablonuyla UYAP'a gitmesini önle.\n"

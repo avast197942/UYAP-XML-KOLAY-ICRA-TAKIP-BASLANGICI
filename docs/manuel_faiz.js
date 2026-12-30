@@ -90,6 +90,11 @@
   }
 
   function dokumHtml(s) {
+    var sonuc = dokumHtmlTemel(s);
+    if (s.ilamKalemi && ["EUR","USD","GBP","CHF"].indexOf(s.para)>=0) return sonuc.replace(/ TL/g," "+s.para);
+    return sonuc;
+  }
+  function dokumHtmlTemel(s) {
     var D = root.UYAP_DONEMSEL;
     var dk = (s.dokum || []).filter(function (d) { return Number(d.faiz) > 0; });
     if (s.okunamadi) return '<div class="mfDokum">⚠️ Faiz başlangıç tarihi <b>Okunamadı</b> — tarih girilene kadar işlemiş faiz hesaplanmaz (0,00 TL). Tarih uydurulmaz.</div>';
@@ -115,13 +120,21 @@
       return '<option value="' + o[0] + '"' + (secim === o[0] ? " selected" : "") + ">" + esc(et) + "</option>";
     }).join("") + "</select></label>";
     if (secim === "sabit") h += '<label class="mfAlan">Sabit Oran (%)<input type="text" inputmode="decimal" data-mf-alan="oran" data-mf-i="' + i + '" value="' + esc(s.oran || "") + '" placeholder="Örn. 24" style="width:80px"></label>';
-    h += '<label class="mfAlan">Manuel İşlemiş Faiz (TL) <span style="font-size:11px">(isteğe bağlı)</span><input type="text" inputmode="decimal" data-mf-alan="tutar" data-mf-i="' + i + '" value="' + esc(s.elleTutarGiris || "") + '" placeholder="Hesaplanan kullanılsın" style="width:140px"></label>';
+    h += '<label class="mfAlan">Manuel İşlemiş Faiz (' + esc(s.ilamKalemi && ["EUR","USD","GBP","CHF"].indexOf(s.para)>=0 ? s.para : "TL") + ') <span style="font-size:11px">(isteğe bağlı)</span><input type="text" inputmode="decimal" data-mf-alan="tutar" data-mf-i="' + i + '" value="' + esc(s.elleTutarGiris || "") + '" placeholder="Hesaplanan kullanılsın" style="width:140px"></label>';
     h += "</div>";
     h += '<div class="mfDokumKap" data-mf-dokum="' + i + '">' + dokumHtml(s) + "</div>";
     h += "</div>";
     return h;
   }
 
+  function mfToplamMetni(key, satirlar, topAna, topFaiz) {
+    if (key === "ilam" && satirlar.some(function(s){return ["EUR","USD","GBP","CHF"].indexOf(s.para)>=0;})) {
+      var g={};
+      satirlar.forEach(function(s){if(s.secili===false)return;var p=s.para||"TL";if(!g[p])g[p]={ana:0,faiz:0};g[p].ana+=Number(s.tutar)||0;g[p].faiz+=Number(s.faiz)||0;});
+      return Object.keys(g).map(function(p){return "Asıl Alacak "+tl(g[p].ana)+" "+p+" + İşlemiş Faiz "+tl(g[p].faiz)+" "+p+" = Genel Toplam "+tl(g[p].ana+g[p].faiz)+" "+p;}).join(" · ");
+    }
+    return "Asıl Alacak " + tl(topAna) + " + İşlemiş Faiz " + tl(topFaiz) + " = Genel Toplam " + tl(topAna + topFaiz) + " TL";
+  }
   function ciz(key, tam) {
     var a = adaptorler[key]; if (!a) return;
     var gorunur = a.gorunur ? !!a.gorunur() : true;
@@ -145,7 +158,7 @@
       satirlar.forEach(function (s, i) { h += satirHtml(key, s, i); });
       var topAna = 0, topFaiz = 0;
       satirlar.forEach(function (s) { if (s.secili === false) return; topAna += Number(s.tutar) || 0; topFaiz += Number(s.faiz) || 0; });
-      h += '<div class="mfToplam" data-mf-toplam>Asıl Alacak ' + tl(topAna) + " + İşlemiş Faiz " + tl(topFaiz) + " = Genel Toplam " + tl(topAna + topFaiz) + " TL</div></div>";
+      h += '<div class="mfToplam" data-mf-toplam>' + mfToplamMetni(key, satirlar, topAna, topFaiz) + '</div></div>';
     }
     h += "</div>";
     // Odak korunarak yeniden çizim
@@ -188,7 +201,7 @@
     var topAna = 0, topFaiz = 0;
     satirlar.forEach(function (s) { if (s.secili === false) return; topAna += Number(s.tutar) || 0; topFaiz += Number(s.faiz) || 0; });
     var t = kap.querySelector("[data-mf-toplam]");
-    if (t) t.textContent = "Asıl Alacak " + tl(topAna) + " + İşlemiş Faiz " + tl(topFaiz) + " = Genel Toplam " + tl(topAna + topFaiz) + " TL";
+    if (t) t.textContent = mfToplamMetni(key, satirlar, topAna, topFaiz);
     var okSayi = satirlar.filter(function (s) { return s.okunamadi; }).length;
     var btn = kap.querySelector('[data-mf-sekme="manuel"]');
     if (btn) btn.innerHTML = "✍️ Manuel İşlemiş Faiz" + (okSayi ? ' <span class="mfRozet">⚠️ ' + okSayi + " Okunamadı</span>" : "");

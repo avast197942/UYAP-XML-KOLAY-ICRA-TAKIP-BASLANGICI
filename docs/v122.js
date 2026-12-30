@@ -619,6 +619,7 @@
       try { var r = M.tbk100Uygula(y, od, takipTarihi(tur)); y = r.xml; SON.rapor = r.rapor; } catch (e) { console.warn("tbk100", e); }
     }
     var dv = dovizUygulanacak(tur);
+    if (dv && tur === "ilam" && /<ilam(?:\s|>)/.test(y) && /tutarTur="PRBRM(?:EUR|USD|GBP|CHF)"/.test(y)) dv = null;
     if (dv) { try { y = M.dovizNotuEkle(y, dv.para, dv.kur); } catch (e) { console.warn("doviz", e); } }
     return M.dtdNormalize(y);
   }

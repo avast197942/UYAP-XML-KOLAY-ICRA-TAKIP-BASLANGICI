@@ -1346,7 +1346,7 @@
       }
     } catch (e) { console.warn("bv adres", e); }
     const uyarilar = res.uyarilar.length ? res.uyarilar.map(function (u) { return '<div class="uyari-kutu sari">' + escHtml(u) + "</div>"; }).join("") : "";
-    const ozet = " Toplam Talep: " + trSayi(res.ozet.toplamAlacak) + " " + res.ozet.para;
+    const ozet = " Toplam Talep: " + (res.ozet.toplamMetni ? escHtml(res.ozet.toplamMetni) : trSayi(res.ozet.toplamAlacak) + " " + res.ozet.para);
     if (!paylas) {
       xmlDosyasiIndir(res);
       sonucEl.innerHTML = '<div class="uyari-kutu ok"><strong>' + escHtml(res.dosyaAdi) + " indirildi!</strong>" + ozet + "</div>" + uyarilar;

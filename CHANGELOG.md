@@ -1,3 +1,20 @@
+## v1.35.2 (Masaüstü) / Mobil PWA v37 — 2026-12-31
+
+### Güncelleme Notu
+- **İlamdan takip bilgisi okuma hatası düzeltildi:** İmzaya itiraz (İİK 170 / 68/a), borca itiraz (İİK 169/a) ve menfi tespit (İİK 72) kararlarında tazminat, masaüstü ve mobilde doğrudan ilamdan hesaplanır. İcra dairesi ve dosya numarası, önceki takibin alacaklısı ve borçluları, senet tanzim ve vade tarihleri, asıl alacak ve tazminat oranı ilamdan alınır; ödeme emri yüklemek gerekmez.
+- **Döviz desteği:** Masaüstü ve mobilde tüm ilam türlerinde, yerel ve yapay zekâ ile belge okumada EURO/EUR/€, USD/Dolar/$, GBP/Sterlin ve CHF tutarları TL'ye çevrilmeden okunur. Tutar ve para birimi mevcut UYAP döviz alanlarına yazılır; %20 tazminat ilamdaki para birimiyle hesaplanır.
+- **Aynı takipte farklı para birimleri:** Örneğin 30.000,00 EUR tazminat, 10.000,00 TL karşı vekalet ücreti ve 2.500,00 TL yargılama gideri XML'de, önizlemede, Word ve PDF çıktılarında ayrı satırlarda kendi para birimleriyle gösterilir. Toplamlar her para birimi için ayrı verilir; farklı para birimleri toplanmaz. Faiz, her kalemin para birimine göre hesaplanır.
+- **Ortak tazminat kartı:** Kartın başlığı **%20 Tazminat (İlamdan)** olarak genelleştirildi. İsteğe bağlı **Evet, yükle / Hayır, ilamdakiyle devam et** karşılaştırması korunur.
+- **Taraf ve UYAP kodu:** Tazminat yalnızca kayıtlı vekilin müvekkili lehineyse yeni takibe eklenir. İİK 170 kapsamında alacaklı aleyhine verilen tazminat, UYAP tablosunda bu maddeye özel kod bulunmadığından mevcut **9227 kötü niyet tazminatı** koduyla; karşı yöndeki alacaklı lehine tazminat **9472** koduyla yazılır.
+- **Para cezası:** Hazineye ait %10 para cezası yalnızca bilgi olarak gösterilir; müvekkilin alacağına eklenmez.
+- **Korunanlar:** Önceki TL itirazın iptali hesaplamaları, çoklu vekil, taslaklar ve arşiv korunur.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.35.2 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.35.2/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirin.
+- **Telefon (Mobil PWA v37):** [Mobil PWA v37](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.35.1 (Masaüstü) / Mobil PWA v36 — 2026-12-31
 
 ### Güncelleme Notu

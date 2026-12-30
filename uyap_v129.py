@@ -1278,6 +1278,8 @@ def arsiv_ekle(yol: Path, kayit: Dict[str, Any]) -> Dict[str, Any]:
         "ihtiyati_haciz_talebi": bool(kayit.get("ihtiyati_haciz_talebi")),
         "kalemler": kayit.get("kalemler") or [],
     }
+    if kayit.get("para_toplamlari"):
+        yeni["para_toplamlari"] = str(kayit["para_toplamlari"])
     if isinstance(kayit.get("v135_vekiller"), list):
         yeni["v135_vekiller"] = [str(x) for x in kayit["v135_vekiller"][:100]]
     if isinstance(kayit.get("v135_secim"), dict):
@@ -1334,6 +1336,7 @@ def ihtiyati_haciz_dilekce_verisi(veri: Dict[str, Any]) -> Dict[str, Any]:
 
     toplam = _tr_tutar_coz(veri.get("toplam_alacak"))
     para = str(veri.get("para_birimi") or "TL").strip()
+    tutar_metni132 = str(veri.get("para_toplamlari") or (_tr_para_bicim(toplam) + " " + para))
     dayanak = str(veri.get("dayanak") or veri.get("takip_turu") or "İcra takip dayanağı belge").strip()
     ilama_dayali = bool(veri.get("ilama_dayali")) or ("ilam" in _tr_fold(str(veri.get("takip_turu") or "")))
     ek_gerekce = str(veri.get("gerekce") or "").strip()
@@ -1353,7 +1356,7 @@ def ihtiyati_haciz_dilekce_verisi(veri: Dict[str, Any]) -> Dict[str, Any]:
     aciklamalar = [
         (
             f"1. Müvekkil alacaklı {al_ad} tarafından, karşı taraf borçlu(lar) aleyhine {takip_no_metin or '[İCRA TAKİP NUMARASI GİRİNİZ]'} "
-            f"sayılı dosya ile {dayanak} uyarınca {_tr_para_bicim(toplam)} {para} tutarlı alacak için icra takibi başlatılmıştır."
+            f"sayılı dosya ile {dayanak} uyarınca {tutar_metni132} tutarlı alacak için icra takibi başlatılmıştır."
         ),
         (
             "2. Borçlunun vadesi gelmiş/muaccel olan söz konusu borcu ödemekten kaçındığı, malvarlığını "
@@ -1368,7 +1371,7 @@ def ihtiyati_haciz_dilekce_verisi(veri: Dict[str, Any]) -> Dict[str, Any]:
 
     sonuc_ve_istem = (
         f"Yukarıda arz ve izah edilen nedenlerle; {takip_no_metin or '[İCRA TAKİP NUMARASI]'} sayılı takip konusu "
-        f"{_tr_para_bicim(toplam)} {para} alacak ile işlemiş ve işleyecek faiz, vekâlet ücreti ve takip giderleri "
+        f"{tutar_metni132} alacak ile işlemiş ve işleyecek faiz, vekâlet ücreti ve takip giderleri "
         f"toplamını karşılayacak miktarda, borçlu(lar)ın taşınır ve taşınmaz malları ile üçüncü kişilerdeki "
         f"hak ve alacakları (banka hesapları dâhil) üzerine İİK m. 257 vd. uyarınca İHTİYATİ HACİZ KONULMASINA, "
         f"yargılama giderleri ile vekâlet ücretinin karşı tarafa yükletilmesine karar verilmesini saygıyla arz ve talep ederiz."
@@ -1708,6 +1711,7 @@ V132_ISTEM = """İTİRAZIN İPTALİ / TAKİBİN DEVAMI (v1.32.0): Böyle bir dav
 - "takip_icra_dairesi" ve "takip_dosya_no": Mahkeme esas numarası değil, davaya konu icra dosyasının icra dairesi ve dosya numarası.
 - Hükümde taraflar lehine verilen tüm vekalet ücretlerini, yargılama giderlerini ve diğer tazminatları, her birini doğru "taraf" ("davaci"|"davali") ile "kalemler" listesine ekleyin. Davacının da davalının da lehine kalemlerini çıkarın.
 - Asıl alacağı / takip tutarını "kalemler" listesine EKLEMEYİN; mevcut icra dosyasında devam ettiği için tahsilde tekerrür olur.
+GENEL İLAM TAZMİNATLARI VE DÖVİZ (v1.35.2): İİK 67 itirazın iptali, İİK 170 imzaya itiraz, İİK 68/a, İİK 169/a ve İİK 72 menfi tespit ilamlarında da takip bilgilerini ilamın tamamından okuyun. İtirazın iptali dışındaki bu türlerde hükümde tazminata hükmedilmişse "itirazin_iptali_mi": true yapın ve JSON'a "tazminat_ilam_turu" alanını "67", "170", "68a", "169a" veya "72" olarak ekleyin. Tutarlar TL, EURO/EUR, USD, GBP veya CHF olabilir; dövizli tutarları TL'ye çevirmeyin, "takip_para_birimi" alanına TL/EUR/USD/GBP/CHF yazın. "... tarihli ... miktarlı senedin tahsiline yönelik" ifadesindeki tutar asıl alacaktır. JSON'a ayrıca "takip_alacakli" (metin), "takip_borclular" (metin dizisi), "senet_tanzim_tarihi" ve "senet_vade_tarihi" (GG/AA/YYYY) ekleyin. Tazminatın lehtarı davacı-borçlu ise tazminat_lehine="davaci"; örneğin İİK 170 uyarınca alacaklı aleyhine hükmedilen tazminat davacı-borçlu lehine 9227 kötü niyet tazminatıdır. Bu tutarları kalemlere ayrıca mükerrer eklemeyin. Alacağın %10'u gibi Hazineye ödenecek para cezasını müvekkilin alacağına EKLEMEYİN; yalnızca ozet_notlar içinde bilgi olarak belirtin.
 - İlamda matrah veya açık tazminat varsa ödeme emri istenmesini önermeyin; hesaplamayı uygulama yapacaktır.
 - İlamda bulunmayan tutarları 0 bırakın; tahmin etmeyin. Okunamayan veya tereddütlü her tutarı "okunamayan_alanlar" listesine "Okunamadı / Doğrula: ..." olarak yazın.
 - Köşeli parantezli maskeleme belirteçlerini ([DAVACI_1], [DAVALI_1], [AVUKAT_1], [TC_1] vb.) aynen koruyun; tutar alanlarına belirteç yazmayın.
@@ -2215,4 +2219,791 @@ def v132_ilam_uygula(sonuc: Dict[str, Any], yerel: Optional[Dict[str, Any]] = No
         v132_sayi(sonuc.get("takip_asil_alacak")) or v132_sayi(sonuc.get("takip_cikisi")) or
         sonuc.get("tazminat_reddedildi"))
     sonuc["itiraz_tazminat_hesabi"] = itirazin_iptali_tazminat_hesapla(sonuc, {}, muvekkil)
+    return sonuc
+
+
+
+# ===== v1.35.2: İİK 170 / 68-a / 72 ve dövizli ilam tazminatları =====
+_X32_NUM = r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?|\d+\.\d{1,2})"
+_X32_CUR = r"(?:turk lirasi|abd dolari|avrupa euro|ingiliz sterlini|isvicre franki|euro|eur|avro|usd|dolar|gbp|sterlin|chf|tl|€|\$|£|₺)"
+_X32_MONEY = re.compile(r"(?<![\d.,])(" + _X32_NUM + r")\s*(" + _X32_CUR + r")(?![a-z0-9])|(?<![a-z0-9])(€|\$|£|₺|eur|euro|usd|gbp|chf)\s*(" + _X32_NUM + r")(?![\d.,])")
+_X32_DATE = r"(\d{1,2}[./]\d{1,2}[./]\d{4})"
+
+def x32_para_norm(v: Any) -> str:
+    s = _f132(v).strip()
+    if s in ("tl", "try", "₺", "turk lirasi", "prbrmtl"): return "TL"
+    if s in ("eur", "euro", "avro", "€", "avrupa euro", "prbrmeur"): return "EUR"
+    if s in ("usd", "dolar", "abd dolari", "$", "prbrmusd"): return "USD"
+    if s in ("gbp", "sterlin", "ingiliz sterlini", "£", "prbrmgbp"): return "GBP"
+    if s in ("chf", "isvicre franki", "prbrm chf", "prbrmchf"): return "CHF"
+    return ""
+
+def _x32_sayi(s: str) -> float:
+    if "," in s:
+        return float(s.replace(".", "").replace(",", "."))
+    if "." in s:
+        p = s.split(".")
+        if len(p) > 2 or len(p[-1]) == 3:
+            return float(s.replace(".", ""))
+    return float(s)
+
+def _x32_paralar(f: str) -> List[Dict[str, Any]]:
+    out = []
+    for m in _X32_MONEY.finditer(f):
+        n = m.group(1) or m.group(4)
+        c = m.group(2) or m.group(3)
+        out.append({"v": _x32_sayi(n), "p": x32_para_norm(c), "s": m.start(), "e": m.end(), "n": n})
+    return out
+
+def _x32_tur(f: str) -> str:
+    m = re.search(r"(?m)^\s*(?:dava(?:\s+turu|\s+konusu)?|konu)\s*[:：]\s*([^\n]+)", f)
+    head = m.group(1) if m else ""
+    def classify(s):
+        if re.search(r"itirazin\s+iptali", s): return "67"
+        if re.search(r"menfi\s+tespit", s): return "72"
+        if re.search(r"\b68\s*[/.\-]?\s*a\b", s) and re.search(r"imza|itiraz", s): return "68a"
+        if re.search(r"imzaya\s+(?:itiraz|itiraz)|imza\s+itiraz", s): return "170"
+        return ""
+    c = classify(head) if head else ""
+    if c: return c
+    if re.search(r"itirazin\s+iptali", f): return "67"
+    if re.search(r"\bmenfi\s+tespit", f) and re.search(r"dava\w*\s+menfi\s+tespit|menfi\s+tespit\s+davasi", f): return "72"
+    if re.search(r"kambiyo", f) and re.search(r"imzaya\s+itiraz", f): return "170"
+    if re.search(r"\b68\s*/?\s*a\b", f) and re.search(r"imzaya\s+itiraz", f): return "68a"
+    if re.search(r"imzaya\s+itiraz\s*(?:davasi|in)|dava,?\s*imzaya\s+itiraz", f): return "170"
+    if head and re.search(r"borca\s+itiraz", head) and re.search(r"169\s*/?\s*a\b", f): return "169a"
+    if head and re.search(r"imza", head): return "170"
+    return ""
+
+def _x32_hukum(metin: str):
+    f = _f132(metin)
+    hits = list(re.finditer(r"(?m)^\s*(?:h\s*u\s*k\s*u\s*m|s\s*o\s*n\s*u\s*c)\s*(?:[:\-]|$)|\bh\s*u\s*k\s*u\s*m\s*:", f))
+    if hits and len(f) == len(metin):
+        return metin[hits[-1].end():], True
+    if hits:
+        return f[hits[-1].end():], True
+    return "", False
+
+def _x32_parcala(text: str) -> List[str]:
+    t = str(text or "").replace("\r", "")
+    t = re.sub(r"\s+", " ", t).strip()
+    parts = re.split(r"\s+(?=\d{1,2}\s*[-)]\s+)|(?<=[;])\s+|(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü])", t)
+    out = []
+    for p in parts:
+        for q in re.split(r"(?<=,)\s+(?=(?:davali|davalidan|davaci|davacidan|vekalet|yargilama)\b)", p, flags=re.I):
+            if q.strip():
+                out.append(q.strip())
+    return out
+
+_X32_WORDS = {
+ "on": 10, "yirmi": 20, "otuz": 30, "kirk": 40, "elli": 50,
+ "yirmi bes": 25, "on bes": 15,
+}
+_X32_RATE = re.compile(r"(?:%|\byuzde\s*)\s*(\d{1,3}(?:[.,]\d+)?|yirmi\s+bes|on\s+bes|yirmi\w*|otuz\w*|kirk\w*|elli\w*|on(?:u|un|u\w*)?\b)|(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s*%")
+
+def _x32_oranlar(c: str):
+    rates = []
+    for m in _X32_RATE.finditer(c):
+        a = m.group(1) or m.group(2)
+        if a[0].isdigit():
+            v = float(a.replace(",", "."))
+        else:
+            a = re.sub(r"\s+", " ", a)
+            v = 0
+            for w in sorted(_X32_WORDS, key=len, reverse=True):
+                if a.startswith(w):
+                    v = _X32_WORDS[w]
+                    break
+        rates.append((m.start(), m.end(), float(v)))
+    taz, ceza = [], []
+    for i, (s, e, v) in enumerate(rates):
+        end = rates[i+1][0] if i+1 < len(rates) else len(c)
+        after = c[e:end]
+        pt = re.search(r"tazminat", after)
+        pc = re.search(r"para\s*ceza|idari\s+para|hazine", after)
+        if pc and (not pt or pc.start() < pt.start()):
+            ceza.append(v)
+        elif pt:
+            taz.append(v)
+        else:
+            before = c[rates[i-1][1] if i else 0:s]
+            if re.search(r"tazminat\w*\s*(?:olarak|:)?\s*$", before):
+                taz.append(v)
+            elif re.search(r"para\s*cezas\w*\s*(?:olarak|:)?\s*$", before):
+                ceza.append(v)
+    return taz, ceza
+
+def _x32_ozellik(d: Any) -> bool:
+    return isinstance(d, dict) and bool(d.get("tazminat_ilam_turu"))
+
+def _x32_taraf(name: str) -> Dict[str, Any]:
+    name = re.sub(r"\s+", " ", name or "").strip(" ,;:-")
+    return {"ad": name, "tip": "kurum" if re.search(r"sirket|ltd|limited|anonim|a\.s|banka|kooperatif", _f132(name)) else "kisi", "kimlik": "", "adres": ""}
+
+def _x32_detay(metin: str) -> Dict[str, Any]:
+    t = re.sub(r"\s+", " ", str(metin or "")).strip()
+    f = _f132(t)
+    if len(f) != len(t):
+        t = f
+    d: Dict[str, Any] = {}
+
+    for m in re.finditer(r"\bicra\s+(?:mudurlugu|dairesi|mud\.)(?:['’]?(?:nin|nun|in|un))?", f):
+        dn = re.match(r"[\s:,]*(?:(?:dosya|esas)\s*(?:no|numarasi)?\s*[:.]?\s*)?(\d{4}\s*/\s*\d+)", f[m.end():m.end()+100])
+        if not dn: continue
+        pre = list(re.finditer(r"\S+", t[:m.start()]))
+        if not pre: continue
+        idx = len(pre)-1
+        si = idx+1
+        if re.fullmatch(r"\d{1,2}\.?", pre[idx].group()):
+            si = idx
+            idx -= 1
+        if idx < 0: continue
+        tok = pre[idx].group().rstrip(":,")
+        stop = {"davaci","davacinin","davali","davalinin","alacakli","alacaklinin","borclu","borclunun","ve","ile","ilgili","bu","soz", "konusu","uyarinca","ayrica","davalinin"}
+        if not re.fullmatch(r"[A-Za-zÇĞİÖŞÜçğıöşüâîûÂÎÛ]+", tok) or _f132(tok) in stop:
+            continue
+        si = idx
+        if idx > 0 and _f132(pre[idx-1].group()) in ("istanbul","ankara","izmir","konya","bursa","antalya","adana","mersin","kocaeli","diyarbakir"):
+            si = idx-1
+        office_end = m.start() + re.match(r"icra\s+(?:mudurlugu|dairesi|mud\.)", f[m.start():]).end()
+        office = t[pre[si].start():office_end].strip()
+        # Başlık/önceki cümle noktalaması içermez; önceki kelime iki noktayla biterse aynı token değildir.
+        d["takip_icra_dairesi"] = office
+        d["takip_dosya_no"] = re.sub(r"\s+", "", dn.group(1)) + " E."
+        break
+
+    pm = re.search(r"\balacakli\s+(?:olan\s+)?(.{2,220}?)\s+tarafindan\s+borclu(?:lar)?\s+(?:olan\s+)?(.{2,260}?)\s+(?:hakkinda|aleyhine|aleyhinde)\b", f)
+    if pm:
+        al = t[pm.start(1):pm.end(1)]
+        bo = t[pm.start(2):pm.end(2)]
+        al = re.split(r"[,;]", al)[0]
+        d["takip_alacakli"] = al.strip()
+        d["takip_borclular"] = [x.strip() for x in re.split(r"\s+ve\s+|\s*,\s*", bo, flags=re.I) if x.strip()]
+
+    def dt(labels, before):
+        for lab in labels:
+            pass
+        lab = "(?:" + "|".join(labels) + ")"
+        m = re.search(_X32_DATE + r"\s*(?:tarihli\s+)?" + lab + r"|(?:" + lab + r")\s*(?:tarihi)?\s*[:：]?\s*" + _X32_DATE, f)
+        if m:
+            return (m.group(1) or m.group(2)).replace(".", "/")
+        return ""
+    d["senet_tanzim_tarihi"] = dt(["tanzim(?:\\s+tarihli|\\s+tarihi)?", "duzenleme(?:\\s+tarihli|\\s+tarihi)?", "keside(?:\\s+tarihli|\\s+tarihi)?"], True)
+    d["senet_vade_tarihi"] = dt(["vade(?:\\s+tarihli|\\s+tarihi|li)?", "vadeli"], True)
+    if not d["senet_tanzim_tarihi"]: d.pop("senet_tanzim_tarihi")
+    if not d["senet_vade_tarihi"]: d.pop("senet_vade_tarihi")
+    return d
+
+def _x32_red(c: str) -> bool:
+    return bool(re.search(r"tazminat\w*.{0,100}(?:reddine|reddedilmesine|yer olmadigina|hukum kurulmasina yer olmadigina)|tazminat\w*\s+(?:talebinin|isteginin)\s+red", c))
+
+def _x32_ozel(metin: str, tur: str) -> Dict[str, Any]:
+    hukum, var = _x32_hukum(metin)
+    f = _f132(metin)
+    if var:
+        clauses = _x32_parcala(hukum)
+    else:
+        # Hüküm başlığı yoksa yalnızca kesinleşmiş karar ifadelerini kullan; kanun alıntılarını alma.
+        clauses = [c for c in _x32_parcala(metin) if re.search(r"(?:odenmesine|verilmesine|alinmasina|mahkum edilmesine|hukmedilmesine|tahsiline)", _f132(c))
+                   and not re.search(r"talep|maddesine gore|kanun|mahkum eder", _f132(c))]
+    hf = _f132(hukum) if var else f
+    kismi = bool(re.search(r"kismen\s+kabul|kismen\s+kabulune", hf))
+    ret = bool(re.search(r"(?:davanin|davasinin|itirazin|itirazinin)\s+(?:reddine|reddi)", hf)) and not re.search(r"(?:davanin|davasinin|itirazin|itirazinin)\s+(?:kismen\s+)?kabulune", hf) and not kismi
+
+    tazcl = []
+    red = False
+    cezalar = []
+    ceza_var = False
+    for b in clauses:
+        c = _f132(b)
+        rt, rc = _x32_oranlar(c)
+        if re.search(r"para\s*ceza", c):
+            ceza_var = True
+            cezalar.extend(rc)
+        if "tazminat" not in c:
+            continue
+        if re.search(r"\b(?:maddi|manevi)\s+tazminat", c) and not re.search(r"kotu\s*niyet|inkar|%", c):
+            continue
+        if re.search(r"vekalet\s+ucret|yargilama\s+gider", c) and not re.search(r"%|yuzde", c):
+            continue
+        if _x32_red(c):
+            red = True
+            continue
+        if not re.search(r"tazminat|", c):
+            continue
+        award = re.search(r"odenmesine|verilmesine|alinmasina|mahkum|hukmedil|tahsiline|tazminata|tazminati.{0,80}(?:ode|veril)", c)
+        if not award:
+            continue
+        tazcl.append(b)
+    if not tazcl:
+        return {}
+
+    b0 = tazcl[0]
+    c0 = _f132(b0)
+    # Para cezası kısmını tazminat hesabından ayır.
+    rt, _ = _x32_oranlar(c0)
+    oran = rt[0] if rt else 20.0
+
+    if ret:
+        lehine = "davali"
+    else:
+        lehine = "davaci"
+    if re.search(r"davaci(?:lar)?dan\s+alinarak\s+davali|davali(?:lar)?\s+lehine|davali(?:lar)?ya\s+(?:verilmesine|odenmesine)|borclu(?:lar)?dan\s+alinarak\s+alacakli|alacakliya\s+(?:verilmesine|odenmesine)", c0):
+        lehine = "davali"
+    elif re.search(r"davali(?:lar)?dan\s+alinarak\s+davaci|davaci(?:lar)?\s+lehine|davaci(?:lar)?ya\s+(?:verilmesine|odenmesine|odeme)|alacakli(?:lar)?dan\s+alinarak\s+borclu|borclu(?:lar)?ya\s+(?:verilmesine|odenmesine)", c0):
+        lehine = "davaci"
+    elif re.search(r"\bdavaci(?:nin|larin)\b.{0,120}(?:tazminat.{0,50}(?:mahkum|odeme)|odemesine)", c0) or re.search(r"\bborclu(?:nun|larin)\b.{0,140}tazminata", c0):
+        lehine = "davali"
+    elif re.search(r"\balacakli(?:nin|larin)\b|\bdavali(?:nin|larin)\b", c0):
+        lehine = "davaci"
+
+    def rol_ayir(c):
+        ms = _x32_paralar(c)
+        bases, pays = [], []
+        for j, m in enumerate(ms):
+            end = ms[j+1]["s"] if j+1 < len(ms) else len(c)
+            st = ms[j-1]["e"] if j else 0
+            after = c[m["e"]:end]
+            before = c[st:m["s"]]
+            ex = re.sub(r"^\s*['’]?\s*(?:lik|luk|nin|nun|in|un|yi|yu|i|u)?\b", "", after).strip()
+            after0 = after.strip()
+            if re.match(r"(?:['’][a-z]+\s*)?(?:oraninda\s+)?para\s*ceza", after0) or re.search(r"para\s*cezas\w*\s*(?:olarak|:)?\s*$", before):
+                continue
+            if re.search(r"(?:vekalet|yargilama|harc)\w*\s*$", before) or re.match(r"\s*(?:vekalet|yargilama|harc)", after0):
+                continue
+            if re.match(r"(?:\s*['’]?\s*[a-z]+)?\s*(?:(?:icra|kotu\s*niyet|inkar)\s+)*tazminat", after0) and not re.match(r"\s*(?:uzerinden|un\s)", after0):
+                pays.append(m)
+            elif re.search(r"(?:%|yuzde).{0,65}(?:olan|karsiligi|tekabul eden|esdegeri|hesaplanan)\s*$", before) or re.search(r"tazminat\w*\s*(?:olarak|:|=)\s*$", before):
+                pays.append(m)
+            elif not rt and not re.match(r"\s*(?:['’][a-z]+)?\s*(?:uzerinden|asil|alacag)", after0):
+                pays.append(m)
+            else:
+                bases.append(m)
+        return bases, pays
+
+    bases, pays = rol_ayir(c0)
+    sup = []
+    candidates = []
+
+    # Metnin tamamında, her tutarın kendi bağlamını değerlendir.
+    flat_parts = _x32_parcala(metin)
+    for part in flat_parts:
+        c = _f132(part)
+        ms = _x32_paralar(c)
+        for j, m in enumerate(ms):
+            before = c[ms[j-1]["e"] if j else 0:m["s"]]
+            after = c[m["e"]:ms[j+1]["s"] if j+1 < len(ms) else len(c)]
+            b35 = before[-45:]
+            a70 = after[:90]
+            aj = re.sub(r"^\s*['’][a-z]+", "", a70).strip()
+            if re.match(r"(?:(?:oraninda|tutarinda)\s+)?(?:vekalet|yargilama|harc|para\s*ceza|islemis\s+faiz|faiz|manevi|maddi)", aj):
+                continue
+            if re.search(r"(?:vekalet\s+ucreti|yargilama\s+gideri|islemis\s+faiz|faiz|harc)\s*[:=]?\s*$", b35):
+                continue
+            if re.match(r"(?:\s*\w+\s+){0,2}", "") :
+                pass
+            prio = 0
+            kind = "asil"
+            if re.match(r"(?:lik|luk|liklik)?\s*(?:(?:miktarli|bedelli|tutarli|degerinde|tutarinda|bedelinde|miktarinda|bedelindeki|miktarindaki|tutarindaki)\s+)?(?:\w+\s+){0,2}?(?:senet|sened|bono|cek)", aj):
+                prio = 90
+            elif re.match(r"(?:lik|luk)?\s*(?:asil\s+alacak|asil\s+alacag|ana\s*para|asil\s+borc)", aj):
+                prio = 80
+            elif re.search(r"(?:asil\s+alacak|asil\s+borc|ana\s*para)\w*\s*(?:olan|tutari|miktari|:|=)?\s*[:=]?\s*$", b35):
+                prio = 80
+            elif re.match(r"(?:lik|luk)?\s*(?:takip\s+cikisi|toplam\s+takip|toplam\s+alacak)", aj) or re.search(r"(?:takip\s+cikisi|takip\s+toplami)\s*[:=]?\s*$", b35):
+                prio = 60
+                kind = "cikis"
+            elif re.search(r"(?:borclu\s+olmadig|borclu\s+degil)", a70):
+                prio = 50
+            elif re.search(r"icra\s+takib|takip\s+basla|takibe\s+gec|takip\s+yap|takibe\s+konu|takip\s+baslat", c):
+                if not re.search(r"tazminat|para\s*ceza|vekalet|yargilama|harc", aj[:35]):
+                    prio = 40
+                    if re.search(r"toplam\s*$", b35):
+                        kind = "cikis"
+            if prio:
+                candidates.append(dict(m, prio=prio, kind=kind))
+
+    asil = cikis = iptal = open_taz = 0.0
+    para = ""
+    matrah_turu = ""
+    if pays:
+        open_taz = pays[0]["v"]
+        para = pays[0]["p"]
+    if bases:
+        chosen = bases[0]
+        if not para: para = chosen["p"]
+        if chosen["p"] == para:
+            if kismi:
+                iptal = chosen["v"]
+            else:
+                asil = chosen["v"]
+                matrah_turu = "asil_alacak"
+        else:
+            sup.append("tazminat_tutar")
+            # Hükümde açık tazminat varsa onun para birimi korunur.
+
+    # Kısmi menfi tespitte tazminat, borçlu olunmadığı tespit edilen tutardan hesaplanır.
+    if kismi and not bases:
+        for part in clauses:
+            c = _f132(part)
+            if re.search(r"borclu\s+olmadig|iptaline|durdurulmasina", c) and "tazminat" not in c:
+                ms = [m for m in _x32_paralar(c) if not para or m["p"] == para]
+                if ms:
+                    iptal = ms[0]["v"]
+                    para = para or ms[0]["p"]
+                    break
+
+    usable = [m for m in candidates if m["kind"] == "asil"]
+    if usable:
+        best = max(m["prio"] for m in usable)
+        chosen_list = [m for m in usable if m["prio"] == best]
+        if para:
+            same = [m for m in chosen_list if m["p"] == para]
+            if same:
+                chosen_list = same
+            else:
+                sup.append("takip_asil_alacak")
+                chosen_list = []
+        if chosen_list:
+            chosen = chosen_list[0]
+            para = para or chosen["p"]
+            unique = {(m["v"], m["p"]) for m in chosen_list}
+            if len(unique) > 1 and not bases:
+                sup.append("takip_asil_alacak")
+            if not asil:
+                asil = chosen["v"]
+            if not matrah_turu and not iptal:
+                matrah_turu = "asil_alacak"
+    totals = [m for m in candidates if m["kind"] == "cikis"]
+    if totals:
+        if not para:
+            para = totals[0]["p"]
+        if totals[0]["p"] == para:
+            cikis = totals[0]["v"]
+    if re.search(r"takip\s+cikisi", c0) and cikis and not iptal:
+        matrah_turu = "takip_cikisi"
+    if not para:
+        para = "TL"
+
+    d = _x32_detay(metin)
+    d.update({
+        "itirazin_iptali_mi": True,
+        "tazminat_ilam_turu": tur,
+        "takip_para_birimi": para,
+        "takip_asil_alacak": asil,
+        "takip_cikisi": cikis,
+        "iptal_edilen_tutar": iptal,
+        "tazminat_tutar": open_taz,
+        "tazminat_orani": oran,
+        "_v132_oran_acik": True,
+        "tazminat_turu": "kotu_niyet" if lehine == "davaci" else "icra_inkar",
+        "tazminat_lehine": lehine,
+        "tazminat_matrah_turu": matrah_turu,
+        "tazminat_reddedildi": False,
+        "itiraz_supheli_alanlar": sorted(set(sup)),
+        "_v132_diger_tazminatlar": [],
+        "hukum_sonucu": "kismen_kabul" if kismi else ("ret" if ret else "tam_kabul"),
+    })
+    d.setdefault("takip_icra_dairesi", "")
+    d.setdefault("takip_dosya_no", "")
+    d["_x32_asgari"] = bool(re.search(r"asagi\s+olmamak|az\s+olmamak|en\s+az|altinda\s+olmamak", c0))
+    if ceza_var:
+        cr = cezalar[0] if cezalar else 0
+        if cr:
+            d["para_cezasi_bilgisi"] = "Bilgi: İlamdaki %" + format(cr, "g") + " para cezası Hazineye aittir; müvekkilin alacağına eklenmedi."
+        else:
+            d["para_cezasi_bilgisi"] = "Bilgi: İlamdaki para cezası Hazineye aittir; müvekkilin alacağına eklenmedi."
+    dayan = {"170":"İİK m. 170", "68a":"İİK m. 68/a", "169a":"İİK m. 169/a", "72":"İİK m. 72"}.get(tur, "")
+    if dayan and lehine == "davaci" and tur == "170":
+        dayan = "İİK m. 170/3"
+    d["tazminat_dayanak"] = dayan
+
+    # Hükümdeki vekalet ve yargılama giderleri kendi para birimleriyle okunur.
+    kalemler = []
+    md = re.search(r"(?m)^\s*karar\s+tarihi\s*:\s*(\d{2}[./]\d{2}[./]\d{4})", f)
+    karar = md.group(1).replace(".", "/") if md else ""
+    for part in clauses:
+        c = _f132(part)
+        if re.search(r"hazine|para\s*ceza|reddine|yer olmadigina", c):
+            continue
+        kod = ad = ""
+        if re.search(r"vekalet\s+ucret", c): kod, ad = "7188", "Mahkeme Vekalet Ücreti"
+        elif re.search(r"yargilama\s+gider", c): kod, ad = "8709", "Yargılama Gideri"
+        if not kod: continue
+        side = ""
+        if re.search(r"davaci(?:lar)?dan\s+alinarak\s+davali|davali(?:lar)?\s+lehine|davaliya\s+(?:veril|oden)|davali\s+kendisini\s+vekille", c): side = "davali"
+        elif re.search(r"davali(?:lar)?dan\s+alinarak\s+davaci|davaci(?:lar)?\s+lehine|davaciya\s+(?:veril|oden)|davaci\s+kendisini\s+vekille", c): side = "davaci"
+        ms = _x32_paralar(c)
+        if side and ms:
+            if kod == "7188" and side == "davali": ad = "Karşı Vekalet Ücreti"
+            k = {"tur_kodu":kod,"kod":kod,"ad":ad,"tutar":ms[0]["v"],"taraf":side,"lehine":side,"aleyhine":"davaci" if side=="davali" else "davali",
+                 "brut_mu":False,"faiz_turu":"yasal","faiz_baslangic":karar,"aciklama":part[:240]}
+            if ms[0]["p"] != "TL": k["para_birimi"] = ms[0]["p"]
+            if not any(x["tur_kodu"] == kod and x["taraf"] == side and x["tutar"] == k["tutar"] for x in kalemler):
+                kalemler.append(k)
+    d["kalemler"] = kalemler
+    return d
+
+def _x32_doviz_metin(metin: str):
+    """Dövizli itirazın iptali için mevcut ayrıştırıcıyı kullanır; TL giderleri ayırır."""
+    f = _f132(metin)
+    if len(f) != len(metin):
+        return None
+    ms = _x32_paralar(f)
+    foreign = [m for m in ms if m["p"] != "TL"]
+    if not foreign:
+        return None
+    currencies = sorted(set(m["p"] for m in foreign))
+    counts = {c: sum(1 for m in foreign if m["p"] == c) for c in currencies}
+    para = foreign[0]["p"] if len(currencies) == 1 else max(currencies, key=lambda c: counts[c])
+
+    converted, amounts_only = [], []
+    pos = 0
+    for m in ms:
+        converted.append(metin[pos:m["s"]])
+        amounts_only.append(metin[pos:m["s"]])
+        num = metin[m["s"]:m["e"]]
+        # Para birimi dışındaki metni koru.
+        if m["p"] == para:
+            repl = m["n"] + " TL"
+            # Türkçe ekleri korumak yerine nötr bırak.
+        else:
+            repl = "ilgisiz tutar"
+        converted.append(repl)
+        pos = m["e"]
+    converted.append(metin[pos:])
+    return "".join(converted), para, len(currencies) > 1
+
+
+_x32_eski_matrah = v132_ilam_matrah_cikar
+_x32_eski_yerel = yerel_ilam_cikar
+_x32_eski_uygula = v132_ilam_uygula
+_x32_eski_hesapla = itirazin_iptali_tazminat_hesapla
+
+X32_ALANLAR = ("tazminat_ilam_turu", "takip_para_birimi", "takip_alacakli", "takip_borclular",
+               "senet_tanzim_tarihi", "senet_vade_tarihi", "para_cezasi_bilgisi", "tazminat_dayanak", "_x32_asgari")
+
+def v132_ilam_matrah_cikar(metin: str) -> Dict[str, Any]:
+    eski = _x32_eski_matrah(metin)
+    if not metin:
+        return eski
+    f = _f132(metin)
+    tur = _x32_tur(f)
+    if tur in ("170", "68a", "169a", "72"):
+        ozel = _x32_ozel(metin, tur)
+        if ozel:
+            return ozel
+        return eski
+    if eski and tur == "67":
+        dv = _x32_doviz_metin(metin)
+        if dv:
+            cevrilmis, para, coklu = dv
+            # Asıl alacak TL olarak açıkça yazılıysa önceki TL davranışını koru.
+            det = _x32_detay(metin)
+            yeni = _x32_eski_matrah(cevrilmis)
+            yv = any(v132_sayi(yeni.get(k)) > 0 for k in V132_SAYISAL)
+            ev = any(v132_sayi(eski.get(k)) > 0 for k in V132_SAYISAL)
+            foreign_principal = False
+            f2 = _f132(metin)
+            for m in _x32_paralar(f2):
+                if m["p"] == "TL": continue
+                after = re.sub(r"^\s*['’][a-z]+", "", f2[m["e"]:m["e"]+100]).strip()
+                before = f2[max(0,m["s"]-45):m["s"]]
+                if re.match(r"(?:(?:miktarli|bedelli|tutarli|tutarinda|bedelinde|miktarinda|degerinde)\s+)?(?:\w+\s+){0,2}?(?:senet|sened|bono|cek|asil\s+alac|ana\s*para|takip\s+cikis)", after) or re.search(r"(?:asil\s+alacak|takip\s+cikisi)\s*[:=]?\s*$", before):
+                    foreign_principal = True
+            tl_principal = False
+            for m in _x32_paralar(f2):
+                if m["p"] != "TL": continue
+                after = f2[m["e"]:m["e"]+70].strip()
+                before = f2[max(0,m["s"]-45):m["s"]]
+                if re.match(r"(?:asil\s+alac|ana\s*para|takip\s+cikis)", after) or re.search(r"(?:asil\s+alacak|takip\s+cikisi)\s*[:=]?\s*$", before):
+                    tl_principal = True
+            if yv and (not ev or (foreign_principal and not tl_principal) or (foreign_principal and tl_principal and not eski.get("takip_asil_alacak") and False)):
+                yeni.update(det)
+                yeni.update({"tazminat_ilam_turu":"67", "takip_para_birimi":para})
+                # Vekalet ücretleri ve yargılama giderleri özgün para birimleriyle korunur.
+                yeni["kalemler"] = list(eski.get("kalemler") or [])
+                for gk in _x32_giderler(metin):
+                    if not any(_v132_kod(x) == _v132_kod(gk) and (x.get("lehine") or x.get("taraf")) == gk["taraf"] for x in yeni["kalemler"]):
+                        yeni["kalemler"].append(gk)
+                if coklu:
+                    yeni["itiraz_supheli_alanlar"] = sorted(set(list(yeni.get("itiraz_supheli_alanlar") or []) + ["takip_asil_alacak"]))
+                return yeni
+    return eski
+
+def yerel_ilam_cikar(metin: str) -> Dict[str, Any]:
+    out = _x32_eski_yerel(metin)
+    if not metin or not out:
+        return out
+    v = v132_ilam_matrah_cikar(metin)
+    if not v.get("tazminat_ilam_turu"):
+        out.update(v) if v else None
+        return out
+    base = dict(out)
+    # Eski yerel okuyucunun diğer tazminat/asıl alacak yorumlarını bu tür için temizle.
+    if v["tazminat_ilam_turu"] != "67":
+        base["kalemler"] = v.get("kalemler") or []
+    else:
+        eski_k = [k for k in (base.get("kalemler") or []) if _v132_kod(k) not in ("7172","9472","9227")]
+        base["kalemler"] = eski_k + [k for k in (v.get("kalemler") or []) if not any(_v132_kod(x)==_v132_kod(k) and x.get("taraf")==k.get("taraf") and v132_sayi(x.get("tutar"))==v132_sayi(k.get("tutar")) for x in eski_k)]
+    vv = dict(v)
+    vv.pop("kalemler", None)
+    base.update(vv)
+    if v["tazminat_ilam_turu"] != "67":
+        adlar = {"170":"İmzaya İtiraz", "68a":"İmzaya İtiraz", "169a":"Borca İtiraz", "72":"Menfi Tespit"}
+        base["dava_turu"] = adlar[v["tazminat_ilam_turu"]]
+        _x32_taraflari_tamamla(base, v)
+    else:
+        base["dava_turu"] = "İtirazın İptali"
+    return base
+
+def _x32_bos(t):
+    return not isinstance(t, dict) or not str(t.get("ad") or "").strip()
+
+def _x32_taraflari_tamamla(d, v):
+    if v.get("tazminat_ilam_turu") not in ("170","68a","169a","72"):
+        return
+    for key in ("davaci","davali"):
+        t = d.get(key)
+        if isinstance(t, dict) and t.get("ad") and re.search(r"\b(?:limited|sirketi|anonim)\b", _f132(t["ad"])):
+            t["tip"] = "kurum"
+    borclar = v.get("takip_borclular") or []
+    if _x32_bos(d.get("davaci")) and borclar:
+        d["davaci"] = _x32_taraf(borclar[0])
+        if "davacilar" in d:
+            d["davacilar"] = [_x32_taraf(x) for x in borclar]
+    if _x32_bos(d.get("davali")) and v.get("takip_alacakli"):
+        d["davali"] = _x32_taraf(v["takip_alacakli"])
+        if "davalilar" in d:
+            d["davalilar"] = [_x32_taraf(v["takip_alacakli"])]
+
+def x32_ceza_mi(k) -> bool:
+    if not isinstance(k, dict): return False
+    ad = _f132(k.get("ad"))
+    return bool(re.search(r"para\s*ceza|idari\s+para", ad))
+
+def v132_ilam_uygula(sonuc: Dict[str, Any], yerel: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    yerel = yerel or {}
+    if not sonuc:
+        return sonuc
+    if not (yerel.get("tazminat_ilam_turu") or sonuc.get("tazminat_ilam_turu")):
+        return _x32_eski_uygula(sonuc, yerel)
+    d = sonuc
+    if yerel.get("tazminat_ilam_turu"):
+        d["itirazin_iptali_mi"] = True
+        for k in X32_ALANLAR:
+            if k in yerel:
+                d[k] = copy.deepcopy(yerel[k])
+        _x32_taraflari_tamamla(d, yerel)
+        # Yerel hükümde yalnız oran varsa AI'nın hesapladığı tutar gereksiz/yanlış olabilir.
+        if yerel.get("takip_asil_alacak") or yerel.get("takip_cikisi") or yerel.get("iptal_edilen_tutar") or yerel.get("tazminat_tutar"):
+            for k in V132_SAYISAL:
+                d[k] = v132_sayi(yerel.get(k))
+        if yerel.get("hukum_sonucu") and yerel.get("tazminat_ilam_turu") != "67":
+            d["hukum_sonucu"] = yerel["hukum_sonucu"]
+        if yerel.get("tazminat_ilam_turu") != "67":
+            d["dava_turu"] = yerel.get("dava_turu") or d.get("dava_turu") or ""
+            d["tazminat_reddedildi"] = False
+    elif d.get("tazminat_ilam_turu"):
+        d["takip_para_birimi"] = x32_para_norm(d.get("takip_para_birimi")) or "TL"
+
+    tur = str(d.get("tazminat_ilam_turu") or "")
+    if tur in ("170","68a","169a","72","67"):
+        if tur != "67" and not yerel:
+            expected = d.get("tazminat_lehine") or ("davali" if d.get("hukum_sonucu")=="ret" else "davaci")
+            d["tazminat_lehine"] = expected
+            d["tazminat_turu"] = "kotu_niyet" if expected == "davaci" else "icra_inkar"
+            d.setdefault("tazminat_dayanak", {"170":"İİK m. 170/3" if expected=="davaci" else "İİK m. 170", "68a":"İİK m. 68/a", "169a":"İİK m. 169/a", "72":"İİK m. 72"}[tur])
+        para = d.get("takip_para_birimi") or "TL"
+        for key in ("kalemler","tum_kalemler"):
+            if isinstance(d.get(key), list):
+                cleaned = []
+                for k in d[key]:
+                    if not isinstance(k, dict) or x32_ceza_mi(k):
+                        continue
+                    k = dict(k)
+                    ad = _f132(k.get("ad"))
+                    if tur != "67" and "tazminat" in ad and not re.search(r"maddi|manevi|kidem|ihbar", ad):
+                        k["tur_kodu"] = "9227"
+                        if "kod" in k: k["kod"] = "9227"
+                    cleaned.append(k)
+                d[key] = cleaned
+        d["takip_para_birimi"] = x32_para_norm(para) or "TL"
+    return _x32_eski_uygula(d, yerel)
+
+def itirazin_iptali_tazminat_hesapla(ilam: Dict[str, Any], odeme_emri: Dict[str, Any], muvekkil_taraf: str = "") -> Dict[str, Any]:
+    r = _x32_eski_hesapla(ilam, odeme_emri, muvekkil_taraf)
+    if not ilam or not ilam.get("tazminat_ilam_turu"):
+        return r
+    para = x32_para_norm(ilam.get("takip_para_birimi")) or "TL"
+    for key in ("tutar_uyari",):
+        if r.get(key) and para != "TL":
+            r[key] = re.sub(r"\bTL\b", para, r[key])
+    k = r.get("kalem")
+    if k:
+        tur = str(ilam.get("tazminat_ilam_turu"))
+        oran = r.get("oran") or 20
+        if tur != "67":
+            adlar = {"170":"İmzaya İtiraz", "68a":"İmzaya İtiraz", "169a":"Borca İtiraz", "72":"Menfi Tespit"}
+            borclu_lehine = r.get("tazminat_lehine") == "davaci"
+            k["kod"] = "9227" if borclu_lehine else "9472"
+            if "tur_kodu" in k: k["tur_kodu"] = k["kod"]
+            k["ad"] = ("Kötü Niyet Tazminatı" if borclu_lehine else "İcra İnkâr Tazminatı") + " (" + adlar.get(tur, "") + ")"
+            icra = ilam.get("takip_icra_dairesi") or (odeme_emri or {}).get("icra_dairesi") or "İcra Müdürlüğü"
+            no = ilam.get("takip_dosya_no") or (odeme_emri or {}).get("dosya_no") or "—/— E."
+            dayanak = ilam.get("tazminat_dayanak") or {"170":"İİK m. 170/3","68a":"İİK m. 68/a","169a":"İİK m. 169/a","72":"İİK m. 72"}.get(tur,"")
+            k["aciklama"] = f"{icra} {no} sayılı dosyada {adlar.get(tur,'').lower().replace('i̇','i')} ilamı uyarınca %{oran:g} tazminat ({dayanak}, matrah: {_tr_para_bicim(r.get('matrah') or 0)} {para})"
+        elif para != "TL":
+            k["aciklama"] = re.sub(r"\bTL\b", para, k.get("aciklama") or "")
+        if para != "TL":
+            k["para_birimi"] = para
+    return r
+
+
+
+def _x32_giderler(metin: str) -> List[Dict[str, Any]]:
+    hukum, var = _x32_hukum(metin)
+    if not var:
+        return []
+    out = []
+    for part in _x32_parcala(hukum):
+        c = _f132(part)
+        if re.search(r"hazine|para\s*ceza|reddine|yer olmadigina", c):
+            continue
+        kod = ""
+        if re.search(r"vekalet\s+ucret", c):
+            kod = "7188"
+        elif re.search(r"yargilama\s+gider", c):
+            kod = "8709"
+        if not kod:
+            continue
+        side = ""
+        if re.search(r"davaci(?:lar)?dan\s+alinarak\s+davali|davali(?:lar)?\s+lehine", c):
+            side = "davali"
+        elif re.search(r"davali(?:lar)?dan\s+alinarak\s+davaci|davaci(?:lar)?\s+lehine", c):
+            side = "davaci"
+        ms = _x32_paralar(c)
+        if side and ms:
+            ad = "Yargılama Gideri" if kod == "8709" else ("Karşı Vekalet Ücreti" if side == "davali" else "Mahkeme Vekalet Ücreti")
+            k = {"tur_kodu":kod,"kod":kod,"ad":ad,"tutar":ms[0]["v"],"taraf":side,"lehine":side,
+                 "aleyhine":"davaci" if side=="davali" else "davali","brut_mu":False,"faiz_turu":"yasal",
+                 "faiz_baslangic":"","aciklama":part[:240]}
+            if ms[0]["p"] != "TL":
+                k["para_birimi"] = ms[0]["p"]
+            out.append(k)
+    return out
+
+
+
+# ----- v1.35.2: Diğer tüm ilam türlerinde döviz -----
+def x32_genel_doviz_var(metin: str) -> bool:
+    return any(m["p"] != "TL" for m in _x32_paralar(_f132(metin or "")))
+
+def _x32_kalem_para(k: Dict[str, Any], hukum: str, metin: str) -> Dict[str, Any]:
+    k = dict(k)
+    tutar = v132_sayi(k.get("tutar"))
+    ac = _f132(str(k.get("aciklama") or "") + " ; " + str(k.get("ad") or ""))
+    mevcut = x32_para_norm(k.get("para_birimi") or k.get("para") or "")
+    sec = ""
+    for kaynak in (ac, _f132(hukum), _f132(metin)):
+        bulunan = sorted(set(m["p"] for m in _x32_paralar(kaynak) if abs(m["v"] - tutar) < 0.01))
+        if len(bulunan) == 1:
+            sec = bulunan[0]
+            break
+        if len(bulunan) > 1:
+            sec = mevcut
+            break
+    sec = sec or mevcut
+    if sec and sec != "TL":
+        k["para_birimi"] = sec
+    elif sec == "TL":
+        k.pop("para_birimi", None)
+    return k
+
+_x32_onceki_yerel_genel = yerel_ilam_cikar
+def yerel_ilam_cikar(metin: str) -> Dict[str, Any]:
+    out = _x32_onceki_yerel_genel(metin)
+    if not metin or out.get("itirazin_iptali_mi") or not x32_genel_doviz_var(metin):
+        return out
+    f = _f132(metin)
+    if len(f) != len(metin):
+        return out
+    parca, pos = [], 0
+    for m in _x32_paralar(f):
+        parca.extend([metin[pos:m["s"]], m["n"] + " TL"])
+        pos = m["e"]
+    parca.append(metin[pos:])
+    yeni = _x32_eski_yerel("".join(parca))
+    if yeni.get("itirazin_iptali_mi"):
+        return out
+    hukum, var = _x32_hukum(metin)
+    hukum = hukum if var else metin
+    out = dict(out)
+    out["kalemler"] = []
+    for k0 in (yeni.get("kalemler") or []):
+        if x32_ceza_mi(k0) or (k0.get("lehine") or k0.get("taraf")) == "hazine":
+            continue
+        k0 = dict(k0)
+        ac0 = str(k0.get("aciklama") or "")
+        tutar0 = v132_sayi(k0.get("tutar"))
+        adaylar = []
+        for kaynak in (hukum, metin):
+            adaylar = [b for b in _x32_parcala(kaynak) if any(abs(m["v"] - tutar0) < 0.01 for m in _x32_paralar(_f132(b)))]
+            if adaylar:
+                break
+        # Parser, döviz etiketini yalnız okuma sırasında TL olarak görmüştür.
+        asil_paralar = sorted(set(m["p"] for b in adaylar for m in _x32_paralar(_f132(b)) if abs(m["v"] - tutar0) < 0.01))
+        if len(asil_paralar) > 1:
+            ad0 = _f132(k0.get("ad"))
+            kelime = "vekalet" if "vekalet" in ad0 else ("yargilama" if "yargilama" in ad0 else "")
+            if kelime:
+                asil_paralar = sorted(set(m["p"] for b in adaylar if kelime in _f132(b) for m in _x32_paralar(_f132(b)) if abs(m["v"] - tutar0) < 0.01))
+        if len(asil_paralar) == 1:
+            p0 = asil_paralar[0]
+            if p0 != "TL":
+                k0["para_birimi"] = p0
+                fa = _f132(ac0)
+                if len(fa) == len(ac0):
+                    pp, pp_pos = [], 0
+                    for m0 in _x32_paralar(fa):
+                        if abs(m0["v"] - tutar0) < 0.01 and m0["p"] == "TL":
+                            pp.extend([ac0[pp_pos:m0["s"]], m0["n"] + " " + p0])
+                            pp_pos = m0["e"]
+                    pp.append(ac0[pp_pos:])
+                    k0["aciklama"] = "".join(pp)
+        out["kalemler"].append(_x32_kalem_para(k0, hukum, metin))
+    for gk in _x32_giderler(metin):
+        kelime = "vekalet" if gk["tur_kodu"] == "7188" else "yargilama"
+        if not any((_v132_kod(k) == gk["tur_kodu"] or kelime in _f132(k.get("ad"))) and (k.get("lehine") or k.get("taraf")) == gk["taraf"] for k in out["kalemler"]):
+            gk = dict(gk, faiz_baslangic=out.get("karar_tarihi") or "")
+            out["kalemler"].append(gk)
+    return out
+
+def x32_genel_sonuc(sonuc: Dict[str, Any], metin: str) -> Dict[str, Any]:
+    if not sonuc:
+        return sonuc
+    metin = metin or ""
+    hukum, var = _x32_hukum(metin)
+    hukum = hukum if var else metin
+    if sonuc.get("tazminat_ilam_turu") or (sonuc.get("itirazin_iptali_mi") and not x32_genel_doviz_var(metin)):
+        return sonuc
+    doviz = x32_genel_doviz_var(metin)
+    for key in ("kalemler", "tum_kalemler"):
+        if not isinstance(sonuc.get(key), list):
+            continue
+        yeni = []
+        for k in sonuc[key]:
+            if not isinstance(k, dict):
+                yeni.append(k)
+                continue
+            if doviz or k.get("para_birimi") or k.get("para"):
+                # Asıl takibe ait tazminat kalemleri mevcut hesaplamada belirlenir.
+                if sonuc.get("itirazin_iptali_mi"):
+                    # TL itirazın iptalinde yalnız diğer kalemlerin dövizini koru.
+                    if k.get("v132_tazminat") or _v132_kod(k) in ("9472", "9227"):
+                        yeni.append(k)
+                        continue
+                k = _x32_kalem_para(k, hukum, metin)
+            yeni.append(k)
+        sonuc[key] = yeni
     return sonuc
