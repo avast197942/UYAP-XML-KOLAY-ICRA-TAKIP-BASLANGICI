@@ -1,3 +1,14 @@
+## v1.34.0 (Masaüstü) / Mobil PWA v34 — 2026-12-30
+
+### Güncelleme Notu
+- **Sorumluluk reddi:** Masaüstü ve mobil uygulamadaki "UYARI — SORUMLULUK REDDİ:" bölümünün metni, uygulamanın ücretsiz olduğunu ve kullanım ile UYAP'a yükleme sorumluluğunu daha açık anlatacak şekilde güncellendi. Kalın başlık ve kırmızı, ince yazı görünümü korundu; KVKK bilgilendirmesi değiştirilmedi.
+
+### Nasıl Güncellersiniz?
+- **Masaüstü:** Uygulamayı açtığınızda otomatik güncellenir veya [v1.34.0 Windows .exe](https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/releases/download/v1.34.0/UYAP-XML-Kolay-Icra-Takip.exe) dosyasını indirip çalıştırabilirsiniz.
+- **Telefon (Mobil PWA v34):** [Mobil PWA v34](https://avast197942.github.io/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI/) sayfasını **Brave** tarayıcısında yenileyin.
+
+---
+
 ## v1.33.0 (Masaüstü) / Mobil PWA v33 — 2026-12-30
 
 ### Güncelleme Notu

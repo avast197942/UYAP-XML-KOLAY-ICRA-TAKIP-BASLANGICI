@@ -40,7 +40,7 @@ import uyap_v125 as V125  # noqa: E402  v1.25.0 uyuşmazlık, banka BSMV, ek bor
 import uyap_v129 as V129  # noqa: E402  v1.29.0 ilam taraf, %20 tazminat, UDF, maskeleme, ihtiyati haciz
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.33.0"
+APP_VERSION = "1.34.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2962,8 +2962,8 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.33.0</span></h1>
-    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.33.0</span></div>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.34.0</span></h1>
+    <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.34.0</span></div>
   </div>
   <span class="bosluk"></span>
   <span class="rozet camRozet" id="faizRozet">TCMB faiz oranları yükleniyor…</span>
@@ -7405,7 +7405,7 @@ setTimeout(kimlikKontrolCiz, 1500);
 </script>
 <footer class="uyapAltbilgi" id="uyapAltbilgi" style="text-align:center;margin:22px 8px 14px;padding:12px 8px;border-top:1px solid #c9dcf0;color:#5b7a99;font-size:13px;line-height:1.7">
   <div>© Her hakkı saklıdır · Av. MEHMET ÜNVER</div>
-  <div class="sorumlulukReddi" id="sorumlulukReddi" role="note" style="margin:10px auto 4px;max-width:980px;padding:12px 16px;border:3px solid #b42318;border-radius:10px;background:#fff1f0;color:#8a1109;font-weight:800;font-size:16px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(180,35,24,.18)">UYARI — SORUMLULUK REDDİ: Bu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir; hiçbir hukuki veya mali sorumluluk kabul edilmez. Tüm işlem ve veriler icra takibini başlatan avukat tarafından oluşturulmuştur. Lisans Sahibinin bu konuda hiçbir sorumluluğu bulunmadığı gibi, UYAP üzerinden kullanıcı avukat tarafından başlatılacak takiplerde Lisans Sahibinin herhangi bir sorumluluğu bulunmamaktadır; gerekli kontrolleri sağlamadan UYAP'a yükleme yapmak tamamen kullanıcının kendi sorumluluğundadır.</div>
+  <div class="sorumlulukReddi" id="sorumlulukReddi" role="note" style="margin:10px auto 4px;max-width:980px;padding:12px 16px;border:3px solid #b42318;border-radius:10px;background:#fff1f0;color:#8a1109;font-weight:800;font-size:16px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(180,35,24,.18)">UYARI — SORUMLULUK REDDİ: İşbu uygulama tamamen ücretsiz olup hiçbir ticari amaç güdülmemektedir. Lisans sahibi, uygulamanın kullanımından doğabilecek hiçbir hukuki veya mali sorumluluğu kabul etmemektedir. Sistemdeki tüm işlem ve veri girişleri münhasıran icra takibini başlatan avukat tarafından gerçekleştirilir. Lisans sahibinin bu işlemler ve UYAP üzerinden kullanıcı avukat tarafından başlatılan takipler nedeniyle herhangi bir hukuki veya mali sorumluluğu bulunmamaktadır. Gerekli hukuki ve teknik kontroller yapılmadan UYAP'a yükleme yapılması tamamen kullanıcının kendi risk ve sorumluluğundadır.</div>
 <div class="kvkkBilgi" id="kvkkBilgi" role="note" style="margin:8px auto 4px;max-width:980px;padding:12px 16px;background:#fff5f5;border:2px solid #b91c1c;border-radius:10px;color:#7f1d1d;font-size:14.5px;font-weight:800;line-height:1.5;text-align:center;box-shadow:0 2px 6px rgba(185,28,28,.12)">KVKK BİLGİLENDİRMESİ: UDF ve metinli PDF'lerde tespit edilen kişi, şirket ve avukat adları ile TC, VKN, MERSİS, IBAN, telefon ve adres bilgileri yapay zekâya gönderilmeden önce cihazda maskelenir; yanıt dönünce yerelde geri yüklenir. Metin katmanı bulunan PDF sayfalarının görüntüsü gönderilmez. Fotoğraf ve taranmış belgeler maskelenmeden görüntü olarak gönderilir. Metinde etiketsiz geçen veya tespit edilemeyen adlar maskelenemeyebilir. Yapay zekâ destekli okuma kullanıldığında belge içeriği Google Gemini hizmetine (yurt dışı) gönderilir; ücretsiz kullanımda Google bu içeriği hizmetlerini geliştirmek için kullanabilir ve insan incelemeciler okuyabilir. 6698 sayılı Kişisel Verilerin Korunması Kanunu gereğince yapay zekâ destekli sistemi kullanmak istemeyenler, Yapay Zekâsız Mod ile bu işlemlerin tamamını manuel olarak girebilir.</div>
   <div><a href="https://github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI" target="_blank" rel="noopener" style="color:#3d6f9f;text-decoration:none">github.com/avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI</a></div>
 </footer>
