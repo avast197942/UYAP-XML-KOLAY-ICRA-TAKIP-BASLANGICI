@@ -861,6 +861,8 @@ def ilam_xml_uret(
         elif str(k.get("faiz_turu") or "").lower() != "yok":
             _ack += " — faiz başlangıç tarihi eksik"
         _netten = hesap.get("hesap_modu") == "net" and bool(k.get("brut_net_turu"))
+        if k.get("aciklama") and not _netten:
+            _ack = str(k.get("aciklama")).strip() or _ack
         ak.set("alacakKalemKodAciklama", net_hesap_notu_ekle(_ack) if _netten else _ack[:300])
         ak.set("alacakKalemTutar", f"{tutar:.2f}")
         ak.set("alacakKalemIlkTutar", f"{tutar:.2f}")
@@ -1614,7 +1616,7 @@ def qwen_capraz_oku(metin: str, qwen_ayar: Optional[Dict[str, Any]]) -> Tuple[Op
                 "model": m, "temperature": 0.0,
                 "messages": [
                     {"role": "system", "content": ILAM_GEMINI_ISTEM + "\n\n" + _V130.ISTEM},
-                    {"role": "user", "content": "MAHKEME KARARI METNİ:\n" + _q_metin[:26000]},
+                    {"role": "user", "content": "MAHKEME KARARI METNİ:\n" + _q_metin},
                 ],
             }
             resp = requests.post(endpoint, headers=headers, json=body, timeout=60)
@@ -1676,7 +1678,7 @@ def ilam_belge_oku(
         if metin and len(metin) >= 40:
             maskeli_metin, maske_harita = _V130.maskele(metin, kayitli=kayitli_avukatlar if kayitli_avukatlar is not None else None)
             parts[0] = {"text": ILAM_GEMINI_ISTEM + "\n\n" + _V130.ISTEM}
-            parts.append({"text": "MAHKEME KARARI METİN KATMANI (maskeli; belirteçleri aynen koru):\n" + (maskeli_metin if yerel_v129.get("itirazin_iptali_mi") else maskeli_metin[:28000])})
+            parts.append({"text": "MAHKEME KARARI METİN KATMANI (maskeli; belirteçleri aynen koru):\n" + maskeli_metin})
         _giden = _V130.gonderilecek_gorseller(gorseller[:25]) if metin and len(metin) >= 40 else gorseller[:25]
         for mime, raw in _giden:
             parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(raw).decode("ascii")}})

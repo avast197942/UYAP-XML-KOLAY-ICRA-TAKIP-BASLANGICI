@@ -1,3 +1,15 @@
+## v1.37.0 (Masaüstü) / Mobil PWA v40 — 2026-12-31
+
+### Güncelleme Notu
+- **İmzaya itiraz ilamı, gerekçedeki döviz tutarı:** Hükümde yalnız "asıl alacağın %20'si oranında tazminat" yazıp tutar ve para birimi gerekçede geçen kararlarda, hüküm maddeleri "1-Davacının" biçiminde bitişik yazıldığı için tek parça sayılıyordu. Bu yüzden yargılama giderindeki 1.998,60 TL asıl alacak sanılabiliyor, gerekçedeki 150.000,00 EURO ile bağ kurulamıyordu. Artık hüküm maddeleri ayrılır; gerekçe dahil kararın tamamı taranır. Gerçek yerleşimli örnekte tazminat 30.000,00 EUR olarak, satır para birimi EUR ile hesaplanır. Açıklama: "Alanya İcra Dairesi 2025/5422 E. takip konusu 150.000,00 EUR asıl alacağın %20'si — İİK m. 170/3 uyarınca hükmedilen tazminat".
+- **Yargılama gideri:** Hükümde "yargılama gideri" yerine "yargılama aşamasında yapılan ... toplam" yazan kalem de 8709 olarak okunur; tutar toplam tutardır (2.116,10 TL). Mobil yerel okuyucu bu gideri tabloya ekler.
+- **Hazine kalemleri:** %10 para cezası ve Hazineye irat kaydedilen harç müvekkil alacağına eklenmez.
+- **Kararın tamamı tek istek:** Masaüstü ve mobil, kararın tüm sayfalarını (başlık, taraflar, iddia/savunma, gerekçe ve hüküm) tek Gemini isteğinde gönderir. İtiraz ilamı dışındaki metinlerin 28.000 karakterde kesilmesi kaldırıldı. İstem, hükümdeki "asıl alacağın %20'si", "takip konusu alacak" gibi göndermelerin gerekçedeki tutar, para birimi, icra dosyası ve tarihlerle çözülmesini ister.
+- **Doğrulama uyarısı:** "Doğrula: okunamayan_alanlar[0]" yerine okunamayan alanın kendi açıklaması gösterilir.
+- **Elle giriş:** İlam kalem tablosunda ve genel haciz kalemlerinde her satır ve yeni eklenen satır için Para Birimi seçimi (TL/EUR/USD/GBP/CHF) vardır. "Tutar (TL)" başlığı "Tutar" oldu. Toplamlar para birimine göre ayrı gösterilir. Döviz satırında mevcut döviz faizi uygulanır; XML tutarTur satırın para birimine göre yazılır.
+- **Açıklama:** İlam kalemlerinde satır açıklaması düzenlenebilir. 9227/9472 ve İİK 170 tazminat satırları otomatik açıklamayla gelir; kullanıcı değiştirebilir. Açıklama XML'de alacakKalemKodAciklama ve aciklama alanlarına, uzunluk sınırı içinde yazılır.
+- **Korunanlar:** Önceki XML üretimi, taslak, arşiv ve kişisel vekil kayıtları korunur. Çek formu ve zamanaşımı çalışması bu sürüme alınmadı; ayrıca sürdürülecek.
+
 ## v1.36.0 (Masaüstü) / Mobil PWA v39 — 2026-12-31
 
 ### Güncelleme Notu

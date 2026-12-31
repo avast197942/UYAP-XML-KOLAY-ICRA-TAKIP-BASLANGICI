@@ -336,7 +336,7 @@
     const aktifK = (form.kalemler || []).filter(function (k) { return k.secili !== false && sayiCoz(k.tutar) > 0; }).map(function (k) {
       const t = yuvarla(sayiCoz(k.tutar)), fd = mfKademeliFaizDetay(k, t, k.faiz_baslangic, takip, k.faiz_turu || "yasal", k.ozel_oran), f = fd.faiz;
       anapara = yuvarla(anapara + t); faiz = yuvarla(faiz + f);
-      return { aciklama: k.aciklama || "Asıl Alacak", tutar: t, faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: fd.ft || k.faiz_turu || "yasal" };
+      return { aciklama: k.aciklama || "Asıl Alacak", tutar: t, para_birimi: (["EUR","USD","GBP","CHF"].indexOf(k.para_birimi)>=0 ? k.para_birimi : "TL"), faiz: f, dokum: fd.dokum || [], son_oran: fd.son_oran, bas: k.faiz_baslangic || "", ft: fd.ft || k.faiz_turu || "yasal" };
     });
     if (!aktifK.length) throw new Error("En az bir alacak kalemi girin.");
     const top = yuvarla(anapara + faiz);
@@ -352,7 +352,7 @@
       const i = idx + 1;
       const fkod = (k.ft === "ticari" || k.ft === "avans") ? "FAIZT00006" : "FAIZT00002";
       const fad = fkod === "FAIZT00006" ? "Avans Faizi (Ticari)" : "Adi Kanuni Faiz";
-      xml += '        <alacakKalemi id="kalem_' + i + '" alacakKalemKod="7168" alacakKalemKodTuru="1" alacakKalemAdi="Asıl Alacak" alacakKalemKodAciklama="' + escXml(k.aciklama) + '" alacakKalemTutar="' + k.tutar.toFixed(2) + '" alacakKalemIlkTutar="' + k.tutar.toFixed(2) + '" tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası" aciklama="' + escXml(k.aciklama) + '">\n';
+      xml += '        <alacakKalemi id="kalem_' + i + '" alacakKalemKod="7168" alacakKalemKodTuru="1" alacakKalemAdi="Asıl Alacak" alacakKalemKodAciklama="' + escXml(k.aciklama) + '" alacakKalemTutar="' + k.tutar.toFixed(2) + '" alacakKalemIlkTutar="' + k.tutar.toFixed(2) + '" ' + (({EUR:'tutarTur="PRBRMEUR" tutarAdi="EUR - Euro" dovizKurCevrimi="0"',USD:'tutarTur="PRBRMUSD" tutarAdi="USD - ABD Doları" dovizKurCevrimi="0"',GBP:'tutarTur="PRBRMGBP" tutarAdi="GBP - İngiliz Sterlini" dovizKurCevrimi="0"',CHF:'tutarTur="PRBRMCHF" tutarAdi="CHF - İsviçre Frankı" dovizKurCevrimi="0"'})[k.para_birimi] || 'tutarTur="PRBRMTL" tutarAdi="TL - Türk Lirası"') + ' aciklama="' + escXml(k.aciklama) + '">\n';
       if (k.bas && k.ft !== "yok") xml += '          <faiz id="faiz_' + i + '" baslangicTarihi="' + escXml(k.bas) + '" faizTipKod="' + fkod + '" faizTipKodAciklama="' + fad + '" faizSureTip="2"/>\n';
       xml += '          <ref id="' + tv.aId + '" to="taraf"/>\n';
       tv.bIds.forEach(function (bid) { xml += '          <ref id="' + bid + '" to="taraf"/>\n'; });
@@ -668,11 +668,13 @@
       return '<div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">'
         + '<input value="' + esc(k.aciklama) + '" data-gi="' + i + '" data-gf="aciklama" style="flex:1;min-width:120px" placeholder="Açıklama">'
         + '<input value="' + esc(k.tutar) + '" data-gi="' + i + '" data-gf="tutar" style="width:90px" placeholder="Tutar">'
+        + '<select data-gi="' + i + '" data-gf="para_birimi">' + ["TL","EUR","USD","GBP","CHF"].map(function (pb) { return '<option value="' + pb + '"' + ((k.para_birimi || "TL") === pb ? " selected" : "") + '>' + pb + '</option>'; }).join("") + '</select>'
         + '<input value="' + esc(k.faiz_baslangic) + '" data-gi="' + i + '" data-gf="faiz_baslangic" style="width:105px" placeholder="GG/AA/YYYY">'
         + '</div>';
     }).join("");
-    el.querySelectorAll("input").forEach(function (inp) {
+    el.querySelectorAll("input,select").forEach(function (inp) {
       inp.addEventListener("input", function () { st.genelKalemler[+inp.dataset.gi][inp.dataset.gf] = inp.value; });
+      inp.addEventListener("change", function () { st.genelKalemler[+inp.dataset.gi][inp.dataset.gf] = inp.value; });
     });
   }
 

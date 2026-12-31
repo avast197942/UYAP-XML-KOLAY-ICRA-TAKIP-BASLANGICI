@@ -1707,9 +1707,11 @@ def _dilekce_html(d: Dict[str, Any]) -> str:
 # ==============================================================================
 # v1.32.0 — İtirazın iptali ilamının tamamından tazminat matrahı çıkarımı
 # ==============================================================================
-V132_ISTEM = """İTİRAZIN İPTALİ / TAKİBİN DEVAMI (v1.32.0): Böyle bir dava ise ilamın tüm sayfalarını; başlık, dava dilekçesi özeti, savunma, gerekçe ve hüküm dahil baştan sona okuyun. UDF, PDF ve fotoğraf için aynı kurallar geçerlidir.
+V132_ISTEM = """
+KARARIN TAMAMI TEK İSTEK (v1.37.0): Kararın tüm sayfalarını (başlık/taraflar, iddia/savunma, gerekçe ve hüküm) TEK bir bütün olarak, tek istekte okuyun. Yalnız hüküm bölümüne bakmayın; sayfaları ayrı ayrı yorumlamayın. Hükümdeki "asıl alacağın %20'si", "takip konusu alacak", "icra dosyasındaki alacak" gibi göndermeleri gerekçedeki veya kararın herhangi bir yerindeki tutar, para birimi, icra dairesi, icra dosya numarası ve tarihlerle çözün. Örnek: hüküm "asıl alacağın %20'si oranında tazminat" diyorsa ve gerekçede "150.000,00 EURO miktarlı senet" yazıyorsa takip_asil_alacak=150000, takip_para_birimi="EUR" yazın; uygulama 30.000,00 EUR hesaplar. Hesapladığınız tutarı kaleme yazmayın; matrahı, para birimini ve matrahın geçtiği kaynak cümleyi "tazminat_kaynak_cumle" alanına yazın. Hazineye ait para cezası ve harcı kalemlere eklemeyin. Tazminatı 0 tutarlı "Asıl Alacak" kalemi olarak eklemeyin.
+İTİRAZIN İPTALİ / TAKİBİN DEVAMI (v1.32.0): Böyle bir dava ise ilamın tüm sayfalarını; başlık, dava dilekçesi özeti, savunma, gerekçe ve hüküm dahil baştan sona okuyun. UDF, PDF ve fotoğraf için aynı kurallar geçerlidir.
 - "itirazin_iptali_mi": true yazın.
-- "takip_asil_alacak": İlamda yazılı, davaya konu icra dosyasındaki ASIL ALACAK (TL).
+- "takip_asil_alacak": İlamda yazılı, davaya konu icra dosyasındaki ASIL ALACAK. Hükümde tutar yoksa gerekçeden alın; para birimini "takip_para_birimi" alanına TL, EUR, USD, GBP veya CHF olarak yazın.
 - "takip_cikisi": İlamda yazılı takip çıkışı / icra takibinin toplam tutarı (TL).
 - "iptal_edilen_tutar": Hükümde itirazın iptal edildiği / kabul edilen ve tazminata esas alınan tutar (TL). Kötü niyet tazminatında mahkemenin tazminata esas aldığı belirli tutarı da buraya yazın. Dava dilekçesindeki talep ile hükümdeki kabulü karıştırmayın.
 - "tazminat_orani": Hükümdeki tazminat oranı (ör. 20); yazmıyorsa 20.
@@ -2295,7 +2297,7 @@ def _x32_hukum(metin: str):
 def _x32_parcala(text: str) -> List[str]:
     t = str(text or "").replace("\r", "")
     t = re.sub(r"\s+", " ", t).strip()
-    parts = re.split(r"\s+(?=\d{1,2}\s*[-)]\s+)|(?<=[;])\s+|(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü])", t)
+    parts = re.split(r"\s+(?=\d{1,2}\s*[-)]\s*)|(?<=[;])\s+|(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü])", t)
     out = []
     for p in parts:
         for q in re.split(r"(?<=,)\s+(?=(?:davali|davalidan|davaci|davacidan|vekalet|yargilama)\b)", p, flags=re.I):
@@ -2636,7 +2638,7 @@ def _x32_ozel(metin: str, tur: str) -> Dict[str, Any]:
             continue
         kod = ad = ""
         if re.search(r"vekalet\s+ucret", c): kod, ad = "7188", "Mahkeme Vekalet Ücreti"
-        elif re.search(r"yargilama\s+gider", c): kod, ad = "8709", "Yargılama Gideri"
+        elif re.search(r"yargilama\s+gider", c) or (re.search(r"yargilama\s+asamasinda", c) and re.search(r"toplam", c)): kod, ad = "8709", "Yargılama Gideri"
         if not kod: continue
         side = ""
         if re.search(r"davaci(?:lar)?dan\s+alinarak\s+davali|davali(?:lar)?\s+lehine|davaliya\s+(?:veril|oden)|davali\s+kendisini\s+vekille", c): side = "davali"
@@ -2644,9 +2646,10 @@ def _x32_ozel(metin: str, tur: str) -> Dict[str, Any]:
         ms = _x32_paralar(c)
         if side and ms:
             if kod == "7188" and side == "davali": ad = "Karşı Vekalet Ücreti"
-            k = {"tur_kodu":kod,"kod":kod,"ad":ad,"tutar":ms[0]["v"],"taraf":side,"lehine":side,"aleyhine":"davaci" if side=="davali" else "davali",
+            sec = ms[-1] if (kod == "8709" and re.search(r"toplam", c)) else ms[0]
+            k = {"tur_kodu":kod,"kod":kod,"ad":ad,"tutar":sec["v"],"taraf":side,"lehine":side,"aleyhine":"davaci" if side=="davali" else "davali",
                  "brut_mu":False,"faiz_turu":"yasal","faiz_baslangic":karar,"aciklama":part[:240]}
-            if ms[0]["p"] != "TL": k["para_birimi"] = ms[0]["p"]
+            if sec["p"] != "TL": k["para_birimi"] = sec["p"]
             if not any(x["tur_kodu"] == kod and x["taraf"] == side and x["tutar"] == k["tutar"] for x in kalemler):
                 kalemler.append(k)
     d["kalemler"] = kalemler
@@ -2860,7 +2863,10 @@ def itirazin_iptali_tazminat_hesapla(ilam: Dict[str, Any], odeme_emri: Dict[str,
             icra = ilam.get("takip_icra_dairesi") or (odeme_emri or {}).get("icra_dairesi") or "İcra Müdürlüğü"
             no = ilam.get("takip_dosya_no") or (odeme_emri or {}).get("dosya_no") or "—/— E."
             dayanak = ilam.get("tazminat_dayanak") or {"170":"İİK m. 170/3","68a":"İİK m. 68/a","169a":"İİK m. 169/a","72":"İİK m. 72"}.get(tur,"")
-            k["aciklama"] = f"{icra} {no} sayılı dosyada {adlar.get(tur,'').lower().replace('i̇','i')} ilamı uyarınca %{oran:g} tazminat ({dayanak}, matrah: {_tr_para_bicim(r.get('matrah') or 0)} {para})"
+            if tur == "170":
+                k["aciklama"] = f"{icra} {no} takip konusu {_tr_para_bicim(r.get('matrah') or 0)} {para} asıl alacağın %{oran:g}'si — {dayanak} uyarınca hükmedilen tazminat"
+            else:
+                k["aciklama"] = f"{icra} {no} sayılı dosyada {adlar.get(tur,'').lower().replace('i̇','i')} ilamı uyarınca %{oran:g} tazminat ({dayanak}, matrah: {_tr_para_bicim(r.get('matrah') or 0)} {para})"
         elif para != "TL":
             k["aciklama"] = re.sub(r"\bTL\b", para, k.get("aciklama") or "")
         if para != "TL":
@@ -2881,7 +2887,7 @@ def _x32_giderler(metin: str) -> List[Dict[str, Any]]:
         kod = ""
         if re.search(r"vekalet\s+ucret", c):
             kod = "7188"
-        elif re.search(r"yargilama\s+gider", c):
+        elif re.search(r"yargilama\s+gider", c) or (re.search(r"yargilama\s+asamasinda", c) and re.search(r"toplam", c)):
             kod = "8709"
         if not kod:
             continue
@@ -2893,11 +2899,12 @@ def _x32_giderler(metin: str) -> List[Dict[str, Any]]:
         ms = _x32_paralar(c)
         if side and ms:
             ad = "Yargılama Gideri" if kod == "8709" else ("Karşı Vekalet Ücreti" if side == "davali" else "Mahkeme Vekalet Ücreti")
-            k = {"tur_kodu":kod,"kod":kod,"ad":ad,"tutar":ms[0]["v"],"taraf":side,"lehine":side,
+            sec = ms[-1] if (kod == "8709" and re.search(r"toplam", c)) else ms[0]
+            k = {"tur_kodu":kod,"kod":kod,"ad":ad,"tutar":sec["v"],"taraf":side,"lehine":side,
                  "aleyhine":"davaci" if side=="davali" else "davali","brut_mu":False,"faiz_turu":"yasal",
                  "faiz_baslangic":"","aciklama":part[:240]}
-            if ms[0]["p"] != "TL":
-                k["para_birimi"] = ms[0]["p"]
+            if sec["p"] != "TL":
+                k["para_birimi"] = sec["p"]
             out.append(k)
     return out
 

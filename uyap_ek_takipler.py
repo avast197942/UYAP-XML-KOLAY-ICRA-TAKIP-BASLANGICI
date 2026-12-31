@@ -204,6 +204,12 @@ def _donem_faiz_kalemleri(parent, k: Dict[str, Any], kid: int, alacakli_tid: str
             "tutarAdi": "TL - Türk Lirası",
             "aciklama": ack[:300],
         })
+        _fp = str(k.get("para_birimi") or "TL")
+        if _fp in ("EUR", "USD", "GBP", "CHF"):
+            import uyap_xml_uretici as _U
+            fk.set("tutarTur", _U.PARA_BIRIMLERI[_fp]["kod"])
+            fk.set("tutarAdi", _U.PARA_BIRIMLERI[_fp]["adi"])
+            fk.set("dovizKurCevrimi", "0")
         ET.SubElement(fk, "ref", {"id": alacakli_tid, "to": "taraf"})
         for bt in borclu_tids:
             ET.SubElement(fk, "ref", {"id": bt, "to": "taraf"})
@@ -592,6 +598,7 @@ def nafaka_hesapla(
             "aciklama": str(k.get("aciklama") or f"Birikmiş Nafaka {i+1}").strip(),
             "kod": str(k.get("kod") or ("7172" if yol == "ilam" else "7168")).strip(),
             "tutar": tutar,
+            "para_birimi": str(k.get("para_birimi") or "TL").upper() if str(k.get("para_birimi") or "TL").upper() in ("TL","EUR","USD","GBP","CHF") else "TL",
             "faiz_turu": fh.get("faiz_turu_uygulanan", ft),
             "faiz_baslangic": bas,
             "islemis_faiz": fh["faiz"],
@@ -884,6 +891,7 @@ def genel_hesapla(
             "index": i,
             "aciklama": str(k.get("aciklama") or f"Asıl Alacak {i+1}").strip(),
             "tutar": tutar,
+            "para_birimi": str(k.get("para_birimi") or "TL").upper() if str(k.get("para_birimi") or "TL").upper() in ("TL","EUR","USD","GBP","CHF") else "TL",
             "faiz_turu": fh.get("faiz_turu_uygulanan", ft),
             "faiz_baslangic": bas,
             "islemis_faiz": fh["faiz"],
@@ -996,8 +1004,16 @@ def genel_xml_uret(
             "tutarAdi": "TL - Türk Lirası",
             "aciklama": k["aciklama"][:250],
         })
+        _pb = str(k.get("para_birimi") or "TL")
+        if _pb in ("EUR","USD","GBP","CHF"):
+            import uyap_xml_uretici as _U
+            ak.set("tutarTur", _U.PARA_BIRIMLERI[_pb]["kod"])
+            ak.set("tutarAdi", _U.PARA_BIRIMLERI[_pb]["adi"])
+            ak.set("dovizKurCevrimi", "0")
         if k["faiz_baslangic"] and k["faiz_turu"] != "yok":
             fkod, fad = _faiz_tip_bilgi(k["faiz_turu"])
+            if _pb in ("EUR","USD","GBP","CHF"):
+                fkod, fad = "FAIZT00003", "Diğer"
             ET.SubElement(ak, "faiz", {
                 "id": f"faiz_{kid}",
                 "baslangicTarihi": k["faiz_baslangic"],

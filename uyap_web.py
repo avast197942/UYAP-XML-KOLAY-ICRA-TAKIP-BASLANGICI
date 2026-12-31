@@ -42,7 +42,7 @@ import uyap_v135 as V135  # noqa: E402  v1.35.0 çoklu vekil ve ofis modu
 V135.requests_sar(requests)
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.36.0"
+APP_VERSION = "1.37.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -3184,7 +3184,7 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.36.0</span></h1>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.37.0</span></h1>
     <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.36.0</span></div>
   </div>
   <span class="bosluk"></span>
@@ -3401,7 +3401,9 @@ button.ana:hover{background:var(--ana2)}
               <tr>
                 <th style="min-width:150px">Kalem Adı</th>
                 <th style="min-width:130px">UYAP Kodu</th>
-                <th style="width:105px">Tutar (TL)</th>
+                <th style="width:105px">Tutar</th>
+                <th style="width:78px">Para Birimi</th>
+                <th style="width:90px">Açıklama</th>
                 <th style="width:52px">Brüt</th>
                 <th style="min-width:125px">Faiz Türü</th>
                 <th style="width:110px">Faiz Başl.</th>
@@ -3686,7 +3688,7 @@ button.ana:hover{background:var(--ana2)}
             <button type="button" onclick="genelKalemEkle()">+ Alacak Kalemi Ekle</button>
           </div>
           <table class="onizlemeTablo">
-            <thead><tr><th>Seç</th><th>Açıklama</th><th>Tutar (TL)</th><th>Faiz Türü</th><th>Faiz Başlangıç</th><th>İşlemiş Faiz</th><th>Sil</th></tr></thead>
+            <thead><tr><th>Seç</th><th>Açıklama</th><th>Tutar</th><th>Para Birimi</th><th>Faiz Türü</th><th>Faiz Başlangıç</th><th>İşlemiş Faiz</th><th>Sil</th></tr></thead>
             <tbody id="genelKalemGovde"></tbody>
           </table>
           <div id="genelOzetSatir" style="margin-top:8px;font-weight:700;font-size:14px"></div>
@@ -5936,6 +5938,23 @@ function ilamYanBilgileriCiz(){
   } else { hk.style.display = "none"; }
 }
 
+
+function ilamAciklamaOn(k){
+  const kod = String((k && (k.tur_kodu || k.kod)) || "");
+  return kod === "9472" || kod === "9227" || !!(k && k.v132_tazminat);
+}
+function ilamAciklamaDeger(k){
+  if (!k) return "";
+  if (k.aciklama) return k.aciklama;
+  if (ilamAciklamaOn(k)) return "Mahkeme ilamı ile hükmedilen İİK m. 170/3 tazminatı";
+  return "";
+}
+function ilamAciklamaAc(i){
+  const k = ilamDurum.kalemler[i]; if (!k) return;
+  if (!k.aciklama && ilamAciklamaOn(k)) k.aciklama = ilamAciklamaDeger(k);
+  k._ackAcik = !k._ackAcik;
+  ilamKalemCiz();
+}
 function ilamKalemEkle(yeni){
   ilamDurum.kalemler.push(Object.assign({taraf: ilamDurum.taraf, tur_kodu:"7172", ad:"Asıl Alacak", tutar:0, brut_mu:false, faiz_turu:"yasal", faiz_baslangic:$("#ilam_karar_tarihi").value||"", aciklama:""}, yeni||{}));
   ilamKalemCiz();
@@ -5955,6 +5974,7 @@ function ilamKalemCiz(){
     return;
   }
   const hKalem = (ilamDurum.sonHesap && ilamDurum.sonHesap.kalemler) || [];
+  ilamDurum.kalemler.forEach(k => { if (k && !k.aciklama && !k._ackElle && ilamAciklamaOn(k)) k.aciklama = ilamAciklamaDeger(k); });
   tb.innerHTML = ilamDurum.kalemler.map((k, i) => {
     const hk = hKalem[i] || {};
     const kodOpts = ILAM_KOD_SECENEK.map(x => '<option value="'+x[0]+'"'+(k.tur_kodu===x[0]?' selected':'')+'>'+esc(x[1])+'</option>').join("");
@@ -5962,14 +5982,17 @@ function ilamKalemCiz(){
     return '<tr>'
       + '<td><input value="'+esc(k.ad)+'" oninput="ilamDurum.kalemler['+i+'].ad=this.value"></td>'
       + '<td><select onchange="ilamDurum.kalemler['+i+'].tur_kodu=this.value;ilamHesaplaCanli()">'+kodOpts+'</select></td>'
-      + '<td><input inputmode="decimal" value="'+esc(k.tutar)+'" oninput="ilamDurum.kalemler['+i+'].tutar=sayiOku(this.value)||0;ilamHesaplaCanli()">'+((k.para_birimi&&k.para_birimi!=="TL")||ilamDurum.kalemler.some(x=>x.para_birimi&&x.para_birimi!=="TL")?' <b>'+esc(k.para_birimi||"TL")+'</b>':'')+'</td>'
+      + '<td><input inputmode="decimal" value="'+esc(k.tutar)+'" oninput="ilamDurum.kalemler['+i+'].tutar=sayiOku(this.value)||0;ilamHesaplaCanli()"></td>'
+      + '<td><select data-ilam-para="'+i+'" onchange="ilamDurum.kalemler['+i+'].para_birimi=this.value;ilamKalemCiz();ilamHesaplaCanli()">'+["TL","EUR","USD","GBP","CHF"].map(pb=>'<option value="'+pb+'"'+((k.para_birimi||"TL")===pb?" selected":"")+'>'+pb+'</option>').join("")+'</select></td>'
+      + '<td><button type="button" onclick="ilamAciklamaAc('+i+')" style="padding:3px 6px;font-size:11px">Açıklama</button></td>'
       + '<td style="text-align:center"><input type="checkbox" '+(k.brut_mu?'checked':'')+' onchange="ilamDurum.kalemler['+i+'].brut_mu=this.checked;ilamHesaplaCanli()" style="width:auto"></td>'
       + '<td><select onchange="ilamDurum.kalemler['+i+'].faiz_turu=this.value;ilamHesaplaCanli()">'+ftOpts+'</select></td>'
       + '<td><input value="'+esc(k.faiz_baslangic||"")+'" placeholder="GG/AA/YYYY" oninput="ilamDurum.kalemler['+i+'].faiz_baslangic=this.value;ilamHesaplaCanli()"></td>'
       + '<td style="text-align:right;font-weight:600" id="ilamFaiz_'+i+'">'+(hk.islemis_faiz!=null ? trSayi(hk.islemis_faiz)+" "+esc((k.para_birimi||"TL")) : "—")+'</td>'
       + '<td style="text-align:right;font-weight:700" id="ilamTop_'+i+'">'+(hk.toplam!=null ? trSayi(hk.toplam)+" "+esc((k.para_birimi||"TL")) : "—")+'</td>'
       + '<td style="text-align:center;white-space:nowrap"><button type="button" title="Bu kalemi dava/temerrüt tarihinden ve ıslah tarihinden işleyen iki ayrı satıra böl" onclick="ilamDavaIslahBol('+i+')" style="padding:3px 6px;font-size:11px">✂️ Dava/Islah Böl</button> <button type="button" onclick="ilamKalemSil('+i+')" style="padding:3px 8px">✕</button></td>'
-      + '</tr>';
+      + '</tr>'
+      + ((k._ackAcik || ilamAciklamaOn(k)) ? '<tr><td colspan="11"><textarea rows="2" style="width:98%" placeholder="Açıklama (XML açıklamasına yazılır)" oninput="ilamDurum.kalemler['+i+'].aciklama=this.value;ilamDurum.kalemler['+i+']._ackElle=true">'+esc(ilamAciklamaDeger(k))+'</textarea></td></tr>' : '');
   }).join("");
 }
 
@@ -6556,6 +6579,7 @@ function genelKalemCiz(){
     + '<td><input type="checkbox" '+(k.secili!==false?"checked":"")+' onchange="ekDurum.genelKalemler['+i+'].secili=this.checked;genelHesaplaCanli()"></td>'
     + '<td><input value="'+esc(k.aciklama||"")+'" oninput="ekDurum.genelKalemler['+i+'].aciklama=this.value" style="width:100%"></td>'
     + '<td><input value="'+esc(k.tutar||"")+'" oninput="ekDurum.genelKalemler['+i+'].tutar=this.value;genelHesaplaCanli()" style="width:95px"></td>'
+    + '<td><select onchange="ekDurum.genelKalemler['+i+'].para_birimi=this.value;genelKalemCiz();genelHesaplaCanli()">'+["TL","EUR","USD","GBP","CHF"].map(pb=>'<option value="'+pb+'"'+((k.para_birimi||"TL")===pb?" selected":"")+'>'+pb+'</option>').join("")+'</select></td>'
     + '<td><select onchange="ekDurum.genelKalemler['+i+'].faiz_turu=this.value;genelHesaplaCanli()"><option value="yasal" '+(k.faiz_turu==="yasal"?"selected":"")+'>Yasal</option><option value="ticari" '+(k.faiz_turu==="ticari"?"selected":"")+'>Ticari Avans</option><option value="yok" '+(k.faiz_turu==="yok"?"selected":"")+'>Faizsiz</option></select></td>'
     + '<td><input value="'+esc(k.faiz_baslangic||"")+'" placeholder="GG/AA/YYYY" oninput="ekDurum.genelKalemler['+i+'].faiz_baslangic=this.value;genelHesaplaCanli()" style="width:105px"></td>'
     + '<td id="genelFaiz_'+i+'">—</td>'

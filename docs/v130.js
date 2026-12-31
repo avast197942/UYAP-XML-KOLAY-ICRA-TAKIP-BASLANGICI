@@ -357,7 +357,8 @@
     function walk(o, path, depth) {
       if (depth > 8 || o == null) return;
       if (typeof o === "string") {
-        if (/Okunamadı\s*\/\s*Doğrula/.test(o) || new RegExp(TOKEN_SOURCE).test(o)) fields.push(path || o);
+        if (/Okunamadı\s*\/\s*Doğrula/.test(o)) fields.push(o);
+        else if (new RegExp(TOKEN_SOURCE).test(o)) fields.push((path ? path + ": " : "") + o);
         return;
       }
       if (Array.isArray(o)) { o.forEach(function (v, i) { walk(v, path ? path + "[" + i + "]" : String(i), depth + 1); }); return; }

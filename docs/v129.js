@@ -1781,7 +1781,7 @@ function _x32_parcala(text){
   var out,p,parts,q,t;
   t=CALL(ST(OR([()=>(text),()=>("")])),"replace",["\r",""]);
   t=CALL(RE.sub("\\s+"," ",t),"strip",[]);
-  parts=RE.split("\\s+(?=\\d{1,2}\\s*[-)]\\s+)|(?<=[;])\\s+|(?<=[.!?])\\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü])",t);
+  parts=RE.split("\\s+(?=\\d{1,2}\\s*[-)]\\s*)|(?<=[;])\\s+|(?<=[.!?])\\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü])",t);
   out=[];
   for(const _v2 of I(parts)){
     p=_v2;
@@ -2290,7 +2290,7 @@ function _x32_giderler(metin){
     if(T(RE.search("vekalet\\s+ucret",c))){
       kod="7188";
     }else{
-      if(T(RE.search("yargilama\\s+gider",c))){
+      if(T(RE.search("yargilama\\s+gider",c)) || (RE.search("yargilama\\s+asamasinda",c) && RE.search("toplam",c))){
         kod="8709";
       }
     }
@@ -2308,7 +2308,7 @@ function _x32_giderler(metin){
     ms=_x32_paralar(c);
     if(T(AND([()=>(side),()=>(ms)]))){
       ad=(T((E(kod,"8709")))?"Yargılama Gideri":(T((E(side,"davali")))?"Karşı Vekalet Ücreti":"Mahkeme Vekalet Ücreti"));
-      k={["tur_kodu"]:kod,["kod"]:kod,["ad"]:ad,["tutar"]:G(G(ms,0),"v"),["taraf"]:side,["lehine"]:side,["aleyhine"]:(T((E(side,"davali")))?"davaci":"davali"),["brut_mu"]:false,["faiz_turu"]:"yasal",["faiz_baslangic"]:"",["aciklama"]:S(part,undefined,240)};
+      k={["tur_kodu"]:kod,["kod"]:kod,["ad"]:ad,["tutar"]:((kod==="8709" && RE.search("toplam",c)) ? ms[ms.length-1].v : G(G(ms,0),"v")),["taraf"]:side,["lehine"]:side,["aleyhine"]:(T((E(side,"davali")))?"davaci":"davali"),["brut_mu"]:false,["faiz_turu"]:"yasal",["faiz_baslangic"]:"",["aciklama"]:S(part,undefined,240)};
       if(T(((!E(G(G(ms,0),"p"),"TL"))))){
         k["para_birimi"]=G(G(ms,0),"p");
       }
@@ -2518,7 +2518,7 @@ function itirazin_iptali_tazminat_hesapla(ilam,odeme_emri,muvekkil_taraf=""){
       icra=OR([()=>(CALL(ilam,"get",["takip_icra_dairesi"])),()=>(CALL(OR([()=>(odeme_emri),()=>({})]),"get",["icra_dairesi"])),()=>("İcra Müdürlüğü")]);
       no=OR([()=>(CALL(ilam,"get",["takip_dosya_no"])),()=>(CALL(OR([()=>(odeme_emri),()=>({})]),"get",["dosya_no"])),()=>("—/— E.")]);
       dayanak=OR([()=>(CALL(ilam,"get",["tazminat_dayanak"])),()=>(CALL({["170"]:"İİK m. 170/3",["68a"]:"İİK m. 68/a",["169a"]:"İİK m. 169/a",["72"]:"İİK m. 72"},"get",[tur,""]))]);
-      k["aciklama"]=(ST(icra)+" "+ST(no)+" sayılı dosyada "+ST(CALL(CALL(CALL(adlar,"get",[tur,""]),"lower",[]),"replace",["i̇","i"]))+" ilamı uyarınca %"+String(oran)+" tazminat ("+ST(dayanak)+", matrah: "+ST(paraFmt(OR([()=>(CALL(r,"get",["matrah"])),()=>(0)])))+" "+ST(para)+")");
+      k["aciklama"]=(ST(icra)+" "+ST(no)+" sayılı dosyada "+ST(CALL(CALL(CALL(adlar,"get",[tur,""]),"lower",[]),"replace",["i̇","i"]))+" ilamı uyarınca %"+String(oran)+" tazminat ("+ST(dayanak)+", matrah: "+ST(paraFmt(OR([()=>(CALL(r,"get",["matrah"])),()=>(0)])))+" "+ST(para)+")");if(tur==="170"){k["aciklama"]=(ST(icra)+" "+ST(no)+" takip konusu "+ST(paraFmt(OR([()=>(CALL(r,"get",["matrah"])),()=>(0)])))+" "+ST(para)+" asıl alacağın %"+String(oran)+"'si — "+ST(dayanak)+" uyarınca hükmedilen tazminat");}
     }else{
       if(T(((!E(para,"TL"))))){
         k["aciklama"]=RE.sub("\\bTL\\b",para,OR([()=>(CALL(k,"get",["aciklama"])),()=>("")]));
@@ -2547,6 +2547,13 @@ function mobilCikar(text){
  if(v.tazminat_ilam_turu!=="67"){
    out.dava_turu={ "170":"İmzaya İtiraz","68a":"İmzaya İtiraz","169a":"Borca İtiraz","72":"Menfi Tespit" }[v.tazminat_ilam_turu];
    _x32_taraflari_tamamla(out,v);
+   out.kalemler=(out.kalemler||[]).slice();
+   _x32_giderler(text).forEach(function(gk){
+     var kelime=gk.tur_kodu==="7188"?"vekalet":"yargilama";
+     if(!out.kalemler.some(function(k){return (code132(k)===gk.tur_kodu || f132(k.ad||"").indexOf(kelime)>=0) && (k.lehine||k.taraf)===gk.taraf;})){
+       out.kalemler.push(Object.assign({}, gk, {faiz_baslangic: out.karar_tarihi || gk.faiz_baslangic || ""}));
+     }
+   });
  }else{
    var old=(meta.kalemler||[]).filter(function(k){return ["7172","9472","9227"].indexOf(code132(k))<0;});
    out.kalemler=old;
