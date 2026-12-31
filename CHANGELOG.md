@@ -1,3 +1,15 @@
+## v1.39.0 (Masaüstü) / Mobil PWA v42 — 2026-12-31
+
+### Güncelleme Notu
+- **İlamda taraf ayrıştırma düzeltmesi:** PDF metninde DAVACI / DAVALI başlığı ile taraf adının ayrı satırlarda olduğu kararlarda, bir şirketin adından sıra numaralı ikinci ve hatalı bir alacaklı oluşabiliyor, borçlu adına alacaklının adı karışabiliyordu. Masaüstü ve mobil artık birden fazla satıra yayılan adları birleştirir, baştaki sıra numarasını ve kimlik ekini addan temizler, şirketleri Kurum, gerçek kişileri Kişi olarak kaydeder. Mobilde yapay zekânın tek alanda birleştirdiği davacılar ayrılır; tekrar eden aynı vekalet ücreti ve yargılama gideri kalemleri tek satırda tutulur.
+- **Kişi / Kurum ayrımı:** Adında "Ayşe" gibi harf dizileri bulunan gerçek kişilerin masaüstünde hatalı olarak Kurum sayılmasına yol açan kural düzeltildi.
+- **İİK 170 imzaya itiraz tazminatı:** Varsayılan UYAP kodu **9227 - Kötü Niyet Tazminatı**dır. Kararda açıkça "icra inkâr tazminatı" yazıyorsa **9472 - İcra İnkâr Tazminatı** seçilir. Kararda yalnızca "tazminat" veya "kötü niyet tazminatı" geçiyorsa 9227 kullanılır. İki ifade birlikte geçiyorsa sarı uyarı gösterilir: "kod ilamdaki ifadeye göre kontrol ediniz". **İİK 67 itirazın iptali** ilamlarında icra inkâr tazminatı **9472** olarak kalır; davanın reddi nedeniyle hükmedilen kötü niyet tazminatı 9227'dir.
+- **Elle kod seçimi:** Masaüstü ve mobilde "%20 Tazminat (İlamdan)" kartına belirgin bir UYAP kodu seçim listesi eklendi (9472 İcra İnkâr, 9227 Kötü Niyet ve mevcut diğer kodlar). İlam tablosundaki her satırın kodu da değiştirilebilir. Elle seçilen kod, XML'e uygun alacak kalemi adı ve kod türüyle yazılır; otomatik açıklama güncellenir, kullanıcının kendisinin yazdığı açıklama korunur.
+- **Elle seçimin korunması:** Elle seçilen kod yeniden okumada veya yeniden hesaplamada değişmez; sayfa yenilendikten sonra taslakta ve aynı kararın yeniden okunmasında korunur. Oluşturulan XML'in kalem kodları arşiv kaydına da yazılır.
+- **Yapay Zekâsız Mod:** Masaüstünde bu mod açıkken de ilam okumasında Gemini kullanılabiliyordu. Artık masaüstünde ilam yalnızca yerel olarak okunur.
+- **Windows paketi:** EXE içine önceki pakette eksik olan masaüstü arayüz dosyaları (v136.js, v138.js) ve yeni v139.js eklendi.
+- **Korunanlar:** TL, EUR, USD, GBP, CHF tutarları, mevcut takip türleri ve kişisel vekil kayıtları korunur. Çek formu ve zamanaşımı çalışmaları bu sürüme alınmadı.
+
 ## v1.38.0 (Masaüstü) / Mobil PWA v41 — 2026-12-31
 
 ### Güncelleme Notu

@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List
 
-_KURUM = re.compile(r"limited|ltd|anonim|a.?s*ş|şirket|sirket|ticaret|sanayi|bank|belediye|kooperatif|holding|vakf|derne|kurum|müdürl|bakanl", re.I)
+_KURUM = re.compile(r"limited|ltd|anonim|(?<!\w)a\.\s?ş\.?(?!\w)|(?<!\w)AŞ(?!\w)|şirket|sirket|ticaret|sanayi|bank|belediye|kooperatif|holding|vakf|derne|kurum|müdürl|bakanl", re.I)
 
 
 def _ad_norm(s: Any) -> str:
@@ -57,34 +57,58 @@ def _liste(ham: Any) -> List[Dict[str, Any]]:
 
 
 def _baslik_taraflari(metin: str, etiket: str) -> List[Dict[str, Any]]:
-    """Başlıkta 'DAVACI :' satırı ve altındaki numaralı / 've' ile bağlı ek taraflar."""
+    """Başlıkta 'DAVACI :' satırı ve altındaki numaralı / 've' ile bağlı ek taraflar.
+    v1.39: PDF metninde etiket ve ad ayrı satırlarda olabilir; ad alt satırlara taşabilir."""
     if not metin:
         return []
-    m = re.search(r"^\s*(?:" + etiket + r")\s*[:-]\s*(.+)$", metin, re.I | re.M)
-    if not m:
-        return []
-    parcalar = [m.group(1)]
-    for satir in metin[m.end():].splitlines():
-        s = satir.strip()
-        if not s:
+    satirlar = metin.splitlines()
+    dur = re.compile(r"^\s*(?:DAVACI|DAVALI|VEK[İI]L|KARŞI|MÜDAHİL|DAVA\s*[:\-]|KARAR|İHBAR|TALEP|KONU)", re.I)
+    out: List[Dict[str, Any]] = []
+    for idx, satir in enumerate(satirlar):
+        m = re.match(r"^\s*(?:" + etiket + r")\s*(?:[:-]\s*(.*))?$", satir, re.I)
+        if not m:
             continue
-        if re.match(r"(?:DAVACI|DAVALI|VEK[İI]L|KARŞI|MÜDAHİL|DAVA|KARAR|İHBAR)", s, re.I):
-            break
-        if re.match(r"^\d\s*[-.)]\s*\S", s):
-            parcalar.append(re.sub(r"^\d\s*[-.)]\s*", "", s))
-        else:
-            break
-    out = []
-    for p in parcalar:
-        for ad in re.split(r"\s+ve\s+(?=[A-ZÇĞİÖŞÜ])", p):
-            ad = re.split(r"\s+[-–]\s+|\s+\[", ad)[0]
-            ad = re.sub(r"\s+\d{10,16}\b.*$", "", ad).strip(" -–,")
-            if len(ad) >= 3:
-                kim = ""
-                mk = re.search(r"\b(\d{16}|\d{11}|\d{10})\b", p)
-                if mk and len(parcalar) == 1 and " ve " not in p:
-                    kim = mk.group(1)
-                out.append(_taraf({"ad": ad, "kimlik": kim}))
+        ilk = (m.group(1) or "").strip()
+        j = idx + 1
+        if not ilk:
+            while j < len(satirlar) and not satirlar[j].strip():
+                j += 1
+            if j >= len(satirlar):
+                continue
+            ilk = re.sub(r"^\s*[:-]\s*", "", satirlar[j]).strip()
+            j += 1
+        if not ilk:
+            continue
+        parcalar = [ilk]
+        devam = [ilk]
+        for s2 in satirlar[j:]:
+            s = s2.strip()
+            if not s:
+                continue
+            if dur.match(s):
+                break
+            if re.match(r"^\d\s*[-.)]\s*\S", s):
+                parcalar.append(re.sub(r"^\d\s*[-.)]\s*", "", s))
+                devam = [parcalar[-1]]
+            elif re.match(r"^[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ /._-]{1,35}\s*:" , s) or re.fullmatch(r"(?:ESAS(?: NO)?|KARAR(?: NO| TARİHİ)?|ADRES|DOSYA(?: NO)?|HAKİM|KATİP|TALEP|KONU|MAHKEME|TARİH|HÜKÜM|AÇIKLAMA)", s, re.I):
+                break
+            elif devam is not None and not re.match(r"^[-–]\s*\d", s) and len(devam) < 5 and not re.search(r"\d{10,}", devam[-1]):
+                devam.append(s)
+                parcalar[-1] = " ".join(devam)
+            else:
+                break
+        for p in parcalar:
+            p = re.sub(r"^\s*\d\s*[-.)]\s*", "", p)
+            for ad in re.split(r"\s+ve\s+(?=[A-ZÇĞİÖŞÜ])", p):
+                ad = re.split(r"\s+[-–]\s+|\s+\[|\s+-\d", ad)[0]
+                ad = re.sub(r"\s+\d{10,16}\b.*$", "", ad).strip(" -–,")
+                ad = re.sub(r"\s+", " ", ad)
+                if len(ad) >= 3:
+                    kim = ""
+                    mk = re.search(r"\b(\d{16}|\d{11}|\d{10})\b", p)
+                    if mk and len(parcalar) == 1 and " ve " not in p:
+                        kim = mk.group(1)
+                    out.append(_taraf({"ad": ad, "kimlik": kim}))
     return out
 
 
@@ -110,6 +134,7 @@ def coklu_taraflar(sonuc: Dict[str, Any], ham: Dict[str, Any], yerel: Dict[str, 
                 if ta:
                     adaylar += [_taraf(x) for x in re.split(r"\s+ve\s+", str(ta)) if x.strip()]
         karsi = _taraf(sonuc.get("davali" if tekil == "davaci" else "davaci") or {})
+        karsilar = [karsi] + _liste(sonuc.get("davalilar" if tekil == "davaci" else "davacilar")) + _baslik_taraflari(metin or "", "DAVALI(?:LAR)?" if tekil == "davaci" else "DAVACI(?:LAR)?")
         for a in adaylar:
             if not a["ad"] or (karsi["ad"] and _ayni(a, karsi)):
                 continue
@@ -120,7 +145,109 @@ def coklu_taraflar(sonuc: Dict[str, Any], ham: Dict[str, Any], yerel: Dict[str, 
                 for k in ("kimlik", "mersis", "adres", "il", "ilce"):
                     if not mevcut.get(k) and a.get(k):
                         mevcut[k] = a[k]
-        sonuc_out[cogul] = liste
+        def _karsi_icerir(nx):
+            for z in karsilar:
+                nz = _ad_norm(z.get("ad"))
+                if nz and len(nz) >= 5 and nz != nx and nz in nx:
+                    return True
+            return False
+        temiz = []
+        for x in liste:
+            nx = _ad_norm(x["ad"])
+            if _karsi_icerir(nx) and any(y is not x and not _karsi_icerir(_ad_norm(y["ad"])) for y in liste):
+                continue
+            temiz.append(x)
+        sonuc_out[cogul] = temiz
+    # v1.39: tekil davacı/davalı adı karşı taraf adıyla kirlenmişse temiz listedeki adla değiştirilir
+    for tekil, cogul in (("davaci", "davacilar"), ("davali", "davalilar")):
+        tek = sonuc.get(tekil)
+        lst = sonuc_out[cogul]
+        if isinstance(tek, dict) and lst:
+            nt = _ad_norm(tek.get("ad"))
+            if nt and not any(_ad_norm(x.get("ad")) == nt for x in lst):
+                karsi_lst = sonuc_out["davalilar" if tekil == "davaci" else "davacilar"]
+                if any(_ad_norm(z.get("ad")) and _ad_norm(z.get("ad")) in nt for z in karsi_lst):
+                    yeni_t = dict(tek)
+                    yeni_t["ad"] = lst[0]["ad"]
+                    if lst[0].get("tip"):
+                        yeni_t["tip"] = lst[0]["tip"]
+                    sonuc[tekil] = yeni_t
+    # v1.39: yerel okumada başlıktaki numara veya alt satıra taşan unvan nedeniyle oluşan eksik/yinelenen tarafları birleştir.
+    def _numarasiz(ad):
+        return re.sub(r"^\s*\d{1,2}\s*[-.)]\s*", "", str(ad or "")).strip()
+    def _eslesen_baslik(x, basliklar):
+        ad = str(x.get("ad") or "")
+        n = _ad_norm(_numarasiz(ad))
+        if not n:
+            return None
+        tam = [b for b in basliklar if _ad_norm(b["ad"]) == n]
+        if tam:
+            return tam[0]
+        if len(n.split()) < 2:
+            return None
+        uzun = []
+        for b in basliklar:
+            bn = _ad_norm(b["ad"])
+            if bn.startswith(n + " "):
+                # Yalnızca şirket unvanının alt satırlarda devam ettiği, açıkça tamamlanan başlıklar.
+                if re.search(r"(?:L[İI]M[İI]TED\s+Ş[İI]RKET[İI]|ANON[İI]M\s+Ş[İI]RKET[İI]|LTD\.?\s*ŞT[İI]\.?|A\.\s?Ş\.?)\s*$", b["ad"], re.I):
+                    if not any(_ad_norm(z["ad"]) == bn for z in uzun):
+                        uzun.append(b)
+        return uzun[0] if len(uzun) == 1 else None
+    def _tamamla(x, b):
+        y = dict(x)
+        ad = str(x.get("ad") or "")
+        if _ad_norm(_numarasiz(ad)) != _ad_norm(b["ad"]):
+            y["ad"] = b["ad"]
+        else:
+            y["ad"] = _numarasiz(ad) if _numarasiz(ad) != ad.strip() else ad
+        for k in ("kimlik", "mersis", "adres", "il", "ilce"):
+            if not y.get(k) and b.get(k):
+                y[k] = b[k]
+        if b.get("tip") == "kurum" and _KURUM.search(b.get("ad") or ""):
+            y["tip"] = "kurum"
+            if not y.get("mersis") and len(re.sub(r"\D", "", str(y.get("kimlik") or ""))) == 16:
+                y["mersis"] = re.sub(r"\D", "", y["kimlik"])
+        return y
+    for tekil, cogul, etiket in (("davaci", "davacilar", r"DAVACI(?:LAR)?"), ("davali", "davalilar", r"DAVALI(?:LAR)?")):
+        basliklar = _baslik_taraflari(metin or "", etiket)
+        if not basliklar:
+            continue
+        lst = sonuc_out[cogul]
+        def _degismeli(x):
+            b = _eslesen_baslik(x, basliklar)
+            if not b:
+                return None
+            ad = str(x.get("ad") or "")
+            if _numarasiz(ad) != ad.strip() or _ad_norm(ad) != _ad_norm(b["ad"]):
+                return b
+            return None
+        if not any(_degismeli(x) for x in lst + ([sonuc[tekil]] if isinstance(sonuc.get(tekil), dict) else [])):
+            continue
+        yeni = []
+        for x in lst:
+            b = _degismeli(x)
+            y = _tamamla(x, b) if b else dict(x)
+            mevcut = next((z for z in yeni if _ad_norm(z.get("ad")) == _ad_norm(y.get("ad"))), None)
+            # Tam başlık kaydı, kesik kaydın yerine geçebilir.
+            if mevcut is None and not b:
+                b2 = _eslesen_baslik(x, basliklar)
+                if b2:
+                    mevcut = next((z for z in yeni if _ad_norm(z.get("ad")) == _ad_norm(b2["ad"])), None)
+            if mevcut is None:
+                yeni.append(y)
+            else:
+                for k, val in y.items():
+                    if val and not mevcut.get(k):
+                        mevcut[k] = val
+                if y.get("tip") == "kurum" and _KURUM.search(mevcut.get("ad") or ""):
+                    mevcut["tip"] = "kurum"
+        sonuc_out[cogul] = yeni
+        tek = sonuc.get(tekil)
+        if isinstance(tek, dict):
+            b = _degismeli(tek)
+            if b:
+                sonuc[tekil] = _tamamla(tek, b)
     sonuc["davacilar"] = sonuc_out["davacilar"]
     sonuc["davalilar"] = sonuc_out["davalilar"]
     mt = sonuc.get("muvekkil_taraf") or ""

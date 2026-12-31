@@ -42,7 +42,7 @@ import uyap_v135 as V135  # noqa: E402  v1.35.0 çoklu vekil ve ofis modu
 V135.requests_sar(requests)
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.38.0"
+APP_VERSION = "1.39.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2229,7 +2229,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/v136.js", "/v138.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/v136.js", "/v138.js", "/v139.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -2499,7 +2499,7 @@ class Istek(BaseHTTPRequestHandler):
                 return
             if u.path == "/api/ilam-oku":
                 veri, ad = _istekten_belge_al(self, "ilam.pdf")
-                return self._gonder(200, V125.ocr_etiketle({"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers), kayitli_avukatlar=_kayitli_avukatlar())}, "/api/ilam-oku"))
+                return self._gonder(200, V125.ocr_etiketle({"ok": True, **IM.ilam_belge_oku(veri, ad, _gemini_anahtari(), qwen_ayar=_qwen_header_coz(self.headers), kayitli_avukatlar=_kayitli_avukatlar(), yapay_zekasiz=_yapay_zekasiz_mi() or (self.headers.get("X-Yapay-Zekasiz") == "1"))}, "/api/ilam-oku"))
             if u.path == "/api/ilam-hesapla":
                 form = json.loads(self._govde().decode("utf-8") or "{}")
                 mt = IM.TcmbMevduatFaizi.getir()
@@ -3184,7 +3184,7 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.38.0</span></h1>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.39.0</span></h1>
     <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.36.0</span></div>
   </div>
   <span class="bosluk"></span>
@@ -4047,6 +4047,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/v135.js"></script>
 <script src="/v136.js"></script>
 <script src="/v138.js"></script>
+<script src="/v139.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -6231,6 +6232,7 @@ async function ilamDosyaYukle(fileOrFiles){
         window.UYAP_V129.ilamTarafGoster(j);
       }
     }
+    try { if(window.UYAP_V139) window.UYAP_V139.okumaTamam(liste, "", j); } catch(_e139) { console.warn("v139", _e139); }
     tebligatOcrIsaretle("ilam", tebligatBvListesi("ilam").length > 0);
     $("#ilamOkumaDurum").innerHTML = "<b>Karar okundu</b> (" + esc(j.okuma_kaynak || "") + "). " + esc(j.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.")
       + ((j.okunamayan_alanlar||[]).length ? '<div style="margin-top:6px;padding:6px;background:#fff4d1;border:1px solid #e0b040;border-radius:6px;color:#7a5200">⚠️ ' + j.okunamayan_alanlar.map(esc).join("<br>⚠️ ") + '</div>' : "")
@@ -7431,6 +7433,9 @@ window.TT_ORTAM = "masaustu";
             para_birimi: v.paraToplamlari ? Object.keys(v.paraGruplari)[0] : "TL",
             para_toplamlari: v.paraToplamlari ? v.paraToplamlari.toplam : "",
             ilama_dayali: /ilam/i.test(String(tur || "")),
+            kalemler: Array.prototype.map.call((new DOMParser().parseFromString(xml, "application/xml")).getElementsByTagName("alacakKalemi"), function (a) {
+              return { kod: a.getAttribute("alacakKalemKod") || "", kod_turu: a.getAttribute("alacakKalemKodTuru") || "", ad: a.getAttribute("alacakKalemAdi") || "", tutar: a.getAttribute("alacakKalemTutar") || "", para: a.getAttribute("tutarAdi") || "", aciklama: a.getAttribute("alacakKalemKodAciklama") || "" };
+            }),
             ihtiyati_haciz_talebi: window.UYAP_V129.ihtiyatiHacizSecimi()
           });
         }

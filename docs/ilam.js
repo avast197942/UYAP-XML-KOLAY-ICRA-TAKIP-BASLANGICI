@@ -799,6 +799,14 @@
       st.davali = parsed.davali || {};
       st.davaci_vekilleri = parsed.davaci_vekilleri || [];
       st.davali_vekilleri = parsed.davali_vekilleri || [];
+      const gorulenGider139 = new Set();
+      parsed.kalemler = (parsed.kalemler || []).filter(function (k) {
+        const kod = String(k.tur_kodu || "");
+        if (!["7188", "8709", "8732"].includes(kod) || /ıslah|islah/i.test(String(k.ad || ""))) return true;
+        const key = [kod, Number(k.tutar).toFixed(2), k.para_birimi || "TL", k.taraf || "davaci"].join("|");
+        if (gorulenGider139.has(key)) return false;
+        gorulenGider139.add(key); return true;
+      });
       st.tumKalemler = parsed.kalemler || [];
       st.okunamayan = parsed.okunamayan_alanlar || [];
       if ($("#m_ilam_islah_tarih")) $("#m_ilam_islah_tarih").value = parsed.islah_tarihi || "";
@@ -809,6 +817,7 @@
       const dvVar = st.tumKalemler.some(function (k) { return k.taraf === "davaci"; });
       const dlVar = st.tumKalemler.some(function (k) { return k.taraf === "davali"; });
       tarafSec(parsed.itirazin_iptali_mi && ["davaci", "davali"].includes(parsed.muvekkil_taraf) ? parsed.muvekkil_taraf : (!dvVar && dlVar ? "davali" : "davaci"));
+      try { if (window.UYAP_V139) window.UYAP_V139.okumaTamam(liste, metin132 || [parsed.ozet_notlar, parsed.aciklama, parsed.hukum].filter(Boolean).join(" "), { tazminat_ilam_turu: parsed.tazminat_ilam_turu || (yerel132 && yerel132.tazminat_ilam_turu) || "" }); } catch (e139) { console.warn("v139", e139); }
       if (global.UYAP_TEBLIGAT) global.UYAP_TEBLIGAT.ocr("ilam", (st.borclu_vekilleri || []).some(function (v) { return String(v.ad_soyad || "").trim(); }));
       durumEl.innerHTML = '<div class="uyari-kutu ok"><strong>Karar okundu!</strong> ' + esc(st.ozet_notlar || "Kalemleri kontrol edip XML üretebilirsiniz.") + '</div>'
         + ((st.okunamayan || []).length ? '<div class="uyari-kutu" style="background:#fff4d1;border:1px solid #e0b040;color:#7a5200">⚠️ ' + st.okunamayan.map(esc).join("<br>⚠️ ") + '</div>' : "")
@@ -1101,6 +1110,8 @@
   setTimeout(kayit132,0);
 
   global.UYAP_ILAM = {
+    durum: function () { return st; },
+    yenidenCiz: function () { try { renderKalemler(); } catch (e) {} },
     onizlemeVerisi: onizlemeVerisi,
     sekmeDegisti: sekmeDegisti,
     tcmbGuncelle: tcmbGuncelle,

@@ -1738,6 +1738,11 @@ def ilam_belge_oku(
         sonuc = _V129.v132_ilam_uygula(sonuc, yerel_v129)
     sonuc = _V129.x32_genel_sonuc(sonuc, metin)
     try:
+        import uyap_v139 as _V139
+        sonuc = _V139.tazminat_kodu_uygula(sonuc, metin)
+    except Exception as _e139:
+        log.warning("v1.39 tazminat kodu atlandı: %s", type(_e139).__name__)
+    try:
         import uyap_v138 as _V138
         sonuc = _V138.coklu_taraflar(sonuc, ham, yerel_v129, metin)
     except Exception as _e138:

@@ -243,6 +243,9 @@
             para_birimi: v.paraToplamlari ? Object.keys(v.paraGruplari)[0] : "TL",
             para_toplamlari: v.paraToplamlari ? v.paraToplamlari.toplam : "",
             ilama_dayali: /ilam/i.test(String(tur || "")),
+            kalemler: Array.prototype.map.call((new DOMParser().parseFromString(xml, "application/xml")).getElementsByTagName("alacakKalemi"), function (a) {
+              return { kod: a.getAttribute("alacakKalemKod") || "", kod_turu: a.getAttribute("alacakKalemKodTuru") || "", ad: a.getAttribute("alacakKalemAdi") || "", tutar: a.getAttribute("alacakKalemTutar") || "", para: a.getAttribute("tutarAdi") || "", aciklama: a.getAttribute("alacakKalemKodAciklama") || "" };
+            }),
             ihtiyati_haciz_talebi: window.UYAP_V129.ihtiyatiHacizSecimi()
           });
         }

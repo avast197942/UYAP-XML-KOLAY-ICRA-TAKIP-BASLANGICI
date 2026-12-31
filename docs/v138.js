@@ -13,7 +13,7 @@
     if (t.tip === "kurum" || t.tip === "kisi") { if (k.length === 11) return "kisi"; if (k.length === 10 || k.length === 16) return "kurum"; return t.tip; }
     if (k.length === 11) return "kisi";
     if (k.length === 10 || k.length === 16) return "kurum";
-    return KURUM.test(t.ad || "") ? "kurum" : "kisi";
+    return KURUM.test(String(t.ad || "").replace(/İ/g, "i").replace(/I/g, "ı")) ? "kurum" : "kisi";
   }
   function adNorm(s) {
     s = String(s || "").toLocaleUpperCase("tr-TR").replace(/[^\wÇĞİÖŞÜ]+/g, " ");
@@ -24,7 +24,7 @@
   function tarafN(x) {
     if (typeof x === "string") x = { ad: x };
     x = x || {};
-    var t = { ad: String(x.ad || x.unvan || x.ad_soyad || "").trim(), kimlik: String(x.kimlik || x.tc_vkn || "").trim(), mersis: String(x.mersis || ""),
+    var t = { ad: String(x.ad || x.unvan || x.ad_soyad || "").replace(/^\s*\d\s*[-.)]\s*/, "").replace(/\s+[-–]\s*\d{10,16}\b.*$/, "").trim(), kimlik: String(x.kimlik || x.tc_vkn || "").trim(), mersis: String(x.mersis || ""),
       uets: typeof x.uets === "string" ? x.uets : "", adres: String(x.adres || ""), il: String(x.il || ""), ilce: String(x.ilce || ""), iban: String(x.iban || ""), vergi_dairesi: String(x.vergi_dairesi || "") };
     t.tip = tipBul(Object.assign({}, x, t));
     if (t.tip === "kurum" && !t.mersis && t.kimlik.replace(/\D/g, "").length === 16) t.mersis = t.kimlik;
@@ -33,26 +33,41 @@
   function listeN(h) { if (h && !Array.isArray(h) && typeof h === "object") h = [h]; return (Array.isArray(h) ? h : []).map(tarafN).filter(function (t) { return t.ad; }); }
 
   function baslikTaraflari(metin, etiket) {
+    // v1.39: PDF metninde etiket ve ad ayrı satırlarda olabilir; ad alt satırlara taşabilir.
     if (!metin) return [];
-    var re = new RegExp("^\\s*(?:" + etiket + ")\\s*[:-]\\s*(.+)$", "im");
-    var m = re.exec(metin);
-    if (!m) return [];
-    var parcalar = [m[1].replace(/^\d\s*[-.)]\s*/, "")];
-    var kalan = metin.slice(m.index + m[0].length).split(/\r?\n/);
-    for (var i = 0; i < kalan.length; i++) {
-      var s = kalan[i].trim();
-      if (!s) continue;
-      if (/^(?:DAVACI|DAVALI|VEK[İI]L|KARŞI|MÜDAHİL|DAVA|KARAR|İHBAR)/i.test(s)) break;
-      if (/^\d\s*[-.)]\s*\S/.test(s)) parcalar.push(s.replace(/^\d\s*[-.)]\s*/, ""));
-      else break;
-    }
+    var satirlar = String(metin).split(/\r?\n/);
+    var dur = /^\s*(?:DAVACI|DAVALI|VEK[İI]L|KARŞI|MÜDAHİL|DAVA\s*[:\-]|KARAR|İHBAR|TALEP|KONU)/i;
     var out = [];
-    parcalar.forEach(function (p) {
-      p.split(/\s+ve\s+(?=[A-ZÇĞİÖŞÜ])/).forEach(function (ad) {
-        ad = ad.split(/\s+[-–]\s+|\s+\[/)[0].replace(/\s+\d{10,16}\b.*$/, "").replace(/^[\s\-–,]+|[\s\-–,]+$/g, "");
-        if (ad.length >= 3) out.push(tarafN({ ad: ad }));
+    for (var idx = 0; idx < satirlar.length; idx++) {
+      var m = new RegExp("^\\s*(?:" + etiket + ")\\s*(?:[:-]\\s*(.*))?$", "i").exec(satirlar[idx]);
+      if (!m) continue;
+      var ilk = (m[1] || "").trim();
+      var j = idx + 1;
+      if (!ilk) {
+        while (j < satirlar.length && !satirlar[j].trim()) j++;
+        if (j >= satirlar.length) continue;
+        ilk = satirlar[j].replace(/^\s*[:-]\s*/, "").trim();
+        j++;
+      }
+      if (!ilk) continue;
+      var parcalar = [ilk], devam = [ilk];
+      for (var q = j; q < satirlar.length; q++) {
+        var s = satirlar[q].trim();
+        if (!s) continue;
+        if (dur.test(s)) break;
+        if (/^\d\s*[-.)]\s*\S/.test(s)) { parcalar.push(s.replace(/^\d\s*[-.)]\s*/, "")); devam = [parcalar[parcalar.length - 1]]; }
+        else if (/^[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ /._-]{1,35}\s*:/.test(s) || /^(?:ESAS(?: NO)?|KARAR(?: NO| TARİHİ)?|ADRES|DOSYA(?: NO)?|HAKİM|KATİP|TALEP|KONU|MAHKEME|TARİH|HÜKÜM|AÇIKLAMA)$/i.test(s)) break;
+        else if (devam && !/^[-–]\s*\d/.test(s) && devam.length < 5 && !/\d{10,}/.test(devam[devam.length - 1])) { devam.push(s); parcalar[parcalar.length - 1] = devam.join(" "); }
+        else break;
+      }
+      parcalar.forEach(function (p) {
+        p = p.replace(/^\s*\d\s*[-.)]\s*/, "");
+        p.split(/\s+ve\s+(?=[A-ZÇĞİÖŞÜ])/).forEach(function (ad) {
+          ad = ad.split(/\s+[-–]\s+|\s+\[|\s+-\d/)[0].replace(/\s+\d{10,16}\b.*$/, "").replace(/^[\s\-–,]+|[\s\-–,]+$/g, "").replace(/\s+/g, " ");
+          if (ad.length >= 3) out.push(tarafN({ ad: ad }));
+        });
       });
-    });
+    }
     return out;
   }
 
@@ -73,15 +88,109 @@
           if (ta) aday = aday.concat(String(ta).split(/\s+ve\s+/).map(tarafN).filter(function (t) { return t.ad; }));
         }
       }
+      // Başlıkta açıkça yazılı taraflar esas alınır: birleştirilmiş davacıları ayır,
+      // başka tarafın adının karıştığı kayıtları temizle.
+      var baslik = baslikTaraflari(metin || "", g[2]);
+      var karsiBaslik = baslikTaraflari(metin || "", g[0] === "davaci" ? "DAVALI(?:LAR)?" : "DAVACI(?:LAR)?");
+      if (baslik.length) {
+        var temizle = function (x) {
+          if (!x || !x.ad) return [x];
+          var nx = adNorm(x.ad);
+          var es = baslik.filter(function (h) { return nx.indexOf(adNorm(h.ad)) >= 0; });
+          var ks = karsiBaslik.filter(function (h) {
+            var full = adNorm(h.ad);
+            var prefix = full.split(" ").slice(0, 3).join(" ");
+            return full.length >= 5 && (nx.indexOf(full) >= 0 || (prefix.split(" ").length === 3 && nx.indexOf(prefix) >= 0));
+          });
+          if (es.length > 1) return es.map(function (h) { return Object.assign({}, h); });
+          if (es.length === 1 && ks.length) return [Object.assign({}, es[0])];
+          // Başlıkta eksik olmayan bir ünvan varken, ona başka tarafın parçası eklenmiş olabilir.
+          var ilkHarfler = baslik.find(function (h) {
+            var hn = adNorm(h.ad).split(" ").slice(0, 3).join(" ");
+            return hn.split(" ").length === 3 && nx.indexOf(hn) === 0;
+          });
+          if (ilkHarfler && ks.length) return [Object.assign({}, ilkHarfler)];
+          if (ks.length && !es.length) {
+            // Başlıkta tek bir karşı taraf yoksa ve bu kayıt bütünüyle karşı tarafla kirlenmişse atılır.
+            var own = baslik.length === 1 ? baslik[0] : null;
+            if (own && nx.indexOf(adNorm(own.ad).split(" ")[0]) === 0) return [Object.assign({}, own)];
+            return [];
+          }
+          return [x];
+        };
+        var yeniIlk = [];
+        liste.forEach(function (x) { yeniIlk = yeniIlk.concat(temizle(x)); });
+        liste = yeniIlk;
+        var yeniAday = [];
+        aday.forEach(function (x) { yeniAday = yeniAday.concat(temizle(x)); });
+        aday = yeniAday;
+      }
       var karsi = tarafN(sonuc[g[0] === "davaci" ? "davali" : "davaci"] || {});
+      if (karsiBaslik && karsiBaslik.length && karsi.ad) {
+        var kn = adNorm(karsi.ad);
+        var karsiKirli = baslik.some(function (h) { return kn.indexOf(adNorm(h.ad)) >= 0; });
+        if (karsiKirli) karsi = Object.assign({}, karsiBaslik[0]);
+      }
       aday.forEach(function (a) {
         if (!a.ad || (karsi.ad && ayni(a.ad, karsi.ad))) return;
         var mev = null;
         for (var i = 0; i < liste.length; i++) if (ayni(liste[i].ad, a.ad)) { mev = liste[i]; break; }
         if (!mev) liste.push(a);
-        else ["kimlik", "mersis", "adres", "il", "ilce"].forEach(function (k) { if (!mev[k] && a[k]) mev[k] = a[k]; });
+        else {
+          ["kimlik", "mersis", "adres", "il", "ilce"].forEach(function (k) { if (!mev[k] && a[k]) mev[k] = a[k]; });
+          var nm = adNorm(mev.ad), na = adNorm(a.ad);
+          if (na.length > nm.length && na.indexOf(nm) >= 0) { mev.ad = a.ad; if (a.tip === "kurum") mev.tip = "kurum"; }
+        }
       });
-      cikti[g[1]] = liste;
+      var karsilar = [karsi].concat(listeN(sonuc[g[0] === "davaci" ? "davalilar" : "davacilar"]), baslikTaraflari(metin || "", g[0] === "davaci" ? "DAVALI(?:LAR)?" : "DAVACI(?:LAR)?"));
+      var karsiIcerir = function (nx) {
+        return karsilar.some(function (z) { var nz = adNorm(z.ad); return nz && nz.length >= 5 && nz !== nx && nx.indexOf(nz) >= 0; });
+      };
+      cikti[g[1]] = liste.filter(function (x) {
+        var nx = adNorm(x.ad);
+        return !(karsiIcerir(nx) && liste.some(function (y) { return y !== x && !karsiIcerir(adNorm(y.ad)); }));
+      });
+      cikti[g[0] + "_karsi"] = karsilar;
+    });
+    [["davaci", "davacilar", "davalilar"], ["davali", "davalilar", "davacilar"]].forEach(function (g) {
+      var tek = sonuc[g[0]], lst = cikti[g[1]] || [];
+      if (tek && typeof tek === "object" && lst.length) {
+        var nt = adNorm(tek.ad);
+        if (nt && !lst.some(function (x) { return adNorm(x.ad) === nt; }) && (cikti[g[2]] || []).some(function (z) { var nz = adNorm(z.ad); return nz && nz.length >= 5 && nt.indexOf(nz) >= 0; })) {
+          tek.ad = lst[0].ad; if (lst[0].tip) tek.tip = lst[0].tip;
+        }
+      }
+    });
+    [["davacilar", "DAVACI(?:LAR)?"], ["davalilar", "DAVALI(?:LAR)?"]].forEach(function (g) {
+      var bas = baslikTaraflari(metin || "", g[1]);
+      if (bas.length < 1 || !cikti[g[0]]) return;
+      var sira = function (x) { for (var i = 0; i < bas.length; i++) if (ayni(bas[i].ad, x.ad)) return i; return 99; };
+      cikti[g[0]] = cikti[g[0]].map(function (x, i) { return [x, i]; }).sort(function (a, b) { return (sira(a[0]) - sira(b[0])) || (a[1] - b[1]); }).map(function (z) { return z[0]; });
+    });
+    if (cikti.davacilar && cikti.davacilar.length && sonuc.davaci && typeof sonuc.davaci === "object" && !ayni(sonuc.davaci.ad, cikti.davacilar[0].ad)) {
+      var ilkD = cikti.davacilar[0];
+      sonuc.davaci = Object.assign({}, ilkD);
+    }
+    [["davali", "davalilar"], ["davaci", "davacilar"]].forEach(function (g) {
+      var tek = sonuc[g[0]], lst = cikti[g[1]] || [];
+      if (!tek || typeof tek !== "object" || !lst.length) return;
+      var nt = adNorm(tek.ad);
+      var tam = lst.find(function (x) { var nx = adNorm(x.ad); return nt && nx.length > nt.length && nx.indexOf(nt) >= 0; });
+      if (tam) { tek.ad = tam.ad; tek.tip = tam.tip; }
+      else if (lst.some(function (x) { return adNorm(x.ad) === nt; }) && tek.tip !== "kurum" && lst.find(function (x) { return adNorm(x.ad) === nt; }).tip === "kurum") tek.tip = "kurum";
+    });
+    [["davaci", "davacilar", "DAVACI(?:LAR)?"], ["davali", "davalilar", "DAVALI(?:LAR)?"]].forEach(function (g) {
+      var bas = baslikTaraflari(metin || "", g[2]), lst = cikti[g[1]] || [];
+      if (!bas.length || !lst.length) return;
+      var tek = sonuc[g[0]];
+      if (!tek || typeof tek !== "object") return;
+      var tn = adNorm(tek.ad);
+      var exact = lst.some(function (x) { return adNorm(x.ad) === tn; });
+      if (!exact) {
+        var h = bas.find(function (b) { return tn.indexOf(adNorm(b.ad)) >= 0 || tn.indexOf(adNorm(b.ad).split(" ").slice(0, 3).join(" ")) === 0; });
+        var found = h && lst.find(function (x) { return adNorm(x.ad) === adNorm(h.ad); });
+        sonuc[g[0]] = Object.assign({}, found || lst[0]);
+      }
     });
     sonuc.davacilar = cikti.davacilar;
     sonuc.davalilar = cikti.davalilar;
