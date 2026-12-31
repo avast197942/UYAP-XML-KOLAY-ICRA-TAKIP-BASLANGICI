@@ -1,3 +1,9 @@
+## v1.40.1 (Masaüstü) / Mobil PWA v44 — 2026-12-31
+
+### Güncelleme Notu
+- **Düzeltme — masaüstü çek formu:** Masaüstünde çek numarası, seri kodu, banka, şube, ödeme yeri, karşılıksızdır şerhi tarihi ve şerh türü alanları CSS kuralı nedeniyle görünmüyordu. Bu alanlar artık çek takibinde görünür ve elle doldurulabilir; diğer takip türlerinde gizli kalır.
+- **Korunanlar:** v1.40.0'daki tüm özellikler, TL, EUR, USD, GBP, CHF, mevcut takip türleri ve kişisel vekil kayıtları korunur. Mobil çek formu aynı alanları göstermeye devam eder.
+
 ## v1.40.0 (Masaüstü) / Mobil PWA v43 — 2026-12-31
 
 ### Güncelleme Notu
