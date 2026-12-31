@@ -863,7 +863,7 @@
     }
     $("#mobOnizlemeIcerik").innerHTML = ''
       + '<div class="uyari-kutu bilgi"><strong>Takip Türü:</strong> ' + esc(baslik) + '</div>'
-      + '<div style="font-size:13px;margin:8px 0"><b>Alacaklı:</b> ' + esc(t.alacakli.ad || "—") + (mobUetsGoster(t.alacakli) ? " — " + esc(mobUetsGoster(t.alacakli)) : "") + '<br>' + (tur === "ilam" ? mobIlamTaraflar(t) : '<b>Borçlu(lar):</b> ' + (t.borclular.map(function (b) { return esc(b.ad || "—") + (mobUetsGoster(b) ? " — " + esc(mobUetsGoster(b)) : "") + bvAltSatirHtml(tur); }).join(", ") || "—") + mobEkBVOnizleme(tur)) + '<br><b>Vekil:</b> ' + esc(t.vekil.adsoyad || "—") + '</div>'
+      + '<div style="font-size:13px;margin:8px 0"><b>Alacaklı:</b> ' + esc(t.alacakli.ad || "—") + ((window.UYAP_V138 && window.UYAP_V138.ekAdlar().length) ? " ve " + window.UYAP_V138.ekAdlar().map(esc).join(" ve ") : "") + (mobUetsGoster(t.alacakli) ? " — " + esc(mobUetsGoster(t.alacakli)) : "") + '<br>' + (tur === "ilam" ? mobIlamTaraflar(t) : '<b>Borçlu(lar):</b> ' + (t.borclular.map(function (b) { return esc(b.ad || "—") + (mobUetsGoster(b) ? " — " + esc(mobUetsGoster(b)) : "") + bvAltSatirHtml(tur); }).join(", ") || "—") + mobEkBVOnizleme(tur)) + '<br><b>Vekil:</b> ' + esc(t.vekil.adsoyad || "—") + '</div>'
       + (tur === "ilam" ? mobIlamKalemler() : mobDonemFaizOnizleme(tur))
       + (kirmizi.length ? kirmizi.map(function (m) { return '<div class="uyari-kutu kirmizi">🚨 ' + esc(m) + '</div>'; }).join("") : '<div class="uyari-kutu ok">✅ Kırmızı hukuki uyarı yok. Bilgileri kontrol ettiyseniz XML indirebilirsiniz.</div>');
     $("#mobOnizlemeKirmiziWrap").style.display = kirmizi.length ? "block" : "none";

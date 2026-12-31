@@ -105,15 +105,22 @@
       $$("[data-alan]").forEach(function (el) {
         var m = (el.getAttribute("data-alan") || "").match(/^(borclu\d+)\.ad$/);
         if (m && onekler.indexOf(m[1]) < 0) onekler.push(m[1]);
+        var m2 = (el.getAttribute("data-alan") || "").match(/^(alacakliEk\d+)\.ad$/);
+        if (m2 && onekler.indexOf(m2[1]) < 0) onekler.push(m2[1]);
       });
       onekler.forEach(function (o) {
         var al = function (a) { return deger($('[data-alan="' + o + "." + a + '"]')); };
         var el = $('[data-alan="' + o + '.ad"]');
         if (!el) return;
-        out.push({ rol: o === "alacakli" ? "Alacaklı" : "Borçlu " + (Number(o.replace("borclu", "")) + 1), ad: al("ad"), tip: al("tip"), kimlik: al("kimlik"), mersis: al("mersis"), iban: al("iban") });
+        out.push({ rol: o === "alacakli" ? "Alacaklı" : (o.indexOf("alacakliEk") === 0 ? "Alacaklı " + (Number(o.replace("alacakliEk", "")) + 2) : "Borçlu ") + (Number(o.replace("borclu", "")) + 1), ad: al("ad"), tip: al("tip"), kimlik: al("kimlik"), mersis: al("mersis"), iban: al("iban") });
       });
     } else {
       out.push({ rol: "Alacaklı", ad: deger($("#al_ad")), tip: deger($("#al_tip")), kimlik: deger($("#al_kimlik")), mersis: deger($("#al_mersis")), iban: deger($("#al_iban")) });
+      $$("#ekAlacaklilar .ea-ad").forEach(function (el, i) {
+        var kap = el.closest(".ek-al-kart");
+        var al = function (c) { var e = kap ? $("." + c, kap) : null; return deger(e); };
+        out.push({ rol: "Alacaklı " + (i + 2), ad: deger(el), tip: al("ea-tip"), kimlik: al("ea-kimlik"), mersis: al("ea-mersis"), iban: al("ea-iban") });
+      });
       $$("#borcluListesi .br-ad").forEach(function (el, i) {
         var kap = el.closest("[data-i], .borclu-kart, .kart") || el.parentElement.parentElement;
         var al = function (c) { var e = kap ? $("." + c, kap) : null; return deger(e); };

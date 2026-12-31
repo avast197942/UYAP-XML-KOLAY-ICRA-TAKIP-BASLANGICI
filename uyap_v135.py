@@ -557,6 +557,20 @@ def xml_ekle(xml: str, sec: List[dict]) -> str:
 
 
 def sonuc_uygula(res: dict, form: dict) -> dict:
+    try:
+        import uyap_v138 as _V138
+        if isinstance(res, dict) and res.get("xml"):
+            _y = _V138._xml_coklu_alacakli(res["xml"], form)
+            if _y != res["xml"]:
+                res["xml"] = _y
+                for _a in ("yol", "yedek"):
+                    try:
+                        if res.get(_a) and Path(res[_a]).exists():
+                            Path(res[_a]).write_text(_y, encoding="utf-8")
+                    except Exception:
+                        pass
+    except Exception:
+        pass
     if not isinstance(res, dict) or not isinstance(form, dict) or not isinstance(form.get("v135_secili"), list):
         return res
     if str(form.get("vekil_secim") or "") == "yok":

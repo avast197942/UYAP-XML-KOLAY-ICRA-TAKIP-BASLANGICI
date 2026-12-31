@@ -1,3 +1,14 @@
+## v1.38.0 (Masaüstü) / Mobil PWA v41 — 2026-12-31
+
+### Güncelleme Notu
+- **Birden fazla davacı / alacaklı:** İlamda birden fazla davacı veya davalı varsa (ör. şirket ile birlikte davacı olan gerçek kişi) kararın tamamı taranır; başlıktaki DAVACI / DAVALI satırları, numaralı ek taraflar, "ve" ile bağlı isimler ve gerekçedeki önceki takip tarafları birlikte değerlendirilir. Müvekkil tarafındaki herkes alacaklı, karşı taraftaki herkes borçlu olarak forma gelir. Her taraf için Kişi / Kurum ayrımı TC (11 hane), VKN (10 hane) veya MERSİS (16 hane) ve unvandaki şirket ifadelerine göre yapılır.
+- **Örnek:** A C Invest İnşaat Turizm Ticaret Ltd. Şti. ve Nihat Ceylan'ın davacı olduğu imzaya itiraz ilamında artık 2 alacaklı (şirket = Kurum, Nihat Ceylan = Kişi) oluşur; borçlu Investment Alanya Homes Ltd. Şti. ve 30.000 EUR tazminat satırı değişmez.
+- **➕ Alacaklı Ekle:** Masaüstü ve mobilde, tüm takip türlerinde (bono, çek, ilam, kira, nafaka, genel haciz, rehin) alacaklı kartının altına "➕ Alacaklı Ekle" düğmesi eklendi. Sınırsız sayıda ek alacaklı kartı açılabilir; her kart mevcut alacaklı kartıyla aynı alanları (Kişi/Kurum, TC/VKN, ad/unvan, MERSİS, vergi dairesi, adres, il/ilçe, UETS, IBAN) taşır ve "Sil" ile kaldırılabilir. Mevcut "Borçlu Ekle" düğmesi korundu.
+- **Taraf seçimi:** İlamda "Davacı Lehine" / "Davalı Lehine" seçimi değiştirildiğinde alacaklı ve borçlu listeleri yeni tarafa göre güncellenir; önceki seçimden kalan karşı taraf isimleri borçlu listesinde kalmaz.
+- **XML:** Her ek alacaklı, DTD'ye uygun olarak ayrı bir taraf kaydı (rolID 21 ALACAKLI) olarak yazılır. Seçili alacaklı vekili her alacaklıya bağlanır; alacak kalemleri tüm alacaklılara bağlanır. Tutar ve para birimleri (TL/EUR/USD/GBP/CHF) değişmez.
+- **Önizleme, arşiv, ihtiyati haciz dilekçesi, taslak ve kontrol raporu:** Önizleme ve takip talebi tüm alacaklıları gösterir; arşiv kaydında ve ihtiyati haciz dilekçesinde alacaklılar "ve" ile birlikte yazılır; taslak kaydet/geri yükle ek alacaklı kartlarını korur; kontrol raporu ek alacaklıların kimlik bilgilerini de denetler.
+- **Korunanlar:** v1.37.0 davranışı, önceki XML üretimi ve kişisel vekil kayıtları korunur. Çek formu ve zamanaşımı çalışması ayrı saklandı; bu sürüme alınmadı.
+
 ## v1.37.0 (Masaüstü) / Mobil PWA v40 — 2026-12-31
 
 ### Güncelleme Notu

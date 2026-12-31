@@ -1738,6 +1738,11 @@ def ilam_belge_oku(
         sonuc = _V129.v132_ilam_uygula(sonuc, yerel_v129)
     sonuc = _V129.x32_genel_sonuc(sonuc, metin)
     try:
+        import uyap_v138 as _V138
+        sonuc = _V138.coklu_taraflar(sonuc, ham, yerel_v129, metin)
+    except Exception as _e138:
+        log.warning("v1.38 çoklu taraf çıkarımı atlandı: %s", type(_e138).__name__)
+    try:
         import uyap_v135 as _V135
         sonuc["v135_uets"] = _V135.uets_eslestir(metin or "", sonuc)
     except Exception:

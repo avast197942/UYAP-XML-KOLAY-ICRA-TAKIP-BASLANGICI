@@ -546,6 +546,7 @@
     renderBorcluVekilleri();
     renderYanKutular();
     renderKalemler();
+    try { if (window.UYAP_V138 && (st.davacilar || st.davalilar)) window.UYAP_V138.mobilTarafSecUygula(st); } catch (e) { console.warn('v138', e); }
   }
 
 
@@ -792,6 +793,8 @@
       $("#m_ilam_kes_tarih").value = parsed.kesinlesme_tarihi || "";
       $("#m_ilam_dava_turu").value = parsed.dava_turu || "";
       parsed = ilamSonucIsle(parsed);
+      try { if (window.UYAP_V138) window.UYAP_V138.cokluTaraflar(parsed, yerel132, metin132); } catch (e) { console.warn('v138', e); }
+      st.davacilar = parsed.davacilar || []; st.davalilar = parsed.davalilar || [];
       st.davaci = parsed.davaci || {};
       st.davali = parsed.davali || {};
       st.davaci_vekilleri = parsed.davaci_vekilleri || [];

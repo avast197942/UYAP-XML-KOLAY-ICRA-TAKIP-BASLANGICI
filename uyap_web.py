@@ -42,7 +42,7 @@ import uyap_v135 as V135  # noqa: E402  v1.35.0 çoklu vekil ve ofis modu
 V135.requests_sar(requests)
 
 # ==================== SÜRÜM VE GÜNCELLEME ====================
-APP_VERSION = "1.37.0"
+APP_VERSION = "1.38.0"
 GITHUB_REPO = "avast197942/UYAP-XML-KOLAY-ICRA-TAKIP-BASLANGICI"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -2229,7 +2229,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/v136.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/v136.js", "/v138.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -3184,7 +3184,7 @@ button.ana:hover{background:var(--ana2)}
 <body>
 <header>
   <div class="baslikBlok">
-    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.37.0</span></h1>
+    <h1>UYAP-XML Kolay İcra Takip <span class="surumRozet" id="surumRozet">v1.38.0</span></h1>
     <div class="altBaslik">Bono, Çek, İlam, Kira, Nafaka, Genel Haciz &amp; İpotek &amp; Rehin · 2026 UYAP Şeması · <span id="altSurum">v1.36.0</span></div>
   </div>
   <span class="bosluk"></span>
@@ -3897,6 +3897,8 @@ button.ana:hover{background:var(--ana2)}
       </div>
 
       <div class="kart">
+        <div id="ekAlacaklilar"></div>
+        <div style="margin-top:8px"><button type="button" id="alacakliEkleBtn" onclick="alacakliEkle()">➕ Alacaklı Ekle</button></div>
         <h3>4. Borçlular (ve Kefiller) <span class="bosluk"></span><button type="button" onclick="borcluEkle()">+ Borçlu Ekle</button></h3>
         <div class="sifatKutu" id="cirantaSoru">
           <b>Bonoda / çekte başka ciranta var mı?</b>
@@ -4044,6 +4046,7 @@ button.ana:hover{background:var(--ana2)}
 <script src="/v129.js"></script>
 <script src="/v135.js"></script>
 <script src="/v136.js"></script>
+<script src="/v138.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -4726,6 +4729,31 @@ function borcluCiz(t, i){
   TARAF_ALAN.forEach(x=>alanAyarla("borclu"+i+"."+x[0], t?t[x[0]]:null, (kefil?"Kefil ":"Borçlu ")+(i+1)+" "+x[1]));
   uetsAlaniDoldur("borclu"+i, t);
 }
+
+// v1.38.0 — çoklu alacaklı
+let ekAlacakliVeri = [];
+function ekAlacakliTopla(){
+  return ekAlacakliVeri.map((b,i)=>{ const o={}; TARAF_ALAN.forEach(x=>{ const el=girdiBul("alacakliEk"+i+"."+x[0]); if(el) o[x[0]]=el.value.trim(); }); o.uets=uetsAlaniOku("alacakliEk"+i); return o; });
+}
+function ekAlacaklilariCiz(){
+  const kap=$("#ekAlacaklilar"); if(!kap) return;
+  kap.innerHTML = ekAlacakliVeri.map((b,i)=>'<div class="borcluKart" data-ek-alacakli="'+i+'"><div class="bas"><span>Alacaklı '+(i+2)+'</span><button type="button" onclick="alacakliSil('+i+')">Sil</button></div><div class="izgara">'+tarafHtml("alacakliEk"+i)+'</div></div>').join("");
+  ekAlacakliVeri.forEach((b,i)=>{ TARAF_ALAN.forEach(x=>{ const v=b[x[0]]; const a=(v && typeof v==="object") ? v : {deger: v||"", durum: String(v||"").trim() ? "okundu" : "okunamadi"}; alanAyarla("alacakliEk"+i+"."+x[0], a, "Alacaklı "+(i+2)+" "+x[1]); }); uetsAlaniDoldur("alacakliEk"+i, b); });
+}
+function alacakliEkle(veri){
+  ekAlacakliVeri = ekAlacakliTopla();
+  ekAlacakliVeri.push(Object.assign({tip:"kisi", ad:"", kimlik:"", adres:"", il:"", ilce:"", iban:"", mersis:"", vergi_dairesi:"", uets:""}, (veri && veri.ad!==undefined) ? veri : {}));
+  ekAlacaklilariCiz();
+}
+function alacakliSil(i){ ekAlacakliVeri = ekAlacakliTopla(); ekAlacakliVeri.splice(i,1); ekAlacaklilariCiz(); }
+function ekAlacaklilariAyarla(liste){
+  ekAlacakliVeri = (liste||[]).map(t=>({tip:t.tip||"kisi", ad:t.ad||"", kimlik:t.kimlik||t.tc_vkn||"", adres:t.adres||"", il:t.il||"", ilce:t.ilce||"", iban:t.iban||"", mersis:t.mersis||"", vergi_dairesi:t.vergi_dairesi||"", uets:(typeof t.uets==="string"?t.uets:"")}));
+  ekAlacaklilariCiz();
+}
+function alacaklilarTopla(){
+  return [tarafTopla("alacakli")].concat(ekAlacakliTopla().filter(a=>String(a.ad||"").trim()));
+}
+
 function borclulariCiz(){ $("#borclular").innerHTML=""; borcluVeri.forEach((t,i)=>borcluCiz(t,i)); }
 function borcluDegerleriTopla(){ return borcluVeri.map((b,i)=>{ const o={rol:b.rol||"borclu", cirantaEtiket:b.cirantaEtiket||""}; TARAF_ALAN.forEach(x=>{ const k=x[0]; const el=girdiBul("borclu"+i+"."+k); const kap=el.closest(".alan"); o[k]={deger:el.value, durum:kap.dataset.durum, neden:kap.querySelector(".neden").textContent}; }); o.uets = {deger: uetsAlaniOku("borclu"+i), durum: "elle", neden: ""}; return o; }); }
 function borcluEkle(){ borcluVeri = borcluDegerleriTopla(); const bos={deger:null,durum:"okunamadi",neden:"Elle girin"};
@@ -5139,7 +5167,7 @@ async function xmlOlustur(){
             ...mfSenetAlanlari(0)},
     senetler: ekBonoTopla(),
     takip_tarihi: $("#takip").value,
-    alacakli: tarafTopla("alacakli"),
+    alacakli: tarafTopla("alacakli"), alacaklilar: alacaklilarTopla(),
     borclular: borcluVeri.map((b,i)=>Object.assign(tarafTopla("borclu"+i), {rol:(b&&b.rol)||"borclu"}))
   };
   const btn=$("#xmlBtn"); btn.disabled=true;
@@ -5838,6 +5866,30 @@ function ilamTarafSec(taraf){
   ilamDurum.borclu_vekilleri = karsiV.map(v => bvUetsAyir(Object.assign({ad_soyad:"", baro_sicil:"", adres:"", uets:""}, v)));
   if(window.UYAP_KV){ const kvIl = tebligatBvListesi("ilam"); if(kvIl.length) window.UYAP_KV.ocr("ilam", kvIl); else window.UYAP_KV.sifirla("ilam"); }
   ilamBorcluVekilleriCiz();
+  try {
+    const alListe = (taraf === "davaci" ? ilamDurum.davacilar : ilamDurum.davalilar) || [];
+    const boListe = (taraf === "davaci" ? ilamDurum.davalilar : ilamDurum.davacilar) || [];
+    const adNorm = (x) => String(x||"").toLocaleUpperCase("tr-TR").replace(/\s+/g," ").trim();
+    const ilkAl = alListe.length ? alListe[0] : al;
+    ekAlacaklilariAyarla(alListe.slice(1).filter(x => x && x.ad && adNorm(x.ad) !== adNorm(ilkAl && ilkAl.ad)));
+    // v1.38.0: taraf seçimi değişince karşı tarafa geçen isimler borçlu listesinden çıkarılır
+    borcluVeri = borcluDegerleriTopla();
+    const oncekiSayi = borcluVeri.length;
+    borcluVeri = borcluVeri.filter((x, i) => i === 0 || x.rol === "kefil" || !(x.ad && x.ad.deger && alListe.some(a => a && a.ad && adNorm(a.ad) === adNorm(x.ad.deger)) && !boListe.some(b => b && b.ad && adNorm(b.ad) === adNorm(x.ad.deger))));
+    if (borcluVeri.length !== oncekiSayi) borclulariCiz();
+    if (boListe.length > 1) {
+      borcluVeri = borcluDegerleriTopla();
+      const alan2 = (v) => { v = (v===null||v===undefined) ? "" : String(v).trim(); return {deger: v, durum: v ? "okundu" : "okunamadi", neden: v ? "" : "Kararda okunamadı; elle girin"}; };
+      boListe.slice(1).forEach(b => {
+        if (!b || !b.ad || borcluVeri.some(x => adNorm(x.ad && x.ad.deger) === adNorm(b.ad))) return;
+        const kim = String(b.kimlik||"").replace(/\D/g, "");
+        const tip = (b.tip === "kurum" || kim.length === 10 || kim.length === 16) ? "kurum" : "kisi";
+        borcluVeri.push({rol:"borclu", tip:{deger:tip,durum:"okundu"}, ad:alan2(b.ad), kimlik:alan2(kim), adres:alan2(b.adres), il:alan2(b.il), ilce:alan2(b.ilce),
+          mersis: tip==="kurum" ? alan2(b.mersis) : {deger:"",durum:"gerekmez"}, vergi_dairesi:{deger:"",durum: tip==="kurum" ? "okunamadi" : "gerekmez"}});
+      });
+      borclulariCiz();
+    }
+  } catch(e) { console.warn("çoklu taraf", e); }
   ilamKalemCiz();
   ilamYanBilgileriCiz();
   ilamHesaplaCanli();
@@ -6146,6 +6198,8 @@ async function ilamDosyaYukle(fileOrFiles){
     $("#ilam_dava_turu").value = j.dava_turu || "";
     ilamDurum.davaci = j.davaci || {};
     ilamDurum.davali = j.davali || {};
+    ilamDurum.davacilar = Array.isArray(j.davacilar) ? j.davacilar : [];
+    ilamDurum.davalilar = Array.isArray(j.davalilar) ? j.davalilar : [];
     ilamDurum.davaci_vekilleri = j.davaci_vekilleri || [];
     ilamDurum.davali_vekilleri = j.davali_vekilleri || [];
     ilamDurum._ocrDavaciV = j.davaci_vekilleri || [];
@@ -6233,7 +6287,7 @@ async function ilamXmlOlustur(){
       kesinlesme_gerektirir: ilamDurum.kesinlesme_gerektirir,
       kesinlesme_nedeni: ilamDurum.kesinlesme_nedeni,
     },
-    alacakli: tarafTopla("alacakli"),
+    alacakli: tarafTopla("alacakli"), alacaklilar: alacaklilarTopla(),
     borclular: borcluVeri.map((_, i) => tarafTopla("borclu"+i)),
     borclu_vekilleri: tebligatBvGonder("ilam"),
     tebligat_muhatabi: tebligatMuhatabi("ilam"),
@@ -6409,7 +6463,7 @@ function kiraPayloadTopla(){
       kira_sozlesmesi_ekle: sozEkleEl ? sozEkleEl.value === "evet" : true,
     },
     kalemler: ekDurum.kiraKalemler,
-    alacakli: tarafTopla("alacakli"),
+    alacakli: tarafTopla("alacakli"), alacaklilar: alacaklilarTopla(),
     borclular: borcluVeri.map((_,i) => tarafTopla("borclu"+i)),
     borclu_vekilleri: tebligatBvGonder("kira"),
     tebligat_muhatabi: tebligatMuhatabi("kira"),
@@ -6506,7 +6560,7 @@ function nafakaPayloadTopla(){
       isleyecek_talep: $("#naf_isleyecek").checked,
     },
     kalemler: ekDurum.nafakaKalemler,
-    alacakli: tarafTopla("alacakli"),
+    alacakli: tarafTopla("alacakli"), alacaklilar: alacaklilarTopla(),
     borclular: borcluVeri.map((_,i) => tarafTopla("borclu"+i)),
     borclu_vekilleri: tebligatBvGonder("nafaka"),
     tebligat_muhatabi: tebligatMuhatabi("nafaka"),
@@ -6598,7 +6652,7 @@ function genelPayloadTopla(){
       dayanak_aciklama: $("#genel_dayanak").value,
     },
     kalemler: ekDurum.genelKalemler,
-    alacakli: tarafTopla("alacakli"),
+    alacakli: tarafTopla("alacakli"), alacaklilar: alacaklilarTopla(),
     borclular: borcluVeri.map((_,i) => tarafTopla("borclu"+i)),
     borclu_vekilleri: tebligatBvGonder("genel"),
     tebligat_muhatabi: tebligatMuhatabi("genel"),
@@ -6700,7 +6754,7 @@ function rehinPayloadTopla(){
     takip_tarihi: $("#rehin_takip_tarihi").value || $("#takip").value,
     rehin: rehinBilgiTopla(),
     kalemler: ekDurum.rehinKalemler,
-    alacakli: tarafTopla("alacakli"),
+    alacakli: tarafTopla("alacakli"), alacaklilar: alacaklilarTopla(),
     borclular: borcluVeri.map((_,i) => tarafTopla("borclu"+i)),
     borclu_vekilleri: tebligatBvGonder("rehin"),
     tebligat_muhatabi: tebligatMuhatabi("rehin"),
@@ -6843,7 +6897,7 @@ async function onizlemeAc(){
   }
 
   let html = '<div class="onizlemeBolum"><h4>1. Takip Türü ve Dayanak Belge</h4><div><b>'+esc(takipBaslik)+'</b></div><div class="kucuk" style="margin-top:4px">'+esc(dayanakOzet)+'</div></div>';
-  html += '<div class="onizlemeBolum"><h4>2. Alacaklı &amp; Vekil</h4><div><b>Alacaklı:</b> '+esc(alacakli.ad||"—")+' ('+esc(alacakli.kimlik||"TC/VKN yok")+')'+(tarafUetsGoster(alacakli) ? ' — '+esc(tarafUetsGoster(alacakli)) : '')+'</div><div><b>Vekil:</b> '+esc(vekilAd)+'</div></div>';
+  html += '<div class="onizlemeBolum"><h4>2. Alacaklı &amp; Vekil</h4><div><b>Alacaklı:</b> '+esc(alacakli.ad||"—") + ((window.UYAP_V138 && window.UYAP_V138.ekAdlar().length) ? " ve " + window.UYAP_V138.ekAdlar().map(esc).join(" ve ") : "")+' ('+esc(alacakli.kimlik||"TC/VKN yok")+')'+(tarafUetsGoster(alacakli) ? ' — '+esc(tarafUetsGoster(alacakli)) : '')+'</div><div><b>Vekil:</b> '+esc(vekilAd)+'</div></div>';
   if(window.UYAP_KV) bvList = window.UYAP_KV.etkin(tur);
   html += '<div class="onizlemeBolum"><h4>3. Borçlu(lar) &amp; Borçlu Vekili</h4>'
     + borclular.map((b,i) => '<div><b>'+(tur==="ilam" ? (ilamDurum.taraf==="davali" ? "Borçlu (Davacı)" : "Borçlu (Davalı)") : "Borçlu "+(i+1))+(tur==="ilam" && borclular.length>1 ? " "+(i+1) : "")+':</b> '+esc(b.ad||"—")+' ('+esc(b.kimlik||"TC/VKN yok")+(b.mersis && b.mersis!==b.kimlik ? " · MERSİS: "+esc(b.mersis) : "")+') — '+esc(tarafUetsGoster(b)||"Adres yok")+'</div>').join("")
