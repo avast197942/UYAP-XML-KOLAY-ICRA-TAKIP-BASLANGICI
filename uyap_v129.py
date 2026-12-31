@@ -1278,6 +1278,12 @@ def arsiv_ekle(yol: Path, kayit: Dict[str, Any]) -> Dict[str, Any]:
         "ihtiyati_haciz_talebi": bool(kayit.get("ihtiyati_haciz_talebi")),
         "kalemler": kayit.get("kalemler") or [],
     }
+    if isinstance(kayit.get("cekler"), list) and kayit["cekler"]:
+        yeni["cekler"] = [{k: str(c.get(k) or "") for k in ("cek_no", "seri_kodu", "ibraz_tarihi", "serh_tarihi", "serh_turu")} for c in kayit["cekler"] if isinstance(c, dict)][:100]
+    if isinstance(kayit.get("zamanasimi_karari"), dict):
+        yeni["zamanasimi_karari"] = kayit["zamanasimi_karari"]
+    if isinstance(kayit.get("alacaklilar"), list) and kayit["alacaklilar"]:
+        yeni["alacaklilar"] = kayit["alacaklilar"]
     if kayit.get("para_toplamlari"):
         yeni["para_toplamlari"] = str(kayit["para_toplamlari"])
     if isinstance(kayit.get("v136_anahtar"), dict):
@@ -1336,6 +1342,15 @@ def ihtiyati_haciz_dilekce_verisi(veri: Dict[str, Any]) -> Dict[str, Any]:
     al_kimlik = str(al.get("tc") or al.get("vkn") or al.get("mersis") or al.get("tc_vkn") or "").strip()
     al_adres = str(al.get("adres") or "").strip()
     al_vekil = str(veri.get("alacakli_vekili") or "").strip()
+    _coklu = [x for x in (veri.get("alacaklilar") or []) if isinstance(x, dict) and str(x.get("ad") or "").strip()]
+    if len(_coklu) > 1:
+        _l = []
+        for _i, _a in enumerate(_coklu, 1):
+            _d = " · ".join(str(x) for x in [_a.get("tc") or _a.get("vkn") or _a.get("mersis") or _a.get("tc_vkn"), _a.get("adres")] if x)
+            _l.append(f"{_i}- {str(_a.get('ad')).strip()}" + (f" ({_d})" if _d else ""))
+        al_ad = "; ".join(_l)
+        al_kimlik = ""
+        al_adres = ""
 
     borclular = veri.get("borclular") or []
     if not borclular and veri.get("borclu_ad"):

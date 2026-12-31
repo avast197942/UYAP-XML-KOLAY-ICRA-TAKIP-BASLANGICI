@@ -236,12 +236,21 @@
           window.UYAP_V129.arsivEkle({
             takip_turu: tur || v.ornek || "",
             alacakli: { ad: v.alacaklilar[0].ad || "", tc_vkn: v.alacaklilar[0].kimlik || "", adres: v.alacaklilar[0].adres || "" },
+            alacaklilar: v.alacaklilar.map(function (a) { return { ad: a.ad || "", tc_vkn: a.kimlik || "", adres: a.adres || "" }; }),
             alacakli_vekili: (v.vekiller && v.vekiller[0] && v.vekiller[0].ad) || "",
             borclular: (v.borclular || []).map(function (b) { return { ad: b.ad || "", tc_vkn: b.kimlik || "", adres: b.adres || "" }; }),
             borclu_vekili: (v.borcluVekilleri && v.borcluVekilleri[0] && v.borcluVekilleri[0].ad) || "",
             toplam_alacak: v.paraToplamlari ? v.paraGruplari[Object.keys(v.paraGruplari)[0]].toplam : (v.toplam || 0),
             para_birimi: v.paraToplamlari ? Object.keys(v.paraGruplari)[0] : "TL",
             para_toplamlari: v.paraToplamlari ? v.paraToplamlari.toplam : "",
+            dayanak: (function () {
+              var dd = new DOMParser().parseFromString(xml, "application/xml");
+              var cc = dd.getElementsByTagName("cek"), bb = dd.getElementsByTagName("bono");
+              if (cc.length && window.UYAP_V137) return window.UYAP_V137.mevcutCekler(xml).map(function(c){return (c.seri_kodu?c.seri_kodu+" ":"")+c.cek_no;}).join(", ");
+              return "";
+            })(),
+            cekler: (new DOMParser().parseFromString(xml, "application/xml")).getElementsByTagName("cek").length && window.UYAP_V137 ? window.UYAP_V137.mevcutCekler(xml) : [],
+            zamanasimi_karari: window.UYAP_V140 ? window.UYAP_V140.arsivKarari(String(tur || "")) : null,
             ilama_dayali: /ilam/i.test(String(tur || "")),
             kalemler: Array.prototype.map.call((new DOMParser().parseFromString(xml, "application/xml")).getElementsByTagName("alacakKalemi"), function (a) {
               return { kod: a.getAttribute("alacakKalemKod") || "", kod_turu: a.getAttribute("alacakKalemKodTuru") || "", ad: a.getAttribute("alacakKalemAdi") || "", tutar: a.getAttribute("alacakKalemTutar") || "", para: a.getAttribute("tutarAdi") || "", aciklama: a.getAttribute("alacakKalemKodAciklama") || "" };

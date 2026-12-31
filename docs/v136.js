@@ -288,7 +288,19 @@
       if (kalan < 0) out.push({ seviye: "kirmizi", metin: ad + " süresi " + tarihTr(bitis) + " tarihinde dolmuş görünüyor (" + dayanak + "). Kesilme, durma veya başka bir neden olup olmadığını kontrol ediniz." });
       else if (kalan <= 90) out.push({ seviye: "sari", metin: ad + " süresinin dolmasına " + kalan + " gün kalmış görünüyor (son gün " + tarihTr(bitis) + ", " + dayanak + "); kontrol ediniz." });
     }
-    if (r.tur === "bono" || r.tur === "cek") {
+    if ((r.tur === "bono" || r.tur === "cek") && root.UYAP_V140) {
+      var rp = root.UYAP_V140.rapor();
+      if (rp.tur === r.tur) {
+        rp.satirlar.forEach(function (z) {
+          var bt = z.bitis ? root.UYAP_V140.tarih(z.bitis) : null;
+          if (bt) degerlendir((rp.satirlar.length > 1 ? (z.senet + 1) + ". senet — " : "") + (r.tur === "cek" ? "Çek" : "Bono") + " zamanaşımı — " + z.ad + " (" + z.sure + ")", bt.getTime(), z.dayanak);
+        });
+        rp.senetler.forEach(function (x) {
+          var ib = x.ibraz;
+          out.push({ seviye: x.gec ? "sari" : "bilgi", metin: (rp.senetler.length > 1 ? (x.index + 1) + ". " : "") + "Çek ibraz süresi (" + ib.ad + ", TTK m. 796)" + (ib.bitis ? ": son ibraz günü " + root.UYAP_V140.tr(ib.bitis) + "." : ".") + (ib.not ? " " + ib.not : "") + (x.gec ? " İbraz süresi geçmiş olabilir." : "") });
+        });
+      }
+    } else if (r.tur === "bono" || r.tur === "cek") {
       r.senetler.forEach(function (s, i) {
         var onek = r.senetler.length > 1 ? (i + 1) + ". " : "";
         var baz = tarihCoz(r.tur === "cek" ? (s.vade || s.ibraz || s.tanzim) : s.vade);

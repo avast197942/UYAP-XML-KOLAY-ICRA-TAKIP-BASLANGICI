@@ -315,7 +315,7 @@
       degistir: function (i, alan, v) { I.mfEkDegistir(st.kalemler, i, alan, v, function () { kalemCiz(); }); }
     });
   }
-  global.UYAP_REHIN = { xmlUret: xmlUret, belgeOku: belgeOku, sekmeDegisti: sekmeDegisti, hesapla: hesapla, borcluVekilleri: function () { return st.bv; }, modAdi: function () { return MODLAR[st.mod].ad; }, kirmizi: function () { return hesapla().kirmizi; }, kur: kur };
+  global.UYAP_REHIN = { v140Kalemler: function () { return st.kalemler || []; }, xmlUret: xmlUret, belgeOku: belgeOku, sekmeDegisti: sekmeDegisti, hesapla: hesapla, borcluVekilleri: function () { return st.bv; }, modAdi: function () { return MODLAR[st.mod].ad; }, kirmizi: function () { return hesapla().kirmizi; }, kur: kur };
   if (typeof document !== "undefined") {
     document.addEventListener("DOMContentLoaded", function () { setTimeout(function () { kur(); mfKur(); }, 700); });
     setTimeout(function () { kur(); mfKur(); }, 1500);

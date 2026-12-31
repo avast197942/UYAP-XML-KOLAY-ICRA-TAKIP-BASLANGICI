@@ -12,9 +12,9 @@
   const sayiCoz = function (v) {
     if (v == null || v === "") return 0;
     if (typeof v === "number") return isFinite(v) ? v : 0;
-    let s = String(v).trim().replace(/TL|₺|s/g, "");
+    let s = String(v).trim().replace(/TL|₺|\s/g, "");
     if (!s) return 0;
-    if (s.includes(",") && s.includes(".")) s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/./g, "").replace(",", ".") : s.replace(/,/g, "");
+    if (s.includes(",") && s.includes(".")) s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.split(".").join("").replace(",", ".") : s.replace(/,/g, "");
     else if (s.includes(",")) s = s.replace(",", ".");
     const n = parseFloat(s);
     return isFinite(n) ? n : 0;
@@ -826,23 +826,42 @@
     try { res = tur === "rehin" && global.UYAP_REHIN ? global.UYAP_REHIN.xmlUret() : (tur === "kira" || tur === "nafaka" || tur === "genel") ? aktifEkXmlUret(tur) : global.UYAP_APP_XML(); }
     catch (e) { return '<div class="uyari-kutu sari">Faiz dökümü hazırlanamadı: ' + esc(e.message) + "</div>"; }
     if (!res || !res.xml) return "";
+    if (window.UYAP_V140 && ["genel","kira","nafaka","rehin"].indexOf(tur) >= 0) res = Object.assign({}, res, { xml: window.UYAP_V140.mobilXml(res.xml, tur) });
     let doc;
     try { doc = new DOMParser().parseFromString(res.xml, "application/xml"); } catch (e) { return ""; }
     const kalemler = Array.prototype.slice.call(doc.querySelectorAll("alacakKalemi"));
     if (!kalemler.length) return "";
-    let ana = 0, faiz = 0, rows = "";
+    let ana = 0, faiz = 0, rows = "", grup = {};
     kalemler.forEach(function (k) {
       const kod = k.getAttribute("alacakKalemKod"), tut = parseFloat(k.getAttribute("alacakKalemTutar")) || 0;
       const ack = k.getAttribute("alacakKalemKodAciklama") || k.getAttribute("alacakKalemAdi") || "";
       const fz = kod === "7182" || kod === "7183";
       if (fz) faiz += tut; else ana += tut;
-      rows += '<tr' + (fz ? ' style="background:#eef6ff"' : "") + '><td>' + esc(fz ? "Geçmiş Gün Faizi" : (k.getAttribute("alacakKalemAdi") || "")) + '<br><small>' + esc(ack) + "</small></td><td>" + esc(kod) + '</td><td style="text-align:right">' + trSayi(tut) + " TL</td></tr>";
+      const pb = ({ PRBRMTL:"TL", PRBRMEUR:"EUR", PRBRMUSD:"USD", PRBRMGBP:"GBP", PRBRMCHF:"CHF" })[k.getAttribute("tutarTur")] || "TL";
+      if (!grup[pb]) grup[pb] = [0,0];
+      grup[pb][fz ? 1 : 0] += tut;
+      rows += '<tr' + (fz ? ' style="background:#eef6ff"' : "") + '><td>' + esc(fz ? "Geçmiş Gün Faizi" : (k.getAttribute("alacakKalemAdi") || "")) + '<br><small>' + esc(ack) + "</small></td><td>" + esc(kod) + '</td><td style="text-align:right">' + trSayi(tut) + " " + pb + "</td></tr>";
     });
+    const ps = Object.keys(grup);
+    if (ps.some(function (p) { return p !== "TL"; })) {
+      return '<div style="overflow-x:auto;margin:6px 0"><b style="font-size:13px">Alacak Kalemleri ve Dönemsel Faiz Dökümü</b><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr><th style="text-align:left">Kalem / Dönem</th><th>Kod</th><th>Tutar</th></tr></thead><tbody>' + rows
+        + '</tbody></table>' + ps.map(function (p) { return '<div style="font-size:13px;margin-top:4px"><b>Toplam (' + p + '): Anapara ' + trSayi(grup[p][0]) + " " + p + " + İşlemiş Faiz " + trSayi(grup[p][1]) + " " + p + " = " + trSayi(grup[p][0] + grup[p][1]) + " " + p + "</b></div>"; }).join("") + "</div>";
+    }
     return '<div style="overflow-x:auto;margin:6px 0"><b style="font-size:13px">Alacak Kalemleri ve Dönemsel Faiz Dökümü</b><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr><th style="text-align:left">Kalem / Dönem</th><th>Kod</th><th>Tutar</th></tr></thead><tbody>' + rows
       + '</tbody></table><div style="font-size:13px;margin-top:4px"><b>Genel Toplam: Anapara ' + trSayi(ana) + " TL + İşlemiş Faiz " + trSayi(faiz) + " TL = " + trSayi(ana + faiz) + " TL</b></div></div>";
   }
 
   function onizlemeAc(tur, paylas, onConfirm) {
+    if ((tur === "bono" || tur === "cek") && window.UYAP_V140 && !onizlemeAc.__gec) {
+      if (tur === "cek" && window.UYAP_V137 && !window.UYAP_V137.onayEksik()) return;
+      window.UYAP_V140.kontrol().then(function (ok) {
+        if (!ok) return;
+        onizlemeAc.__gec = true;
+        try { return onizlemeAc(tur, paylas, onConfirm); }
+        finally { onizlemeAc.__gec = false; }
+      });
+      return;
+    }
     const modal = $("#mobOnizlemeModal");
     if (!modal) return onConfirm();
     st.onizlemePaylas = !!paylas;
@@ -1234,6 +1253,7 @@
   }
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", function () { setTimeout(mfMobEkKur, 600); });
   global.UYAP_EK = {
+    v140: { st: st, ciz: renderGenelKalem, nafaka: function (yaz) { return yaz ? mfNafakaYazilabilir() : mfNafakaListesi(); } },
     _ic: { mfKademeliFaizDetay: mfKademeliFaizDetay, donemFaizXml: donemFaizXml, xmlVekilVeTaraflar: xmlVekilVeTaraflar, ortakTaraflariAl: ortakTaraflariAl, geminiOku: geminiOku, okunamadiKutusuCiz: okunamadiKutusuCiz, mfEkSatir: mfEkSatir, mfEkDegistir: mfEkDegistir, mfMobTakip: mfMobTakip },
     sekmeDegisti: sekmeDegisti,
     belgeOku: belgeOku,

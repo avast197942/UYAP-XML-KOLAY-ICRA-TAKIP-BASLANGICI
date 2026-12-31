@@ -1031,7 +1031,8 @@ def genel_xml_uret(
     for bt in borclu_tids:
         ET.SubElement(da, "ref", {"id": bt, "to": "taraf"})
 
-    return {"xml": _xml_pretty(root), "hesap": hesap}
+    import uyap_v140 as _V140
+    return _V140.genel_duzelt({"xml": _xml_pretty(root), "hesap": hesap}, genel_bilgi)
 
 
 # =====================================================================

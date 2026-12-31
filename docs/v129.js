@@ -433,6 +433,13 @@
     var al = v.alacakli || {};
     var alAd = al.ad || "—";
     var alDet = [al.tc || al.vkn || al.mersis || al.tc_vkn, al.adres].filter(Boolean).join(" · ");
+    if (v.alacaklilar && v.alacaklilar.length > 1) {
+      alAd = v.alacaklilar.map(function (a, i) {
+        var d = [a.tc || a.vkn || a.mersis || a.tc_vkn, a.adres].filter(Boolean).join(" · ");
+        return (i + 1) + "- " + (a.ad || "—") + (d ? " (" + d + ")" : "");
+      }).join("; ");
+      alDet = "";
+    }
     var borclular = (v.borclular && v.borclular.length) ? v.borclular : [{ ad: "—" }];
     var toplam = v.para_toplamlari || (paraFmt(v.toplam_alacak || 0) + " " + (v.para_birimi || "TL"));
     var dayanak = v.dayanak || v.takip_turu || "İcra takip dayanağı belge";
@@ -1459,10 +1466,15 @@
     liste.forEach(function (k) {
       var row = document.createElement("div");
       row.style.cssText = "padding:10px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px";
+      if ((!k.cekler || !k.cekler.length) && /cek|çek/i.test(String(k.takip_turu || "")) && k.dayanak && window.UYAP_V137) {
+        var eskiNo = String(k.dayanak).trim();
+        var ay137 = window.UYAP_V137.seriAyir(eskiNo, "");
+        if (ay137.seri_kodu) k.cekler = [{ cek_no: ay137.cek_no, seri_kodu: ay137.seri_kodu, ibraz_tarihi: "", serh_tarihi: "", serh_turu: "" }];
+      }
       var boAd = (k.borclular && k.borclular[0] && k.borclular[0].ad) || "—";
       row.innerHTML =
         '<div>'
-        + '<div style="font-size:14px"><b style="color:#0f2a52">' + esc((k.alacakli && k.alacakli.ad) || "—") + '</b> → <b style="color:#7f1d1d">' + esc(boAd) + '</b>'
+        + '<div style="font-size:14px"><b style="color:#0f2a52">' + esc((k.alacaklilar && k.alacaklilar.length > 1) ? k.alacaklilar.map(function (a, i) { return (i + 1) + "- " + (a.ad || ""); }).join(", ") : ((k.alacakli && k.alacakli.ad) || "—")) + '</b> → <b style="color:#7f1d1d">' + esc(boAd) + '</b>'
         + (k.ihtiyati_haciz_talebi ? ' <span style="background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:6px;font-size:11.5px;font-weight:800">İhtiyati Haciz İşaretli</span>' : '') + '</div>'
         + '<div style="font-size:12.5px;color:#475569">' + esc(k.takip_turu || "Takip") + ' · ' + (k.para_toplamlari ? esc(k.para_toplamlari) : paraFmt(k.toplam_alacak) + ' ' + esc(k.para_birimi || "TL")) + ' · ' + esc(k.tarih || "") + '</div>'
         + '</div>'
@@ -1470,6 +1482,13 @@
         + '<button type="button" class="v129DilAc" style="padding:6px 10px;border-radius:8px;border:none;background:#0284c7;color:#fff;font-weight:700;cursor:pointer">📝 İhtiyati Haciz Dilekçesi Hazırla</button>'
         + '<button type="button" class="v129KaySil" style="padding:6px 10px;border-radius:8px;border:1px solid #dc2626;background:#fff;color:#dc2626;font-weight:700;cursor:pointer">Sil</button>'
         + '</div>';
+      if (k.zamanasimi_karari && row.firstElementChild) {
+        var zd = document.createElement("div");
+        zd.className = "v140ArsivKarar";
+        zd.style.cssText = "font-size:12px;color:#92400e;margin-top:3px";
+        zd.textContent = "Zamanaşımı kararı: " + (k.zamanasimi_karari.aciklama || k.zamanasimi_karari.secim || "");
+        row.firstElementChild.appendChild(zd);
+      }
       row.querySelector(".v129DilAc").addEventListener("click", function () { dilekceFormAc(k); });
       row.querySelector(".v129DilAc").__v135arsiv = k;
       row.querySelector(".v129KaySil").addEventListener("click", async function () {
@@ -2667,6 +2686,8 @@ v132Hesapla=X32.hesapla;
     yapayZekasizAyarla: yapayZekasizAyarla,
     arsivListele: arsivListele,
     arsivEkle: arsivEkle,
+    arsivListele: arsivListele,
+    arsivListesiniCiz: arsivListesiniCiz,
     arsivSil: arsivSil,
     arsivTemizle: arsivTemizle,
     ilamTarafGoster: ilamTarafGoster,

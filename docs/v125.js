@@ -841,6 +841,8 @@
     var taslak = { bicim: "uyap-taslak", surum: "1.25.0", platform: MASAUSTU ? "masaustu" : "mobil", zaman: new Date().toISOString(), mod: aktifMod(),
       alanlar: alanlar, ek_borclular: ekBorclular, banka: banka, karsi_vekiller: kv };
     try { if (root.UYAP_V135 && root.UYAP_V135.secimKaydi) { var vs = root.UYAP_V135.secimKaydi(); if (vs) taslak.v135_secim = vs; } } catch (e) {}
+    try { if (root.UYAP_V137 && root.UYAP_V137.taslakKaydet) { var c137=root.UYAP_V137.taslakKaydet(); if(c137)taslak.v140_cek=c137; } } catch(e){}
+    try { if (root.UYAP_V140 && root.UYAP_V140.taslakKaydi) taslak.v140_zamanasimi=root.UYAP_V140.taslakKaydi(); } catch(e){}
     try { if (root.UYAP_V139 && root.UYAP_V139.taslakKaydi) { var it = root.UYAP_V139.taslakKaydi(); if (it) taslak.v139_ilam = it; } } catch (e) {}
     return taslak;
   }
@@ -870,6 +872,8 @@
       kvCiz();
       if (t.banka && t.banka.genel) banka = t.banka;
       panelleriYerlestir(); ekBorcluPanelleriCiz(); bankaPanelleriCiz();
+      try { if (root.UYAP_V137 && root.UYAP_V137.taslakYukle) root.UYAP_V137.taslakYukle(t); } catch(e){console.warn("çek taslağı",e);}
+      try { if (root.UYAP_V140 && root.UYAP_V140.taslakYukle) root.UYAP_V140.taslakYukle(t.v140_zamanasimi || null); } catch(e){}
       try { if (t.v139_ilam && root.UYAP_V139 && root.UYAP_V139.taslakGeriYukle) root.UYAP_V139.taslakGeriYukle(t.v139_ilam); } catch (e) {}
       try { if (t.v135_secim && root.UYAP_V135 && root.UYAP_V135.secimGeriYukle) root.UYAP_V135.secimGeriYukle(t.v135_secim); } catch (e) {}
       bilgiSeridi("Taslak yüklendi. Lütfen alanları kontrol edin.");

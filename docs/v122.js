@@ -410,20 +410,26 @@
           if (ibraz === null && /vade|ibraz/.test(k)) ibraz = tarihCoz(e.value);
         });
       }
-      var yer = ($("#v122IbrazYeri") && $("#v122IbrazYeri").value) || "ayni";
-      var sure = yer === "ayni" ? 10 : yer === "farkli" ? 31 : 92;
-      var sureAd = yer === "ayni" ? "10 gün (aynı yer)" : yer === "farkli" ? "1 ay (farklı yer)" : "3 ay (farklı kıta)";
-      if (keside !== null && ibraz !== null) {
-        var fark = Math.round((ibraz - keside) / 86400000);
-        if (fark > sure) out.push("Çek ibraz süresi (TTK m.796): keşide tarihinden ibraz/karşılıksız tarihine " + fark + " gün geçmiş; ibraz süresi " + sureAd + ". İbraz süresi geçmişse kambiyo takibi yerine genel haciz yolu değerlendirilmelidir.");
-        else out.push({ bilgi: "Çek ibraz süresi (TTK m.796 - " + sureAd + "): keşide ile ibraz arası " + fark + " gün, süre içinde." });
-      } else out.push({ bilgi: "Çek ibraz süresi (TTK m.796): aynı yerde 10 gün, farklı yerde 1 ay, farklı kıtada 3 ay." });
-      var baz = ibraz !== null ? ibraz : keside;
-      if (baz !== null && gecen(baz, 3)) out.push("Çek zamanaşımı (TTK m.814): ibraz/keşide tarihinden (" + trT(baz) + ") takip tarihine kadar 3 yıldan fazla süre geçmiş; zamanaşımı def'i ileri sürülebilir.");
+      if (root.UYAP_V140) {
+        var rap140 = root.UYAP_V140.rapor();
+        rap140.senetler.forEach(function (x) {
+          var ib = x.ibraz, ad = (rap140.senetler.length > 1 ? (x.index + 1) + ". " : "") + "Çek ibraz süresi (TTK m.796 - " + ib.ad + ")";
+          var metin = ad + (ib.bitis ? ": son ibraz günü " + root.UYAP_V140.tr(ib.bitis) + "." : ".") + (ib.not ? " " + ib.not : "");
+          if (x.gec) out.push(metin + " İbraz süresi geçmiş; genel haciz yolu değerlendirilmelidir.");
+          else out.push({ bilgi: metin });
+        });
+        rap140.satirlar.forEach(function (r) {
+          if (r.doldu) out.push("Çek zamanaşımı (" + r.dayanak + "): " + r.ad + " için süre " + r.bitis + " tarihinde dolmuş görünüyor; zamanaşımı def'i ileri sürülebilir.");
+        });
+      }
     } else if (tur === "bono" || tur === "adi") {
       var vade = tarihCoz(ilkDeger(['[data-alan="senet.vade"]', '#evrakListesi .ev-vade']));
       if (!MASAUSTU && vade === null) { $$("input").forEach(function (e) { var k = ((e.dataset && (e.dataset.e || e.dataset.alan)) || e.className || "").toLowerCase(); if (vade === null && e.offsetParent !== null && /vade/.test(k)) vade = tarihCoz(e.value); }); }
-      if (tur === "bono" && vade !== null && gecen(vade, 3)) out.push("Bono zamanaşımı (TTK m.749/778): vade tarihinden (" + trT(vade) + ") itibaren 3 yıl geçmiş; zamanaşımı def'i ileri sürülebilir.");
+      if (tur === "bono" && root.UYAP_V140) {
+        root.UYAP_V140.rapor().satirlar.forEach(function (r) {
+          if (r.doldu) out.push("Bono zamanaşımı (" + r.dayanak + "): " + r.ad + " için " + r.sure + " süre " + r.bitis + " tarihinde dolmuş görünüyor; zamanaşımı def'i ileri sürülebilir.");
+        });
+      } else if (tur === "bono" && vade !== null && gecen(vade, 3)) out.push("Bono zamanaşımı (TTK m.749/778): vade tarihinden (" + trT(vade) + ") itibaren 3 yıl geçmiş; zamanaşımı def'i ileri sürülebilir.");
       if (tur === "bono") out.push({ bilgi: "Bono protestosu (TTK m.714): ödememe protestosu, ödeme gününü izleyen iki iş günü içinde çekilmelidir (cirantalara başvuru için)." });
     } else if (tur === "ilam" || tur === "nafaka") {
       var karar = tarihCoz(ilkDeger(["#ilam_karar_tarihi", "#m_ilam_karar_tarih", "#naf_karar_tarihi", "#mn_karar_tarihi", "#m_naf_karar_tarihi"]));
@@ -442,11 +448,11 @@
   function sureCiz() {
     var k = $("#v122SureUyari"); if (!k) return;
     var tur = aktifTur();
-    var eski = $("#v122IbrazYeri") ? $("#v122IbrazYeri").value : "ayni";
-    var yerSec = tur === "cek" ? '<div class="v122satir"><label>Çek ibraz yeri (TTK m.796): <select id="v122IbrazYeri"><option value="ayni">Aynı yer (10 gün)</option><option value="farkli">Farklı yer (1 ay)</option><option value="kita">Farklı kıta (3 ay)</option></select></label></div>' : "";
+    var eski = root.UYAP_V140 ? root.UYAP_V140.ayarYer() : "oto";
+    var yerSec = tur === "cek" ? '<div class="v122satir"><label>Çek ibraz yeri (TTK m.796): <select id="v122IbrazYeri"><option value="oto">Otomatik (yer bilinmiyorsa 1 ay)</option><option value="ayni">Aynı yer (10 gün)</option><option value="farkli">Farklı yer (1 ay)</option><option value="yurtdisi_ayni">Yurt dışı aynı kıta (1 ay)</option><option value="kita">Farklı kıta (3 ay)</option></select></label></div>' : "";
     var u = sureUyarilari(tur);
     k.innerHTML = '<h4 style="margin-top:8px">⏳ Süre ve Zamanaşımı Denetimi</h4>' + yerSec + (u.length ? u.map(function (x) { return typeof x === "string" ? '<div class="v122amber">⚠️ ' + esc(x) + '</div>' : '<div class="v122bilgi">ℹ️ ' + esc(x.bilgi) + '</div>'; }).join("") : '<div class="v122bilgi">Bu takip türü için zamanaşımı uyarısı yok.</div>');
-    if ($("#v122IbrazYeri")) { $("#v122IbrazYeri").value = eski; $("#v122IbrazYeri").onchange = sureCiz; }
+    if ($("#v122IbrazYeri")) { $("#v122IbrazYeri").value = eski; $("#v122IbrazYeri").onchange = function () { if (root.UYAP_V140) root.UYAP_V140.ayarYer(this.value); sureCiz(); }; }
   }
 
   // ---------------- Döviz ----------------
@@ -1068,5 +1074,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(yerlestir, 400); });
   else setTimeout(yerlestir, 400);
 
-  root.UYAP_V122 = { odemeler: function () { return odemeler; }, aktifTur: aktifTur, yetkiMetni: yetkiMetni, son: function () { return SON; }, topluBirlestir: topluBirlestir, mobilIsle: mobilIsle };
+  root.UYAP_V122 = { sureCiz: sureCiz, odemeler: function () { return odemeler; }, aktifTur: aktifTur, yetkiMetni: yetkiMetni, son: function () { return SON; }, topluBirlestir: topluBirlestir, mobilIsle: mobilIsle };
 })(typeof window !== "undefined" ? window : globalThis);

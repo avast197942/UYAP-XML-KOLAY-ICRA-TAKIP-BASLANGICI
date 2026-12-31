@@ -1,3 +1,18 @@
+## v1.40.0 (Masaüstü) / Mobil PWA v43 — 2026-12-31
+
+### Güncelleme Notu
+- **Çek formu:** Masaüstü ve mobilde İbraz Tarihi, Çek Numarası, Seri Kodu, Düzenleyen Banka, Şube, Karşılıksızdır Şerhi Tarihi ve Şerh Türü alanları düzenlendi. Seri Kodu çek numarasından ayrıldı; eski taslak ve arşiv kayıtları yeni alanlara taşınır.
+- **Karşılıksızdır şerhi:** Şerh tarihi, kullanıcı değiştirene kadar İbraz Tarihi ile aynı gelir; faiz hesabı yine ibraz tarihinden başlar. Şerh Türü (Karşılıksız (para yetersizliği), Hesap kapalı, İmza farklı, Diğer) talep metnine yazılır. İmza farklı seçildiğinde işlemi engellemeyen sarı uyarı gösterilir.
+- **Otomatik okuma ve elle tamamlama:** Çek bilgileri önce cihazda okunur, eksik kalanlar maskelenmiş Gemini ile tamamlanır; Yapay Zekâsız Mod korunur. Okunamayan alanlar elle girilebilir. Mevcut Ödeme Yeri, Hesap/Koçan No, Şube Kodu ve Karşılıksız Kalan alanları korundu.
+- **Okuma düzeltmeleri:** Masaüstünde otomatik okunan CHF çeklerde tutarın sayı olarak işlenememesi, mobilde yalnızca "ÇEK" başlığı bulunan belgelerin yerel olarak tanınmaması düzeltildi.
+- **Zamanaşımı:** Bonoda düzenleyene karşı 3 yıl, hamilin cirantalara başvurusunda 1 yıl ve cirantalar arası rücuda 6 ay (TTK m. 778/1-h, 749, 779); çekte ibraz süresinin bitiminden itibaren 3 yıl (TTK m. 814) uygulanır. Çek ibraz süreleri TTK m. 796'ya göre hesaplanır; yer bilinmiyorsa 1 ay kabul edilir ve bu durum belirtilir. Borçluların rolleri ayrı seçilebilir; TTK m. 732 sebepsiz zenginleşme süresi gösterilir.
+- **Zamanaşımı karar kartı:** Zamanaşımına uğramış görünen takipte XML'den önce, hiçbiri önceden seçili olmayan üç seçenek sunulur: kambiyo takibi Örnek 10 ile devam (İİK m. 168/5), tutar, para birimi, faiz ve tarafları koruyarak genel haciz Örnek 7'ye geçiş veya Vazgeç/Düzenle. Çek %10 tazminatı, komisyon ve diğer kambiyo kalemleri yalnızca kullanıcı işaretlerse korunur. Seçim arşive kaydedilir.
+- **Genel haciz, kira, nafaka ve rehin:** Alacak satırlarında UYAP kodu elle seçilebilir; nafakanın otomatik aylık kalemleri için de kod seçimi vardır. Genel hacizde dövizli alacakların para birimi XML'e, önizlemeye ve talep metnine doğru yazılır; farklı para birimleri ayrı gösterilir.
+- **Mobil tutar düzeltmesi:** Mobil genel haciz, kira ve nafaka takiplerinde "10.000,00" gibi binlik ayraçlı tutarların sıfır sayılmasına neden olan hata düzeltildi.
+- **Birden fazla alacaklı:** Arşivde ve ihtiyati haciz dilekçesinde (Word ve PDF) tüm alacaklılar sırasıyla gösterilir.
+- **Windows paketi ve çevrimdışı mobil:** Yeni çek ve zamanaşımı dosyaları EXE paketine ve mobil çevrimdışı önbelleğe eklendi.
+- **Korunanlar:** TL, EUR, USD, GBP, CHF tutarları, bono takipleri, İİK 170 ilamında 9227 varsayılan tazminat kodu, mevcut takip türleri ve kişisel vekil kayıtları korunur.
+
 ## v1.39.0 (Masaüstü) / Mobil PWA v42 — 2026-12-31
 
 ### Güncelleme Notu

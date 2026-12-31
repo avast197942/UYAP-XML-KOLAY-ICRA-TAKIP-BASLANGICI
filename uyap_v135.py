@@ -558,6 +558,11 @@ def xml_ekle(xml: str, sec: List[dict]) -> str:
 
 def sonuc_uygula(res: dict, form: dict) -> dict:
     try:
+        import uyap_v140 as _V140
+        _V140.uygula(res, form)
+    except Exception:
+        __import__("logging").getLogger(__name__).exception("v140 kod/faiz uygulanamadı")
+    try:
         import uyap_v139 as _V139x
         _V139x.xml_kod_uygula(res, form)
     except Exception:

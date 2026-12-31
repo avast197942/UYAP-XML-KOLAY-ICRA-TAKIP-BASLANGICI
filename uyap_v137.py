@@ -69,6 +69,8 @@ def cek_metin_cikar(metin):
     cek_mi = bool(re.search(r"\bÇEK\b|\bCEK\b|KEŞİDE|KESIDE|MUHATAP|KARŞILIKSIZ|KARSILIKSIZ", up))
     if not cek_mi:
         return out
+    if re.search(r"\bBONO\b", up) and not re.search(r"\bÇEK\b|\bCEK\b", up):
+        return out
 
     def tek(desen, flags=re.I):
         bulunan = list(re.finditer(desen, t, flags))
@@ -82,7 +84,10 @@ def cek_metin_cikar(metin):
         if len(m) == 1:
             tutar = m[0].group(1)
     if tutar:
-        out["tutar"] = tutar
+        try:
+            out["tutar"] = float(tutar.replace(".", "").replace(",", ".")) if ("," in tutar or "." in tutar) else float(tutar)
+        except ValueError:
+            out["tutar"] = tutar
 
     for p, kod in ((r"\bCHF\b|FRANK", "CHF"), (r"\bGBP\b|STERL[İI]N", "GBP"), (r"\bUSD\b|DOLAR", "USD"), (r"\bEUR\b|EURO", "EUR"), (r"\bTL\b|TRY|TÜRK LİRASI|₺", "TL")):
         if re.search(p, up):
@@ -181,6 +186,8 @@ def sonuc_zenginlestir(sonuc, metin):
     yerel = cek_metin_cikar(metin)
     senet = sonuc.get("senet") if isinstance(sonuc.get("senet"), dict) else {}
     tur = _deger(senet.get("tur"))
+    if tur in ("bono", "adi"):
+        return sonuc
     if not yerel and tur != "cek":
         return sonuc
     if yerel:
@@ -218,3 +225,17 @@ def serh_notu(senetler):
             p += ("; " if tarih else ": ") + "Şerh türü: " + SERH_ADLARI.get(tur, tur)
         parcalar.append(p + ".")
     return (" " + " ".join(parcalar)) if parcalar else ""
+
+
+ZORUNLU_CEK = ("tutar", "para", "tanzim", "ibraz_tarihi", "cek_no", "seri_kodu", "banka_adi", "banka_sube_adi")
+
+
+def yerel_tam(yerel, yedek, metin):
+    """Yerel metinden çekin tüm temel bilgileri ve taraflar okunmuşsa Gemini'ye gerek yoktur."""
+    if not yerel or len(re.findall(r"(?im)^\s*(?:ÇEK|CEK)\s*(?:NO|NUMARASI)\b", metin or "")) > 1:
+        return False
+    if not all(yerel.get(k) for k in ZORUNLU_CEK):
+        return False
+    al = (yedek or {}).get("alacakli") or {}
+    bo = ((yedek or {}).get("borclular") or [{}])[0]
+    return all(_deger(t.get(k)) for t in (al, bo) for k in ("ad", "kimlik"))
