@@ -1101,6 +1101,8 @@
   setTimeout(kayit132,0);
 
   global.UYAP_ILAM = {
+    durum: function () { return st; },
+    yenidenCiz: function () { try { renderKalemler(); } catch (e) {} },
     onizlemeVerisi: onizlemeVerisi,
     sekmeDegisti: sekmeDegisti,
     tcmbGuncelle: tcmbGuncelle,

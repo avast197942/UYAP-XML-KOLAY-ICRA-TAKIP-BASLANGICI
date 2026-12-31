@@ -231,6 +231,9 @@ class Senet:
     hesap_no: str = ""
     ibraz_tarihi: str = ""
     odeme_yeri: str = ""
+    seri_kodu: str = ""
+    serh_tarihi: str = ""
+    serh_turu: str = ""
     cek_tazminati_orani: float = 0.0
     cek_tazminati_tutari: float = 0.0
     cek_tazminati_ciranta_haric: bool = True
@@ -1016,6 +1019,11 @@ class UyapXmlOlusturucu:
             takip_yolu, mahiyet, aciklama48 = "0", "1407", "GENEL HACİZ YOLU"  # v1.27.0: 1401 DTD/KodluBilgiler'de yok; Diğer - Örnek 7 = 1407
         
         talep_metni = self._talep_metni(senet, doviz, senetler)
+        try:
+            import uyap_v137 as _V137
+            talep_metni = (talep_metni or "") + _V137.serh_notu(senetler if senetler is not None else [senet])
+        except Exception:
+            pass
         
         root = ET.Element("exchangeData")
         header = ET.SubElement(root, "exchangeHeader")
@@ -1367,7 +1375,7 @@ class UyapXmlOlusturucu:
         ce.set("id", self._yeni_id("cek"))
         ce.set("islemlerBasladimi", "E")
         ce.set("kocanNo", senet.hesap_no or "")
-        ce.set("seriNo", senet.cek_no or "")
+        ce.set("seriNo", __import__("uyap_v137").seri_no_yaz(senet.cek_no, getattr(senet, "seri_kodu", "")))
         ce.set("kesideTarihi", senet.tanzim or "")
         ce.set("kesideYeri", senet.tanzim_yeri or "")
         ce.set("tutar", f"{senet.tutar:.2f}")

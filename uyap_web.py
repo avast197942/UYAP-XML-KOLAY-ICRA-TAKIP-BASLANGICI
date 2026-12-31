@@ -228,7 +228,7 @@ logging.basicConfig(
 log = logging.getLogger("uyap_web")
 
 IZINLI_UZANTI = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
-SENET_ALANLARI = ["tur", "tutar", "para", "vade", "tanzim", "tanzim_yeri", "cek_no", "banka_adi", "banka_sube_adi", "banka_sube_kod", "hesap_no", "ibraz_tarihi", "odeme_yeri"]
+SENET_ALANLARI = ["tur", "tutar", "para", "vade", "tanzim", "tanzim_yeri", "cek_no", "banka_adi", "banka_sube_adi", "banka_sube_kod", "hesap_no", "ibraz_tarihi", "odeme_yeri", "seri_kodu", "serh_tarihi", "serh_turu"]
 TARAF_ALANLARI = ["tip", "ad", "kimlik", "adres", "vergi_dairesi", "mersis", "il", "ilce", "iban"]
 
 
@@ -708,12 +708,16 @@ JSON ŞEMASI (başka metin yazma, sadece JSON). Her alan {"deger": ..., "durum":
     "vade":       {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
     "tanzim":     {"deger": "GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
     "tanzim_yeri":{"deger": null, "durum": "...", "neden": "..."},
-    "cek_no":     {"deger": "Sadece çek ise çek/seri no" | null, "durum": "...", "neden": "..."},
+    "cek_no":     {"deger": "Sadece çek ise çek numarası (seri kodu ayrı alana)" | null, "durum": "...", "neden": "..."},
+    "seri_kodu":  {"deger": "Sadece çek ise seri kodu (harf kısmı)" | null, "durum": "...", "neden": "..."},
     "banka_adi":  {"deger": "Sadece çek ise muhatap banka adı" | null, "durum": "...", "neden": "..."},
     "banka_sube_adi": {"deger": "Sadece çek ise şube adı" | null, "durum": "...", "neden": "..."},
     "banka_sube_kod": {"deger": "Sadece çek ise şube kodu" | null, "durum": "...", "neden": "..."},
     "hesap_no":   {"deger": "Sadece çek ise hesap/koçan no" | null, "durum": "...", "neden": "..."},
-    "ibraz_tarihi": {"deger": "Sadece çek ise karşılıksız/ibraz tarihi GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
+    "ibraz_tarihi": {"deger": "Sadece çek ise ibraz tarihi GG/AA/YYYY" | null, "durum": "...", "neden": "..."},
+    "serh_tarihi": {"deger": "Sadece çek ise karşılıksızdır şerhi tarihi GG/AA/YYYY; yoksa ibraz tarihi" | null, "durum": "...", "neden": "..."},
+    "serh_turu": {"deger": "karsiliksiz | hesap_kapali | imza_farkli | diger | null. Arka yüz şerhi: karşılığı yoktur/karşılıksızdır, hesap kapalı, imza uyuşmazlığı/farklı" | null, "durum": "...", "neden": "..."},
+    "kismi_odenen": {"deger": "Sadece çek ise bankanın ödediği kısmi tutar" | null, "durum": "...", "neden": "..."},
     "odeme_yeri": {"deger": "Sadece çek ise ödeme yeri" | null, "durum": "...", "neden": "..."}
   },
   "alacakli": {
@@ -1021,6 +1025,11 @@ class BelgeOkuyucu:
         sonuc.update({"ok": True, "kaynak": kaynak, "model": model if kaynak == "gemini" else "",
                       "mesaj": mesaj, "onizleme": h["onizleme"], "toplam_sayfa": h["toplam_sayfa"],
                       "dosya_adi": dosya_adi})
+        try:
+            import uyap_v137 as _V137
+            sonuc = _V137.sonuc_zenginlestir(sonuc, h.get("metin") or "")
+        except Exception as _e:
+            log.warning("v1.37 çek alanları tamamlanamadı: %s", _e)
         return sonuc
 
 
@@ -1390,6 +1399,9 @@ def xml_uret(form):
             komisyon_tutari=komisyon_i, odeme_tutari=odeme_i,
             odeme_turu=(_metin(g.get("odeme_turu")).lower() if tur == "cek" else ""),
             cek_no=_metin(g.get("cek_no")),
+            seri_kodu=_metin(g.get("seri_kodu")),
+            serh_tarihi=_metin(g.get("serh_tarihi")),
+            serh_turu=_metin(g.get("serh_turu")),
             banka_adi=_buyuk(g.get("banka_adi")),
             banka_sube_adi=_buyuk(g.get("banka_sube_adi")),
             banka_sube_kod=_metin(g.get("banka_sube_kod")),
@@ -2229,7 +2241,7 @@ class Istek(BaseHTTPRequestHandler):
                     kurlar_d = f_kur.result()
                 return self._gonder(200, {"ok": True, "faiz": faiz_d, "mevduat_faizi": mevduat_ozet, "vekiller": vekiller, "cek_banka_limiti": cek_limit, "doviz_kurlari": kurlar_d, "guncelleme": guncelleme_bilgisi_dis(), "surum": APP_VERSION,
                                           "gemini": bool(_gemini_anahtari()), "bugun": datetime.now().strftime("%d/%m/%Y")})
-            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/v136.js", "/v138.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
+            if u.path in ("/donemsel_faiz.js", "/manuel_faiz.js", "/uets.js", "/v122.js", "/v125.js", "/v129.js", "/v130.js", "/v135.js", "/v136.js", "/v137.js", "/v138.js", "/v139.js", "/pdfjs/pdf.min.js", "/pdfjs/pdf.worker.min.js"):
                 try:
                     _p = BASE / "docs" / u.path.lstrip("/")
                     if not _p.exists() and getattr(sys, "frozen", False):
@@ -3821,12 +3833,15 @@ button.ana:hover{background:var(--ana2)}
           <div class="alan" id="a_senet_vade"><label id="lblVade">Vade (GG/AA/YYYY) <span></span></label><input data-alan="senet.vade" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
           <div class="alan" id="a_senet_tanzim"><label id="lblTanzim">Tanzim (GG/AA/YYYY) <span></span></label><input data-alan="senet.tanzim" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
           <div class="alan" id="a_senet_tanzim_yeri"><label id="lblTanzimYeri">Tanzim Yeri <span></span></label><input data-alan="senet.tanzim_yeri"><div class="neden"></div></div>
-          <div class="alan cekAlan" id="a_senet_cek_no"><label>Çek No (Seri No) <span></span></label><input data-alan="senet.cek_no" placeholder="Örn. 1234567"><div class="neden"></div></div>
-          <div class="alan cekAlan" id="a_senet_banka_adi"><label>Muhatap Banka Adı <span></span></label><input data-alan="senet.banka_adi" placeholder="Örn. T.C. ZİRAAT BANKASI A.Ş."><div class="neden"></div></div>
-          <div class="alan cekAlan" id="a_senet_banka_sube_adi"><label>Şube Adı <span></span></label><input data-alan="senet.banka_sube_adi" placeholder="Örn. ALANYA ŞUBESİ"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_cek_no"><label>Çek Numarası * <span></span></label><input data-alan="senet.cek_no" placeholder="Örn. 1234567"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_seri_kodu"><label>Seri Kodu * <span></span></label><input data-alan="senet.seri_kodu" placeholder="Örn. AB"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_banka_adi"><label>Düzenleyen Banka * <span></span></label><input data-alan="senet.banka_adi" placeholder="Örn. T.C. ZİRAAT BANKASI A.Ş."><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_banka_sube_adi"><label>Şube * <span></span></label><input data-alan="senet.banka_sube_adi" placeholder="Örn. ALANYA ŞUBESİ"><div class="neden"></div></div>
           <div class="alan cekAlan" id="a_senet_banka_sube_kod"><label>Şube Kodu <span></span></label><input data-alan="senet.banka_sube_kod" placeholder="Örn. 0123"><div class="neden"></div></div>
           <div class="alan cekAlan" id="a_senet_hesap_no"><label>Hesap / Koçan No <span></span></label><input data-alan="senet.hesap_no" placeholder="İsteğe bağlı"><div class="neden"></div></div>
           <div class="alan cekAlan" id="a_senet_odeme_yeri"><label>Ödeme Yeri <span></span></label><input data-alan="senet.odeme_yeri" placeholder="Örn. ALANYA"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_serh_tarihi"><label>Karşılıksızdır Şerhi Tarihi * <span></span></label><input data-alan="senet.serh_tarihi" placeholder="GG/AA/YYYY"><div class="neden"></div></div>
+          <div class="alan cekAlan" id="a_senet_serh_turu"><label>Şerh Türü <span></span></label><select data-alan="senet.serh_turu"><option value="">— seçin —</option><option value="karsiliksiz">Karşılıksız (para yetersizliği)</option><option value="hesap_kapali">Hesap kapalı</option><option value="imza_farkli">İmza farklı</option><option value="diger">Diğer</option></select><div class="neden"></div><div class="ipucu" id="v137ImzaNotu" style="display:none;color:#92400e;background:#fffbeb;border-left:4px solid #d97706;padding:6px 8px;margin-top:4px">İmza farklılığı bir karşılıksızlık şerhi değildir. %10 çek tazminatı ve karşılıksız çek kuralları ayrıca kontrol edilmelidir.</div></div>
           <div class="alan"><label>Faiz Oranı (%)</label><input id="faiz" inputmode="decimal"><div class="ipucu" id="faizKaynak">TCMB'den otomatik; değiştirebilirsiniz.</div></div>
           <div class="alan"><label id="lblOdeme">Kısmi Ödeme</label><input id="odeme" inputmode="decimal" value="0"></div>
           <div class="alan cekAlan"><label>Karşılıksız Kalan Tutar</label><input id="karsiliksizKalan" readonly><div class="ipucu">Çek tutarı − bankanın ödediği kısmi tutar</div></div>
@@ -4047,6 +4062,8 @@ button.ana:hover{background:var(--ana2)}
 <script src="/v135.js"></script>
 <script src="/v136.js"></script>
 <script src="/v138.js"></script>
+<script src="/v139.js"></script>
+<script src="/v137.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let durum = {onizleme:[], sayfa:0, zoom:1, faizElle:false, komisyonElle:false, kurElle:false, mesaj:"", kaynak:""};
@@ -4841,7 +4858,7 @@ function formuDoldur(j){
   const s=j.senet||{};
   if(s.tur && s.tur.deger==="cek" && s.ibraz_tarihi && s.ibraz_tarihi.deger && (!s.vade || !s.vade.deger)){ s.vade = s.ibraz_tarihi; }
   [["tur","Evrak türü"],["tutar","Tutar"],["para","Para birimi"],["vade","Vade / İbraz tarihi"],["tanzim","Tanzim / Düzenleme tarihi"],["tanzim_yeri","Tanzim / Düzenleme yeri"],
-   ["cek_no","Çek No"],["banka_adi","Banka Adı"],["banka_sube_adi","Şube Adı"],["banka_sube_kod","Şube Kodu"],["hesap_no","Hesap No"],["odeme_yeri","Ödeme Yeri"]
+   ["cek_no","Çek Numarası"],["seri_kodu","Seri Kodu"],["banka_adi","Düzenleyen Banka"],["banka_sube_adi","Şube"],["banka_sube_kod","Şube Kodu"],["hesap_no","Hesap No"],["odeme_yeri","Ödeme Yeri"],["serh_tarihi","Karşılıksızdır Şerhi Tarihi"],["serh_turu","Şerh Türü"]
   ].forEach(x=>{ if(girdiBul("senet."+x[0])) alanAyarla("senet."+x[0], s[x[0]]||{deger:null,durum:"elle",neden:""}, "Evrak: "+x[1]); });
   $("#alacakliAlan").innerHTML = tarafHtml("alacakli");
   TARAF_ALAN.forEach(x=>alanAyarla("alacakli."+x[0], (j.alacakli||{})[x[0]], "Alacaklı "+x[1]));
@@ -4925,7 +4942,7 @@ function evrakTuruUygula(){
   const bas = $("#sec2Baslik"); if(bas) bas.textContent = cekMi ? "2. Çekler" : (tur==="adi" ? "2. Adi Senet" : "2. Senetler (Bonolar)");
   const b1 = $("#btnYeniEvrak"); if(b1) b1.textContent = cekMi ? "+ Yeni Çek Ekle" : "+ Yeni Bono Ekle";
   const b2 = $("#btnPdfEvrak"); if(b2) b2.textContent = cekMi ? "+ PDF'ten Çek Ekle" : "+ PDF'ten Bono Ekle";
-  const lv = $("#lblVade"); if(lv) lv.innerHTML = (cekMi ? "İbraz (Karşılıksız) Tarihi (GG/AA/YYYY)" : "Vade (GG/AA/YYYY)") + " <span></span>";
+  const lv = $("#lblVade"); if(lv) lv.innerHTML = (cekMi ? "İbraz Tarihi (GG/AA/YYYY)" : "Vade (GG/AA/YYYY)") + " <span></span>";
   const lt = $("#lblTanzim"); if(lt) lt.innerHTML = (cekMi ? "Düzenleme (Keşide) Tarihi (GG/AA/YYYY)" : "Tanzim (GG/AA/YYYY)") + " <span></span>";
   const ly = $("#lblTanzimYeri"); if(ly) ly.innerHTML = (cekMi ? "Düzenleme (Keşide) Yeri" : "Tanzim Yeri") + " <span></span>";
   const lo = $("#lblOdeme"); if(lo) lo.textContent = cekMi ? "Bankanın Ödediği Kısmi Tutar (2026: 16.350 TL)" : "Kısmi Ödeme";
@@ -5158,7 +5175,9 @@ async function xmlOlustur(){
     vekil_diger: {adsoyad:$("#dv_adsoyad").value, tc:$("#dv_tc").value, buro:$("#dv_buro").value, adres:$("#dv_adres").value, il:$("#dv_il").value, ilce:$("#dv_ilce").value},
     senet: {tur:girdiBul("senet.tur").value, tutar:girdiBul("senet.tutar").value, para:girdiBul("senet.para").value,
             vade:girdiBul("senet.vade").value, ibraz_tarihi:girdiBul("senet.vade").value, tanzim:girdiBul("senet.tanzim").value, tanzim_yeri:girdiBul("senet.tanzim_yeri").value,
-            cek_no:(girdiBul("senet.cek_no")||{value:""}).value, banka_adi:(girdiBul("senet.banka_adi")||{value:""}).value,
+            cek_no:(girdiBul("senet.cek_no")||{value:""}).value, seri_kodu:(girdiBul("senet.seri_kodu")||{value:""}).value,
+            serh_tarihi:(girdiBul("senet.serh_tarihi")||{value:""}).value, serh_turu:(girdiBul("senet.serh_turu")||{value:""}).value,
+            banka_adi:(girdiBul("senet.banka_adi")||{value:""}).value,
             banka_sube_adi:(girdiBul("senet.banka_sube_adi")||{value:""}).value, banka_sube_kod:(girdiBul("senet.banka_sube_kod")||{value:""}).value,
             hesap_no:(girdiBul("senet.hesap_no")||{value:""}).value, odeme_yeri:(girdiBul("senet.odeme_yeri")||{value:""}).value,
             faiz_orani:$("#faiz").value, faiz_elle: !!durum.faizElle, komisyon_tutari:$("#komisyon").value, komisyon_var:$("#komisyonVar")?$("#komisyonVar").checked:true,
