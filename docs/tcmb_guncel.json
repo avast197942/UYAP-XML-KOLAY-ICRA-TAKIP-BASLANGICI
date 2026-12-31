@@ -536,12 +536,12 @@
   ]
  },
  "doviz": {
-  "bulten_tarihi": "30.12.2026",
+  "bulten_tarihi": "31.12.2026",
   "kaynak": "https://www.tcmb.gov.tr/kurlar/today.xml",
-  "USD": 51.7785,
-  "EUR": 54.9581,
-  "GBP": 65.9452,
-  "CHF": 59.7995,
+  "USD": 51.7698,
+  "EUR": 54.8182,
+  "GBP": 65.8813,
+  "CHF": 59.5538,
   "canli": true,
   "gecmis": {
    "2026-10-05": {
@@ -909,6 +909,12 @@
     "USD": 51.7785,
     "GBP": 65.9452,
     "CHF": 59.7995
+   },
+   "2026-12-31": {
+    "EUR": 54.8182,
+    "USD": 51.7698,
+    "GBP": 65.8813,
+    "CHF": 59.5538
    }
   }
  },
@@ -917,8 +923,8 @@
   "kaynak_url": "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB%2BTR/Main%2BMenu/Istatistikler/Faiz%2BIstatistikleri/Mevzuat/Banka%2BMevduat%2BAzami%2BFaiz/",
   "seri": "TP.TRY.MT04.S",
   "canli": true,
-  "son_ay": "2026-10",
-  "son_oran": 43.5,
+  "son_ay": "2026-11",
+  "son_oran": 41.5,
   "oranlar": {
    "2021-01": 19.0,
    "2021-02": 18.2,
@@ -989,7 +995,8 @@
    "2026-07": 45.17,
    "2026-08": 43.0,
    "2026-09": 42.0,
-   "2026-10": 43.5
+   "2026-10": 43.5,
+   "2026-11": 41.5
   },
   "mevduat_donemler": [
    {
@@ -1271,8 +1278,12 @@
    {
     "ay": "2026-10",
     "oran": 43.5
+   },
+   {
+    "ay": "2026-11",
+    "oran": 41.5
    }
   ]
  },
- "guncelleme_tarihi": "2026-12-30T16:00:09+03:00"
+ "guncelleme_tarihi": "2026-12-31T16:20:33+03:00"
 }
