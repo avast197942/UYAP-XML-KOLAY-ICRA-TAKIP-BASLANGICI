@@ -483,7 +483,7 @@
         tur: tur, para: para, tutar: round2(tutar), odeme_tutari: odemeTutari, odeme_turu: odemeTuru,
         asil_tutar: asilTutar, tanzim: tanzim || "", vade: vade || "", ibraz_tarihi: ibraz || "",
         tanzim_yeri: trUpper(g.tanzim_yeri || ""), odeme_yeri: trUpper(g.odeme_yeri || g.tanzim_yeri || ""),
-        cek_no: String(g.cek_no || "").trim(), banka_adi: trUpper(g.banka_adi || ""),
+        cek_no: String(g.cek_no || "").trim(), seri_kodu: String(g.seri_kodu || "").trim(), serh_tarihi: String(g.serh_tarihi || g.ibraz_tarihi || "").trim(), serh_turu: String(g.serh_turu || "").trim(), banka_adi: trUpper(g.banka_adi || ""),
         banka_sube_adi: trUpper(g.banka_sube_adi || ""), banka_sube_kod: String(g.banka_sube_kod || "").trim(),
         hesap_no: String(g.hesap_no || "").trim(), faiz_orani: (tur === "cek" ? (typeof dfCek !== "undefined" ? dfCek.son_oran : faizOrani) : (typeof dfBono !== "undefined" ? dfBono.son_oran : faizOrani)), faiz_dokum: (tur === "cek" ? (typeof dfCek !== "undefined" ? dfCek.dokum : []) : (typeof dfBono !== "undefined" ? dfBono.dokum : [])), faiz_sabit: (tur === "cek" ? (typeof dfCek !== "undefined" && dfCek.sabit) : (typeof dfBono !== "undefined" && dfBono.sabit)), faiz_bas: faizBas, gun: gun,
         islemis_faiz: islemisFaiz, komisyon_tutari: komisyonTutari, cek_tazminati_tutari: cekTazminati,
@@ -517,7 +517,7 @@
       const dusum = sn.odeme_turu === "yasal" ? "banka yasal sorumluluk bedeli" : "kısmi ödeme";
       kismiParcalar.push(onek + "Çek bedeli " + trSayi(sn.tutar) + " " + sn.para + " olup " + trSayi(sn.odeme_tutari) + " " + sn.para + " " + dusum + " düşülerek " + trSayi(sn.asil_tutar) + " " + sn.para + " karşılıksız kalan kısım talep edilmiştir.");
     });
-    const kismiNotu = kismiParcalar.length ? " " + kismiParcalar.join(" ") : "";
+    const kismiNotu = (kismiParcalar.length ? " " + kismiParcalar.join(" ") : "") + (function(){ const ad={karsiliksiz:"Karşılıksız (para yetersizliği)",hesap_kapali:"Hesap kapalı",imza_farkli:"İmza farklı",diger:"Diğer"}; const ps=[]; const cekler=senetler.filter(function(x){return x.tur==="cek";}); senetler.forEach(function(sn,idx){ if(sn.tur!=="cek") return; const tarih=String(sn.serh_tarihi||"").trim(); const tur=String(sn.serh_turu||"").trim(); if(!tarih && !tur) return; let p=(cekler.length>1?(idx+1)+". çek: ":"")+"Karşılıksızdır şerhi"; if(tarih) p+=" tarihi: "+tarih; if(tur) p+=(tarih?"; ":": ")+"Şerh türü: "+(ad[tur]||tur); ps.push(p+"."); }); return ps.length?" "+ps.join(" "):""; })();
     const ilk = senetler[0];
     const kalemAd = ALACAK_KODLARI[tur].aciklama;
     let talepMetni;
@@ -594,7 +594,7 @@
     senetler.forEach(function (sn) {
       if (sn.tur === "cek") {
         lines.push("      <cek " + attrsStr({
-          id: yeniId("cek"), islemlerBasladimi: "E", kocanNo: sn.hesap_no, seriNo: sn.cek_no,
+          id: yeniId("cek"), islemlerBasladimi: "E", kocanNo: sn.hesap_no, seriNo: (sn.seri_kodu && String(sn.cek_no||"").toUpperCase().split(/\s+/).indexOf(String(sn.seri_kodu).toUpperCase())<0 ? (sn.seri_kodu + " " + (sn.cek_no||"")).trim() : sn.cek_no),
           kesideTarihi: sn.tanzim, kesideYeri: sn.tanzim_yeri, tutar: sn.tutar.toFixed(2),
           tutarTur: paraBilgi.kod, tutarTurAciklama: paraBilgi.adi, odemeYeri: sn.odeme_yeri,
           ibrazTarihi: sn.ibraz_tarihi, bankaID: "", bankaSubeKod: sn.banka_sube_kod,
@@ -757,6 +757,11 @@
     wrap.innerHTML = "";
     const isCek = state.tur === "cek", isTL = state.para === "TL";
     state.evraklar.forEach(function (ev, idx) {
+      if (state.tur === "cek" && ev && !ev.seri_kodu && ev.cek_no) {
+        const m = String(ev.cek_no).trim().match(/^([A-Za-zÇĞİÖŞÜçğıöşü]{1,6})\s*[-\/]?\s*(\d{3,})$/);
+        if (m) { ev.seri_kodu = m[1].toLocaleUpperCase("tr-TR"); ev.cek_no = m[2]; }
+      }
+      if (state.tur === "cek" && ev && !ev.serh_tarihi && ev.ibraz_tarihi) ev.serh_tarihi = ev.ibraz_tarihi;
       const card = document.createElement("div");
       card.className = "alt-kart";
       const baslik = (state.evraklar.length > 1 ? (idx + 1) + ". " : "") + (isCek ? "Çek Bilgileri" : (state.tur === "bono" ? "Bono Bilgileri" : "Adi Senet Bilgileri"));
@@ -772,10 +777,13 @@
           "</div>";
       }
       const fieldsHtml = isCek
-        ? '<div class="alan"><label>İbraz (Karşılıksız) Tarihi *</label><input type="text" inputmode="numeric" class="ev-ibraz" value="' + escHtml(ev.ibraz_tarihi) + '" placeholder="GG/AA/YYYY"></div>' +
-          '<div class="alan"><label>Çek Seri / No</label><input type="text" class="ev-cekno" value="' + escHtml(ev.cek_no) + '" placeholder="Örn: 1234567"></div>' +
-          '<div class="alan"><label>Muhatap Banka Adı</label><input type="text" class="ev-banka" value="' + escHtml(ev.banka_adi) + '" placeholder="Örn: ZİRAAT BANKASI"></div>' +
-          '<div class="alan"><label>Şube Adı</label><input type="text" class="ev-sube" value="' + escHtml(ev.banka_sube_adi) + '" placeholder="Örn: ALANYA ŞUBESİ"></div>'
+        ? '<div class="alan"><label>İbraz Tarihi *</label><input type="text" inputmode="numeric" class="ev-ibraz" value="' + escHtml(ev.ibraz_tarihi) + '" placeholder="GG/AA/YYYY"></div>' +
+          '<div class="alan"><label>Çek Numarası *</label><input type="text" class="ev-cekno" value="' + escHtml(ev.cek_no) + '" placeholder="Örn: 1234567"></div>' +
+          '<div class="alan"><label>Seri Kodu *</label><input type="text" class="ev-seri" value="' + escHtml(ev.seri_kodu || "") + '" placeholder="Örn: AB"></div>' +
+          '<div class="alan"><label>Düzenleyen Banka *</label><input type="text" class="ev-banka" value="' + escHtml(ev.banka_adi) + '" placeholder="Örn: ZİRAAT BANKASI"></div>' +
+          '<div class="alan"><label>Şube *</label><input type="text" class="ev-sube" value="' + escHtml(ev.banka_sube_adi) + '" placeholder="Örn: ALANYA ŞUBESİ"></div>' +
+          '<div class="alan"><label>Karşılıksızdır Şerhi Tarihi *</label><input type="text" inputmode="numeric" class="ev-serh" value="' + escHtml(ev.serh_tarihi || ev.ibraz_tarihi || "") + '" placeholder="GG/AA/YYYY"></div>' +
+          '<div class="alan"><label>Şerh Türü</label><select class="ev-serh-turu"><option value="">— seçin —</option><option value="karsiliksiz"' + (ev.serh_turu==="karsiliksiz"?" selected":"") + '>Karşılıksız (para yetersizliği)</option><option value="hesap_kapali"' + (ev.serh_turu==="hesap_kapali"?" selected":"") + '>Hesap kapalı</option><option value="imza_farkli"' + (ev.serh_turu==="imza_farkli"?" selected":"") + '>İmza farklı</option><option value="diger"' + (ev.serh_turu==="diger"?" selected":"") + '>Diğer</option></select></div>'
         : '<div class="alan"><label>Vade Tarihi ' + (state.tur === "bono" ? "*" : "") + '</label><input type="text" inputmode="numeric" class="ev-vade" value="' + escHtml(ev.vade) + '" placeholder="GG/AA/YYYY"></div>' +
           '<div class="alan"><label>Tanzim Yeri</label><input type="text" class="ev-yer" value="' + escHtml(ev.tanzim_yeri) + '" placeholder="Örn: ALANYA"></div>';
       card.innerHTML = '<div class="alt-baslik"><span>' + baslik + "</span>" + (state.evraklar.length > 1 ? '<button type="button" class="btn-mini kirmizi ev-sil">Sil</button>' : "") + "</div>" +
@@ -806,7 +814,7 @@
       const onayBtn = $(".ev-tutar-onay", card);
       if (onayBtn) onayBtn.addEventListener("click", function () { ev.tutar_not = ""; renderEvraklar(); });
       bind(".ev-tutar", "tutar"); bind(".ev-tanzim", "tanzim"); bind(".ev-vade", "vade");
-      bind(".ev-ibraz", "ibraz_tarihi"); bind(".ev-cekno", "cek_no"); bind(".ev-banka", "banka_adi");
+      bind(".ev-ibraz", "ibraz_tarihi"); bind(".ev-cekno", "cek_no"); bind(".ev-seri", "seri_kodu"); bind(".ev-serh", "serh_tarihi"); bind(".ev-serh-turu", "serh_turu"); bind(".ev-banka", "banka_adi");
       bind(".ev-sube", "banka_sube_adi"); bind(".ev-yer", "tanzim_yeri");
       if (isCek) {
         $$('input[name="od_' + ev.id + '"]', card).forEach(function (rad) {
@@ -1229,7 +1237,7 @@
     durumEl.innerHTML = '<div class="uyari-kutu bilgi">Belgeler okunuyor (' + liste.length + ' dosya · doğrudan cihazınızdan Gemini API)...</div>';
     try {
       const parcalar = await dosyalarGeminiParcalari(liste);
-      const prompt = 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""}}. PTT UETS: tarafların 15 haneli UETS adresi (XXXXX-XXXXX-XXXXX; köşeli parantez içinde veya UETS: / PTT UETS: yanında) yazıyorsa ilgili uets alanına yaz, adres alanına yazma.' + ((root.UYAP_COKLU_EVRAK && root.UYAP_COKLU_EVRAK.KURAL) || '');
+      const prompt = 'Çek ise ayrıca seri_kodu, çek numarası, ibraz tarihi, karşılıksızdır şerhi tarihi (serh_tarihi), şerh türü (karsiliksiz, hesap_kapali, imza_farkli, diger), kısmi ödenen tutar, banka, şube, hesap no, tanzim yeri ve ödeme yeri alanlarını da döndür. ' + 'Sen bir Türk icra hukuku belge okuma asistanısın. Ekteki tüm görüntü/PDF sayfalarını birlikte oku (bono ön-arka, çek, protesto, ek belge olabilir). ASLA tahmin yapma, okunamayan alanları boş string bırak. Yalnızca şu JSON şemasında yanıt ver: {"tur":"bono|cek|vekaletname","para":"TL|EUR|USD","tutar":"","tanzim":"GG/AA/YYYY","vade":"GG/AA/YYYY","ibraz_tarihi":"GG/AA/YYYY","cek_no":"","banka_adi":"","banka_sube_adi":"","tanzim_yeri":"","alacakli":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""},"borclu":{"tip":"kisi|kurum","ad":"","kimlik":"","mersis":"","adres":"","uets":"","il":"","ilce":""}}. PTT UETS: tarafların 15 haneli UETS adresi (XXXXX-XXXXX-XXXXX; köşeli parantez içinde veya UETS: / PTT UETS: yanında) yazıyorsa ilgili uets alanına yaz, adres alanına yazma.' + ((root.UYAP_COKLU_EVRAK && root.UYAP_COKLU_EVRAK.KURAL) || '');
       const modelleri = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview"];
       let parsed = null, sonHata = "";
       for (let i = 0; i < modelleri.length; i++) {
@@ -1266,7 +1274,7 @@
       const tutarBicim = function (v) { const n = parseSayi(v); return (isFinite(n) && n > 0 && /^\d+(\.\d+)?$/.test(String(v).trim())) ? trSayi(n) : v; };
       if (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste.length) {
         const ilkC = cokluSonuc.liste[0];
-        ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(ilkC[k]); if (v) parsed[k] = v; });
+        ["tutar","tanzim","vade","ibraz_tarihi","cek_no","seri_kodu","serh_tarihi","serh_turu","banka_adi","banka_sube_adi","banka_sube_kod","hesap_no","odeme_yeri","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(ilkC[k]); if (v) parsed[k] = v; });
         if (!parsed.tur && root.UYAP_COKLU_EVRAK.duz(ilkC.tur)) parsed.tur = root.UYAP_COKLU_EVRAK.duz(ilkC.tur);
         if ((parsed.tur === "bono" || parsed.tur === "cek") && state.tur !== parsed.tur) {
           state.tur = parsed.tur;
@@ -1274,7 +1282,7 @@
         }
       }
       const ev0 = state.evraklar[0];
-      ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { if (parsed[k]) ev0[k] = typeof parsed[k] === "object" ? (parsed[k].deger || "") : parsed[k]; });
+      ["tutar","tanzim","vade","ibraz_tarihi","cek_no","seri_kodu","serh_tarihi","serh_turu","banka_adi","banka_sube_adi","banka_sube_kod","hesap_no","odeme_yeri","tanzim_yeri"].forEach(function (k) { if (parsed[k]) ev0[k] = typeof parsed[k] === "object" ? (parsed[k].deger || "") : parsed[k]; });
       ev0.tutar = tutarBicim(ev0.tutar);
       ev0.tutar_not = (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste[0] && cokluSonuc.liste[0].tutar_not) || parsed.tutar_not || "";
       if (cokluSonuc && cokluSonuc.liste && cokluSonuc.liste.length > 1) {
@@ -1282,7 +1290,7 @@
         for (let ci = 1; ci < cokluSonuc.liste.length; ci++) {
           const c = cokluSonuc.liste[ci] || {};
           const ev = yeniEvrak();
-          ["tutar","tanzim","vade","ibraz_tarihi","cek_no","banka_adi","banka_sube_adi","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(c[k]); if (v) ev[k] = v; });
+          ["tutar","tanzim","vade","ibraz_tarihi","cek_no","seri_kodu","serh_tarihi","serh_turu","banka_adi","banka_sube_adi","banka_sube_kod","hesap_no","odeme_yeri","tanzim_yeri"].forEach(function (k) { const v = root.UYAP_COKLU_EVRAK.duz(c[k]); if (v) ev[k] = v; });
           ev.tutar = tutarBicim(ev.tutar);
           ev.tutar_not = c.tutar_not || "";
           if (!ev.vade && ev.ibraz_tarihi && state.tur !== "cek") ev.vade = ev.ibraz_tarihi;

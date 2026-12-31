@@ -558,6 +558,11 @@ def xml_ekle(xml: str, sec: List[dict]) -> str:
 
 def sonuc_uygula(res: dict, form: dict) -> dict:
     try:
+        import uyap_v139 as _V139x
+        _V139x.xml_kod_uygula(res, form)
+    except Exception:
+        pass
+    try:
         import uyap_v138 as _V138
         if isinstance(res, dict) and res.get("xml"):
             _y = _V138._xml_coklu_alacakli(res["xml"], form)
