@@ -372,8 +372,8 @@
     "avans": 37.75
    }
   ],
-  "bugun_ticari": 39.75,
-  "bugun_kanuni": 31.0,
+  "bugun_ticari": 37.75,
+  "bugun_kanuni": 29.4,
   "yasal_donemler": [
    {
     "baslangic": "01.01.2006",
@@ -1285,5 +1285,5 @@
    }
   ]
  },
- "guncelleme_tarihi": "2026-12-31T16:20:33+03:00"
+ "guncelleme_tarihi": "2027-01-01T16:51:26+03:00"
 }
